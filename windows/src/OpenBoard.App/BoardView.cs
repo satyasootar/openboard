@@ -18,7 +18,6 @@ public sealed class BoardView
 {
     public const double LaneSpacing = 12;
     public const double MinLaneWidth = 240;
-    public const double MaxLaneWidth = 380;
     public const double CollapsedLaneWidth = 44;
     private const double AddLaneWidth = 36;
     private const double EdgeZone = 64;
@@ -127,7 +126,7 @@ public sealed class BoardView
         var expandedCount = columns.Count - collapsedCount;
         var room = root.ActualWidth - lanesPanel.Padding.Left - lanesPanel.Padding.Right
             - LaneSpacing * columns.Count - AddLaneWidth - collapsedCount * CollapsedLaneWidth;
-        return Math.Clamp(Math.Floor(room / Math.Max(1, expandedCount)), MinLaneWidth, MaxLaneWidth);
+        return Math.Max(Math.Floor(room / Math.Max(1, expandedCount)), MinLaneWidth);
     }
 
     private void FitLanes()
