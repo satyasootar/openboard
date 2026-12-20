@@ -39,6 +39,7 @@ public sealed class TaskPanel
     private readonly Button saveNotes;
     private readonly MarkdownEditor notes;
     private readonly StackPanel links = new() { Spacing = 6 };
+    private readonly TaskAttachments attachments;
     private readonly StackPanel dates = new() { Spacing = 4 };
     private readonly DispatcherTimer pause = new() { Interval = TypingPause };
     private string? taskId;
@@ -58,6 +59,7 @@ public sealed class TaskPanel
     public TaskPanel(MainWindow shell)
     {
         this.shell = shell;
+        attachments = new TaskAttachments(shell);
         Model.Reloaded += () => dataRevision++;
         notes = new MarkdownEditor(shell) { Placeholder = "Add notes…" };
         root.Id("task-panel", "Work item panel");
@@ -170,7 +172,7 @@ public sealed class TaskPanel
         var linksGroup = Ui.Column(6,
             Ui.Columns("*,auto", Ui.BodyStrong("Links"), addLink),
             links);
-        var details = Ui.Column(10, Group(head), Group(properties), Group(notesGroup), Group(linksGroup), Group(dates));
+        var details = Ui.Column(10, Group(head), Group(properties), Group(notesGroup), Group(attachments.Element), Group(linksGroup), Group(dates));
         details.Padding = new Thickness(0, 10, 0, 16);
         detailsScroll.Content = details;
         Grid.SetRow(detailsScroll, 1);
@@ -260,6 +262,7 @@ public sealed class TaskPanel
         {
             if (taskId is not null) SaveText();
             root.Visibility = Visibility.Collapsed;
+            attachments.Render(null);
             taskId = null;
             lastRenderKey = null;
             cachedHistoryKey = null;
@@ -330,6 +333,7 @@ public sealed class TaskPanel
             RenderLabels(task);
             RenderAgent(task);
             RenderLinks(task);
+            attachments.Render(task);
             var history = HistoryFor(task);
             RenderDates(task, history);
             UpdateSaveButtons();

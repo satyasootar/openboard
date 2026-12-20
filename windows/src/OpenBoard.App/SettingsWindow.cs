@@ -511,7 +511,7 @@ public sealed class SettingsWindow : Window
         yield return Heading("Move your data");
         var import = Ui.Button("Import…", () => _ = DataTransfer.Import(shell, this)).Id("setting-import");
         var export = Ui.Button("Export…", () => _ = DataTransfer.Export(shell, this)).Id("setting-export");
-        yield return Card(SettingEntry.Transfer, "Move your data to another computer or keep a copy anywhere. The file is the same JSON the Mac app reads.", Ui.Row(8, import, export), "");
+        yield return Card(SettingEntry.Transfer, "JSON exports and backups contain board data. Screenshots stay in the local Screenshots folder.", Ui.Row(8, import, export), "");
     }
 
     private IEnumerable<FrameworkElement> IconPage()
