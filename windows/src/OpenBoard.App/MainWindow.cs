@@ -34,7 +34,8 @@ public sealed class MainWindow : Window
     // SemiBold, so the wordmark doesn't read as another menu and still matches the rest of the Windows UI. Same weight in both themes.
     private readonly TextBlock titleBarName = Ui.Text("OpenBoard", 14, FontWeights.SemiBold).Margin(0, 0, 12, 0);
     private readonly Grid body = new();
-    private const double InspectorWidth = 356;
+    private const double DefaultInspectorWidth = 356;
+    private double preferredInspectorWidth = DefaultInspectorWidth;
     private readonly ColumnDefinition sidebarColumn = new();
     private readonly Canvas sidebarHost = new() { HorizontalAlignment = HorizontalAlignment.Left };
     private readonly RectangleGeometry sidebarClip = new();
@@ -73,6 +74,7 @@ public sealed class MainWindow : Window
     private string? menuSignature;
     private string? shortcutsSignature;
     private readonly ResizeGrip sidebarGrip = new();
+    private readonly ResizeGrip inspectorGrip = new(onLeftEdge: true) { Visibility = Visibility.Collapsed };
     private readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer backups = new() { Interval = TimeSpan.FromHours(1) };
     private bool renderQueued;
@@ -227,12 +229,27 @@ public sealed class MainWindow : Window
         inspectorHost.Clip = inspectorClip;
         inspectorHost.SizeChanged += (_, e) =>
             inspectorClip.Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height);
-        pageGrid.SizeChanged += (_, e) => taskPanel.Element.Height = e.NewSize.Height;
-        taskPanel.Element.Width = InspectorWidth;
+        pageGrid.SizeChanged += (_, e) =>
+        {
+            taskPanel.Element.Height = e.NewSize.Height;
+            if (shownInspector && !inspectorMotion.IsRunning) LayoutInspector(InspectorWidth);
+        };
+        taskPanel.Element.Width = DefaultInspectorWidth;
         taskPanel.Element.RenderTransform = inspectorPosition;
         inspectorHost.Children.Add(taskPanel.Element);
         Grid.SetColumn(inspectorHost, 1);
         pageGrid.Children.Add(inspectorHost);
+        inspectorGrip.HorizontalAlignment = HorizontalAlignment.Left;
+        inspectorGrip.Margin = new Thickness(-4, 0, 0, 0);
+        inspectorGrip.CurrentWidth = () => inspectorColumn.Width.Value;
+        inspectorGrip.Resized += width =>
+        {
+            preferredInspectorWidth = ConstrainInspectorWidth(width);
+            inspectorMotion.Snap(preferredInspectorWidth);
+            LayoutInspector(preferredInspectorWidth);
+        };
+        Grid.SetColumn(inspectorGrip, 1);
+        pageGrid.Children.Add(inspectorGrip);
         pageCard.Child = pageGrid;
         pageCard.BorderThickness = new Thickness(1);
         Grid.SetColumn(pageCard, 1);
@@ -529,7 +546,11 @@ public sealed class MainWindow : Window
             {
                 shownInspector = true;
                 inspectorMotion.AnimateTo(InspectorWidth, SpringParameters.Panel,
-                    LayoutInspector, () => LayoutInspector(InspectorWidth));
+                    LayoutInspector, () =>
+                    {
+                        LayoutInspector(InspectorWidth);
+                        inspectorGrip.Visibility = Visibility.Visible;
+                    });
             }
             else if (!inspectorMotion.IsRunning)
             {
@@ -541,6 +562,7 @@ public sealed class MainWindow : Window
         if (shownInspector)
         {
             shownInspector = false;
+            inspectorGrip.Visibility = Visibility.Collapsed;
             taskPanel.FlushPending();
             inspectorMotion.AnimateTo(0, SpringParameters.Panel, LayoutInspector, () =>
             {
@@ -557,14 +579,26 @@ public sealed class MainWindow : Window
         }
     }
 
+    private double InspectorWidth => ConstrainInspectorWidth(preferredInspectorWidth);
+
+    private double ConstrainInspectorWidth(double width)
+    {
+        var available = pageGrid.ActualWidth;
+        var minimum = Math.Min(280, available * 0.65);
+        var maximum = Math.Min(640, Math.Max(minimum, available - 320));
+        return Math.Clamp(width, minimum, maximum);
+    }
+
     private void LayoutInspector(double rawWidth)
     {
-        var visible = Math.Clamp(rawWidth, 0, InspectorWidth);
+        var width = InspectorWidth;
+        var visible = Math.Clamp(rawWidth, 0, width);
         inspectorColumn.Width = new GridLength(visible);
         inspectorHost.Width = visible;
         inspectorHost.Visibility = visible > 0.5 ? Visibility.Visible : Visibility.Collapsed;
-        inspectorPosition.X = (InspectorWidth - visible) * 0.25;
-        taskPanel.Element.Opacity = Math.Clamp(visible / (InspectorWidth * 0.65), 0, 1);
+        taskPanel.Element.Width = width;
+        inspectorPosition.X = (width - visible) * 0.25;
+        taskPanel.Element.Opacity = width > 0 ? Math.Clamp(visible / (width * 0.65), 0, 1) : 0;
     }
 
     private void UpdateSidebarLayout()
@@ -898,31 +932,44 @@ public sealed class ResizeGrip : Grid
     public Func<double> CurrentWidth { get; set; } = () => 0;
     private double startX;
     private double startWidth;
-    private bool dragging;
+    private uint? pointerId;
 
-    public ResizeGrip()
+    public ResizeGrip(bool onLeftEdge = false)
     {
         Width = 8;
         Background = new SolidColorBrush(Colors.Transparent);
         ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
-        this.Id("sidebar-resize");
+        this.Id(onLeftEdge ? "panel-resize" : "sidebar-resize");
+        if (onLeftEdge)
+        {
+            var marker = new Border { Width = 2, HorizontalAlignment = HorizontalAlignment.Center };
+            Children.Add(marker);
+            PointerEntered += (_, _) => marker.Background = Ui.TextTertiary;
+            PointerExited += (_, _) => marker.Background = null;
+        }
         PointerPressed += (_, e) =>
         {
-            dragging = CapturePointer(e.Pointer);
-            startX = e.GetCurrentPoint(null).Position.X;
+            var point = e.GetCurrentPoint(null);
+            if (pointerId is not null || !point.Properties.IsLeftButtonPressed || !CapturePointer(e.Pointer)) return;
+            pointerId = e.Pointer.PointerId;
+            startX = point.Position.X;
             startWidth = CurrentWidth();
             e.Handled = true;
         };
         PointerMoved += (_, e) =>
         {
-            if (!dragging) return;
-            Resized?.Invoke(startWidth + e.GetCurrentPoint(null).Position.X - startX);
+            if (pointerId != e.Pointer.PointerId) return;
+            var delta = e.GetCurrentPoint(null).Position.X - startX;
+            Resized?.Invoke(startWidth + (onLeftEdge ? -delta : delta));
         };
         PointerReleased += (_, e) =>
         {
-            if (!dragging) return;
-            dragging = false;
-            ReleasePointerCapture(e.Pointer);
+            if (pointerId == e.Pointer.PointerId) ReleasePointerCapture(e.Pointer);
+        };
+        PointerCaptureLost += (_, e) =>
+        {
+            if (pointerId != e.Pointer.PointerId) return;
+            pointerId = null;
             Finished?.Invoke();
         };
     }

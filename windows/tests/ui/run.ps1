@@ -144,6 +144,18 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'panel-tab-details'
     }
 
+    Step 'resize the task panel in both directions' {
+        $before = (Ui search 'task-panel' --json | ConvertFrom-Json).matches[0]
+        $y = $before.y + 80
+        Ui drag "$($before.x + 1),$y" "$($before.x - 64),$y" | Out-Null
+        $wide = (Ui search 'task-panel' --json | ConvertFrom-Json).matches[0]
+        if ($wide.width -le $before.width) { throw 'Dragging the panel edge left did not widen the panel' }
+        Ui drag "$($wide.x + 1),$y" "$($wide.x + 64),$y" | Out-Null
+        $narrow = (Ui search 'task-panel' --json | ConvertFrom-Json).matches[0]
+        if ($narrow.width -ge $wide.width) { throw 'Dragging the panel edge right did not narrow the panel' }
+        Ui wait-for 'panel-id' --value 'WEB-7' --timeout 10000 | Out-Null
+    }
+
     Step 'edit the title in the panel' {
         Invoke-Ui 'card-WEB-7'
         Invoke-Ui 'panel-tab-details'
