@@ -14,8 +14,14 @@ public static class IconPicker
         var tabs = new SelectorBar();
         var emojiTab = new SelectorBarItem { Text = "Emoji" }.Id("icon-tab-emoji");
         var iconTab = new SelectorBarItem { Text = "Icon" }.Id("icon-tab-icon");
+        var imageTab = new SelectorBarItem { Text = "Image" }.Id("icon-tab-image");
         tabs.Items.Add(emojiTab);
         tabs.Items.Add(iconTab);
+        tabs.Items.Add(imageTab);
+        var imagePreview = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Center }.Id("icon-image-preview");
+        var imageError = Ui.Text("", 12, null, Ui.Critical).Id("icon-image-error");
+        var chooseImage = Ui.Button("Choose PNG…", () => { }).Id("icon-choose-image");
+        var imagePane = Ui.Column(12, imagePreview, chooseImage, imageError);
 
         var emojiGrid = Grid(emoji: true);
         emojiGrid.Id("icon-emoji-grid");
@@ -52,6 +58,7 @@ public static class IconPicker
         }
         void Select()
         {
+            imagePreview.Content = Parts.ProjectIconGlyph(current, project.Color, 96);
             emojiGrid.SelectedItem = ProjectIcons.IsEmoji(current) ? current : null;
             iconGrid.SelectedItem = !ProjectIcons.IsEmoji(current) && current.Length > 0 && iconTiles.TryGetValue(current, out var found) ? found : null;
         }
@@ -62,6 +69,28 @@ public static class IconPicker
             pick(icon);
             Select();
         }
+        chooseImage.Click += async (_, _) =>
+        {
+            chooseImage.IsEnabled = false;
+            imageError.Text = "";
+            try
+            {
+                string? path = shell.Launch.IsTest ? Environment.GetEnvironmentVariable("APP_PICK_FILE") : null;
+                if (path is null)
+                {
+                    var picker = new Windows.Storage.Pickers.FileOpenPicker();
+                    picker.FileTypeFilter.Add(".png");
+                    WinRT.Interop.InitializeWithWindow.Initialize(picker, shell.Handle);
+                    path = (await picker.PickSingleFileAsync())?.Path;
+                }
+                if (path is not null) Pick(await ProjectImage.ReadAsync(path));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+            {
+                imageError.Text = "Could not open this PNG. Choose a valid image.";
+            }
+            finally { chooseImage.IsEnabled = true; }
+        };
         emojiGrid.ItemClick += (_, e) => Pick((string)e.ClickedItem);
         iconGrid.ItemClick += (_, e) =>
         {
@@ -99,14 +128,18 @@ public static class IconPicker
         var body = new Grid { Height = compact ? 280 : 330 };
         body.Children.Add(emojiPane);
         body.Children.Add(iconGrid);
+        body.Children.Add(imagePane);
         void ShowTab()
         {
             var showsEmoji = tabs.SelectedItem == emojiTab;
+            var showsImage = tabs.SelectedItem == imageTab;
             emojiPane.Visibility = showsEmoji ? Visibility.Visible : Visibility.Collapsed;
-            iconGrid.Visibility = showsEmoji ? Visibility.Collapsed : Visibility.Visible;
+            iconGrid.Visibility = !showsEmoji && !showsImage ? Visibility.Visible : Visibility.Collapsed;
+            imagePane.Visibility = showsImage ? Visibility.Visible : Visibility.Collapsed;
         }
         tabs.SelectionChanged += (_, _) => ShowTab();
-        tabs.SelectedItem = ProjectIcons.IsEmoji(current) ? emojiTab : iconTab;
+        tabs.SelectedItem = current.StartsWith(ProjectImage.Prefix, StringComparison.Ordinal) ? imageTab :
+            ProjectIcons.IsEmoji(current) ? emojiTab : iconTab;
         ShowTab();
         Select();
 

@@ -365,6 +365,15 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'icon-tab-emoji'
         Wait 'icon-search'
         Shot 'icon-picker' -Screen
+        Invoke-Ui 'icon-tab-image'
+        Add-Type -AssemblyName System.Drawing
+        $bitmap = New-Object Drawing.Bitmap(32, 16)
+        try { $bitmap.Save($env:APP_PICK_FILE, [Drawing.Imaging.ImageFormat]::Png) }
+        finally { $bitmap.Dispose() }
+        Invoke-Ui 'icon-choose-image'
+        Start-Sleep -Seconds 1
+        $project = Agent projects | ForEach-Object { $_ } | Where-Object key -eq 'WEB'
+        if (!$project.icon.StartsWith('data:image/png;base64,')) { throw 'PNG project icon was not saved' }
         Keys 'esc'
         Gone 'icon-search'
     }

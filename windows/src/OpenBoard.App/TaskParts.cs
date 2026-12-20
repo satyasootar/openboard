@@ -15,6 +15,25 @@ public static class Parts
 
     public static FrameworkElement ProjectIconGlyph(string icon, string colorToken = "gray", double size = 16, bool dotWhenEmpty = false, Brush? foreground = null)
     {
+        if (icon.StartsWith(ProjectImage.Prefix, StringComparison.Ordinal))
+        {
+            try
+            {
+                return new Image
+                {
+                    Source = ProjectImage.Decode(icon),
+                    Width = size,
+                    Height = size,
+                    Stretch = Stretch.Uniform,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                };
+            }
+            catch (Exception error) when (error is FormatException or IOException or System.Runtime.InteropServices.COMException)
+            {
+                return Ui.Icon(ProjectIcons.Glyph(""), size, foreground ?? Ui.TextPrimary).Center();
+            }
+        }
         if (icon.Length == 0 && dotWhenEmpty) return Ui.Dot(Ui.Token(colorToken), size * 0.5).Center();
         if (ProjectIcons.IsEmoji(icon))
         {
