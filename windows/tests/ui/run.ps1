@@ -171,6 +171,26 @@ foreach ($theme in @('light', 'dark')) {
         Gone 'panel-resize'
     }
 
+    Step 'expand and edit the task description' {
+        Invoke-Ui 'card-WEB-7'
+        Wait 'panel-expand'
+        Invoke-Ui 'panel-expand'
+        Wait 'sheet-description-frame'
+        $frame = (Ui search 'sheet-description-frame' --json | ConvertFrom-Json).matches[0]
+        Shot 'description-preview'
+        Ui click --at "$($frame.x + 24),$($frame.y + 24)" | Out-Null
+        $focus = Ui focus
+        if ($focus -notmatch 'sheet-description-input') { throw "Description did not receive focus: $focus" }
+        Shot 'description-focused'
+        Keys 'ctrl+end'
+        Ui send-keys ' OB3 test description' --verbatim --via send-input | Out-Null
+        Invoke-Ui 'Save'
+        Gone 'task-sheet'
+        if ((Agent show WEB-7).notes -notmatch 'OB3 test description') { throw 'Edited description was not saved' }
+        Invoke-Ui 'panel-close'
+        Gone 'task-panel'
+    }
+
     Step 'create a work item with the sheet' {
         Keys 'ctrl+n'
         Wait 'task-sheet'

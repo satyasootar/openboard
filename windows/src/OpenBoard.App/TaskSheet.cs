@@ -29,7 +29,8 @@ public static class TaskSheet
             DefaultButton = ContentDialogButton.Primary,
         }.Id("task-sheet");
         dialog.Resources["ContentDialogMaxWidth"] = 900.0;
-        dialog.Resources["ContentDialogMinWidth"] = 820.0;
+        var sheetWidth = Math.Clamp(shell.Root.ActualWidth - 32, 720, 820);
+        dialog.Resources["ContentDialogMinWidth"] = sheetWidth;
         dialog.Resources["ContentDialogMaxHeight"] = 1000.0;
 
         var title = new TextBox
@@ -41,7 +42,7 @@ public static class TaskSheet
             TextWrapping = TextWrapping.Wrap,
             MaxHeight = 110,
         }.Id("sheet-title");
-        var notes = new MarkdownEditor(shell) { Placeholder = "Add a description…", MinEditorHeight = 180 };
+        var notes = new MarkdownEditor(shell, framedDescription: true) { Placeholder = "Add a description…", MinEditorHeight = 180 };
         notes.Text = draft.Notes;
         notes.Element.Id("sheet-notes");
         var notesScroll = new ScrollViewer
@@ -56,12 +57,15 @@ public static class TaskSheet
         var notesFrame = new Border
         {
             Child = notesScroll,
-            MaxHeight = 360,
-            CornerRadius = new CornerRadius(6),
-            Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, 772, 360) },
-        };
-        notesFrame.SizeChanged += (_, e) =>
-            notesFrame.Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
+            Background = Ui.CardBackground,
+            BorderBrush = Ui.CardStroke,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+        }.Id("sheet-description-frame", "Description");
+        void UpdateDescriptionBorder() => notesFrame.BorderBrush = notes.IsFocused ? Ui.AccentText : Ui.CardStroke;
+        notes.Element.GotFocus += (_, _) => UpdateDescriptionBorder();
+        notes.Element.LostFocus += (_, _) => UpdateDescriptionBorder();
+        var description = Ui.Column(6, Ui.BodyStrong("Description"), notesFrame);
         var properties = new FlowPanel { Spacing = 6 };
         var createsMore = new ToggleSwitch { OnContent = "Create more", OffContent = "Create more", IsOn = false }.Id("sheet-create-more");
 
@@ -188,11 +192,11 @@ public static class TaskSheet
         var content = Ui.Column(14,
             header,
             title,
-            notesFrame,
+            description,
             properties,
             new Border { Height = 1, Background = Ui.Divider },
             isEditing ? null : createsMore);
-        content.Width = 772;
+        content.Width = sheetWidth - 48;
         content.KeyboardAccelerators.Add(save);
         dialog.Tag = new Func<bool>(() =>
             string.Equals(title.Text.Trim(), source.Title.Trim(), StringComparison.Ordinal) &&

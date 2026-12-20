@@ -59,9 +59,27 @@ public sealed class MarkdownEditor
         }
     }
 
-    public MarkdownEditor(MainWindow shell)
+    private void UseDescriptionStyle()
+    {
+        var inset = new Thickness(16, 12, 16, 12);
+        preview.Padding = inset;
+        preview.Background = Ui.Transparent;
+        box.Padding = inset;
+        box.FontSize = BodySize;
+        box.BorderThickness = new Thickness(0);
+        box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
+        foreach (var state in new[] { "", "PointerOver", "Focused" })
+        {
+            box.Resources["TextControlBackground" + state] = Ui.Transparent;
+            box.Resources["TextControlBorderBrush" + state] = Ui.Transparent;
+        }
+        box.Id("sheet-description-input", "Description");
+    }
+
+    public MarkdownEditor(MainWindow shell, bool framedDescription = false)
     {
         this.shell = shell;
+        if (framedDescription) UseDescriptionStyle();
         root.Children.Add(preview);
         root.Children.Add(box);
         box.Document.UndoLimit = 0;
@@ -89,7 +107,7 @@ public sealed class MarkdownEditor
             if (e.OriginalSource is DependencyObject source && IsInteractive(source)) return;
             BeginEditing();
         };
-        preview.PointerEntered += (_, _) => preview.Background = Ui.SubtleSecondary;
+        if (!framedDescription) preview.PointerEntered += (_, _) => preview.Background = Ui.SubtleSecondary;
         preview.PointerExited += (_, _) => preview.Background = Ui.Transparent;
         ShowMode();
     }
