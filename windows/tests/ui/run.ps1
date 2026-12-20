@@ -146,11 +146,13 @@ foreach ($theme in @('light', 'dark')) {
 
     Step 'resize the task panel in both directions' {
         $before = (Ui search 'task-panel' --json | ConvertFrom-Json).matches[0]
-        $y = $before.y + 80
-        Ui drag "$($before.x + 1),$y" "$($before.x - 64),$y" | Out-Null
+        $grip = (Ui search 'panel-resize' --json | ConvertFrom-Json).matches[0]
+        $y = [int]($grip.y + $grip.height / 2)
+        Ui drag 'panel-resize' "$($grip.x - 64),$y" | Out-Null
         $wide = (Ui search 'task-panel' --json | ConvertFrom-Json).matches[0]
         if ($wide.width -le $before.width) { throw 'Dragging the panel edge left did not widen the panel' }
-        Ui drag "$($wide.x + 1),$y" "$($wide.x + 64),$y" | Out-Null
+        $grip = (Ui search 'panel-resize' --json | ConvertFrom-Json).matches[0]
+        Ui drag 'panel-resize' "$($grip.x + 64),$y" | Out-Null
         $narrow = (Ui search 'task-panel' --json | ConvertFrom-Json).matches[0]
         if ($narrow.width -ge $wide.width) { throw 'Dragging the panel edge right did not narrow the panel' }
         Ui wait-for 'panel-id' --value 'WEB-7' --timeout 10000 | Out-Null
@@ -166,6 +168,7 @@ foreach ($theme in @('light', 'dark')) {
         if ($task.title -ne 'Write the About page, take two') { throw "title is '$($task.title)'" }
         Invoke-Ui 'panel-close'
         Gone 'task-panel'
+        Gone 'panel-resize'
     }
 
     Step 'create a work item with the sheet' {

@@ -232,6 +232,7 @@ public sealed class MainWindow : Window
         pageGrid.SizeChanged += (_, e) =>
         {
             taskPanel.Element.Height = e.NewSize.Height;
+            inspectorGrip.Height = e.NewSize.Height;
             if (shownInspector && !inspectorMotion.IsRunning) LayoutInspector(InspectorWidth);
         };
         taskPanel.Element.Width = DefaultInspectorWidth;
@@ -239,8 +240,6 @@ public sealed class MainWindow : Window
         inspectorHost.Children.Add(taskPanel.Element);
         Grid.SetColumn(inspectorHost, 1);
         pageGrid.Children.Add(inspectorHost);
-        inspectorGrip.HorizontalAlignment = HorizontalAlignment.Left;
-        inspectorGrip.Margin = new Thickness(-4, 0, 0, 0);
         inspectorGrip.CurrentWidth = () => inspectorColumn.Width.Value;
         inspectorGrip.Resized += width =>
         {
@@ -248,8 +247,8 @@ public sealed class MainWindow : Window
             inspectorMotion.Snap(preferredInspectorWidth);
             LayoutInspector(preferredInspectorWidth);
         };
-        Grid.SetColumn(inspectorGrip, 1);
-        pageGrid.Children.Add(inspectorGrip);
+        Canvas.SetZIndex(inspectorGrip, 1);
+        inspectorHost.Children.Add(inspectorGrip);
         pageCard.Child = pageGrid;
         pageCard.BorderThickness = new Thickness(1);
         Grid.SetColumn(pageCard, 1);
@@ -939,7 +938,7 @@ public sealed class ResizeGrip : Grid
         Width = 8;
         Background = new SolidColorBrush(Colors.Transparent);
         ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
-        this.Id(onLeftEdge ? "panel-resize" : "sidebar-resize");
+        this.Id(onLeftEdge ? "panel-resize" : "sidebar-resize", onLeftEdge ? "Resize task panel" : null);
         if (onLeftEdge)
         {
             var marker = new Border { Width = 2, HorizontalAlignment = HorizontalAlignment.Center };
