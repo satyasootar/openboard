@@ -125,6 +125,20 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'overview'
     }
 
+    Step 'project tabs stay visible and switch projects' {
+        Wait 'spacebar-project-tabs'
+        foreach ($key in 'WEB', 'READ', 'HOME') {
+            $tab = (Ui search "spacebar-project-$key" --json | ConvertFrom-Json).matches[0]
+            if ($null -eq $tab) { throw "Missing project tab $key" }
+        }
+        Invoke-Ui 'spacebar-project-READ'
+        Start-Sleep -Milliseconds 600
+        $tabs = Ui inspect --json
+        if ($tabs -notmatch 'READ') { throw 'The selected project key is missing' }
+        Shot 'project-tabs'
+        Invoke-Ui 'spacebar-project-WEB'
+    }
+
     Step 'kanban board' {
         Keys 'ctrl+2'
         Wait 'board'

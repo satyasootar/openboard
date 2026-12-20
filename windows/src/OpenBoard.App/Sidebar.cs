@@ -15,7 +15,7 @@ public sealed class SidebarView
     private readonly MainWindow shell;
     private readonly Grid root = new();
     private readonly Grid pages = new();
-    private readonly Grid spaceBar = new() { Height = 52 };
+    private readonly Grid spaceBar = new() { Height = 80 };
     private readonly StackPanel homeArea = new() { Margin = new Thickness(8, 4, 8, 4) };
     private readonly SolidColorBrush primaryInk = new();
     private readonly SolidColorBrush secondaryInk = new();
@@ -418,54 +418,49 @@ public sealed class SidebarView
         listButton.VerticalAlignment = VerticalAlignment.Center;
         spaceBar.Children.Add(listButton);
 
-        var dots = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
         var current = Pager.TargetId ?? Pager.CurrentId(Model);
+        Button? selectedTab = null;
         foreach (var project in Model.Projects)
         {
             var isCurrent = project.Id == current;
-            var targetProject = project;
-            FrameworkElement DotGraphic() => new Microsoft.UI.Xaml.Shapes.Ellipse
+            var indicator = new Border
             {
-                Width = 6,
-                Height = 6,
-                Fill = tertiaryInk,
-                VerticalAlignment = VerticalAlignment.Center,
+                Height = 2,
+                Width = 20,
+                CornerRadius = new CornerRadius(1),
+                Background = isCurrent ? primaryInk : Ui.Transparent,
             };
-            var content = isCurrent
-                ? Parts.ProjectIcon(targetProject, 15, dotWhenEmpty: true, foreground: primaryInk)
-                : DotGraphic();
             var button = new Button
             {
-                Content = content,
-                Width = 32,
-                Height = 32,
-                Padding = new Thickness(0),
+                Content = Ui.Column(3,
+                    Parts.ProjectIcon(project, 18, foreground: isCurrent ? primaryInk : secondaryInk),
+                    Ui.Text(project.Key, 10, isCurrent ? FontWeights.SemiBold : FontWeights.Normal,
+                        isCurrent ? primaryInk : secondaryInk).Center(),
+                    indicator),
+                MinWidth = 48,
+                Height = 56,
+                Padding = new Thickness(5, 4, 5, 2),
                 Background = isCurrent ? subtleFill : Ui.Transparent,
                 BorderBrush = Ui.Transparent,
-                CornerRadius = new CornerRadius(16),
+                CornerRadius = new CornerRadius(8),
             }.Tip(project.Name).Id($"spacebar-project-{project.Key}", project.Name);
-            if (!isCurrent)
-            {
-                button.PointerEntered += (_, _) =>
-                    button.Content = Parts.ProjectIcon(targetProject, 15, dotWhenEmpty: true, foreground: secondaryInk);
-                button.PointerExited += (_, _) =>
-                    button.Content = DotGraphic();
-            }
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(button, isCurrent ? "Selected project" : "");
+            if (isCurrent) selectedTab = button;
             var id = project.Id;
             button.Click += (_, _) => Pager.Show(id, Model);
             button.ContextFlyout = Parts.ProjectMenu(shell, project);
-            dots.Children.Add(button);
+            tabs.Children.Add(button);
         }
         var scroller = new ScrollViewer
         {
-            Content = dots,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            Content = tabs,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollMode = ScrollMode.Enabled,
             VerticalScrollMode = ScrollMode.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            MaxWidth = 4 * 38 + 8,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        }.Id("spacebar-project-tabs", "Project tabs");
         Grid.SetColumn(scroller, 1);
         spaceBar.Children.Add(scroller);
         var add = Ui.IconButton("", "New project (Ctrl+Shift+N)", Model.BeginNewProject, 15).Id("spacebar-new-project");
@@ -474,8 +469,7 @@ public sealed class SidebarView
         add.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(add, 2);
         spaceBar.Children.Add(add);
-        var index = Model.Projects.ToList().FindIndex(project => project.Id == current);
-        if (index > 3) scroller.Loaded += (_, _) => scroller.ChangeView((index - 3) * 38, null, null, true);
+        scroller.Loaded += (_, _) => selectedTab?.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
     }
 
 
