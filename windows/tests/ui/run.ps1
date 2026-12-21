@@ -32,7 +32,15 @@ function Invoke-WinApp {
     return $output
 }
 
-function Ui([string] $verb) { Invoke-WinApp ui $verb @args --app $script:appId }
+$script:activation = New-Object -ComObject WScript.Shell
+function Ui([string] $verb) {
+    if ($verb -in @('focus', 'click', 'drag', 'send-keys', 'hover', 'screenshot', 'invoke')) {
+        $target = if ($script:appId -match '^\d+$') { [int]$script:appId } else { $script:appId }
+        $script:activation.AppActivate($target) | Out-Null
+        Start-Sleep -Milliseconds 150
+    }
+    Invoke-WinApp ui $verb @args --app $script:appId
+}
 function Wait([string] $selector, [int] $timeout = 10000) { Ui wait-for $selector --timeout $timeout | Out-Null }
 function Gone([string] $selector, [int] $timeout = 10000) { Ui wait-for $selector --gone --timeout $timeout | Out-Null }
 function Click([string] $selector) { Ui click $selector | Out-Null }
@@ -69,7 +77,7 @@ function Shot([string] $name, [switch] $Screen) {
 function Agent {
     $output = & $command --store $script:store @args 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "openboard $($args -join ' ') failed:`n$output" }
-    return $output | ConvertFrom-Json
+    return ($output | ConvertFrom-Json) | ForEach-Object { $_ }
 }
 
 function Step([string] $name, [scriptblock] $body) {
@@ -87,6 +95,9 @@ function Step([string] $name, [scriptblock] $body) {
 }
 
 foreach ($theme in @('light', 'dark')) {
+    if (Get-Process OpenBoard -ErrorAction SilentlyContinue) {
+        throw 'Close the running OpenBoard app before starting UI tests.'
+    }
     $script:theme = $theme
     $script:shot = 0
     $folder = Join-Path $env:TEMP "openboard-ui-$theme-$([Guid]::NewGuid().ToString('N'))"
@@ -212,6 +223,28 @@ foreach ($theme in @('light', 'dark')) {
         Gone 'task-sheet'
         $found = Agent search 'Made by the UI test'
         if (@($found).Count -lt 1) { throw 'the new work item is not in the store' }
+    }
+
+    Step 'How to test saves from the panel and expanded sheet' {
+        Invoke-Ui 'card-WEB-7'
+        Wait 'panel-how-to-test'
+        Set-UiValue 'panel-how-to-test' "1. Open the task`n2. Check the result"
+        Start-Sleep -Seconds 3
+        if ((Agent show WEB-7).how_to_test -notmatch 'Check the result') { throw 'Panel test plan was not saved' }
+        Invoke-Ui 'panel-expand'
+        Wait 'sheet-how-to-test'
+        Set-UiValue 'sheet-how-to-test' 'Expanded test plan'
+        Invoke-Ui 'Save'
+        Gone 'task-sheet'
+        if ((Agent show WEB-7).how_to_test -ne 'Expanded test plan') { throw 'Sheet test plan was not saved' }
+        Invoke-Ui 'panel-expand'
+        Wait 'sheet-how-to-test'
+        Set-UiValue 'sheet-how-to-test' 'Discard this'
+        Invoke-Ui 'Cancel'
+        Gone 'task-sheet'
+        if ((Agent show WEB-7).how_to_test -ne 'Expanded test plan') { throw 'Cancel saved the test plan' }
+        Invoke-Ui 'panel-close'
+        Gone 'task-panel'
     }
 
     Step 'shift-click lane add opens full work item sheet' {

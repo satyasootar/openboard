@@ -120,6 +120,7 @@ public sealed record Lane
 
 public sealed record TaskItem
 {
+    public string HowToTest { get; set; } = "";
     public string Id { get; set; } = "";
     public string ProjectId { get; set; } = "";
     public string LaneId { get; set; } = "";

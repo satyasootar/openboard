@@ -196,7 +196,8 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
             // Older clients (including the Windows UI) do not serialize commit fields.
             // Omission preserves the stored reference; explicit null still unlinks it.
             let update_commit = args.get("task").and_then(|task| task.get("commit_id")).is_some();
-            to_json(store.update_task_fields(a.get::<TaskItem>("task")?, update_commit))
+            let update_plan = args.get("task").and_then(|task| task.get("how_to_test")).is_some();
+            to_json(store.update_task_fields(a.get::<TaskItem>("task")?, update_commit, update_plan))
         }
         "update_task_from" => to_json(store.update_task_from(a.get::<TaskItem>("base")?, a.get::<TaskItem>("task")?)),
         "move_task" => to_json(store.move_task(a.get("id")?, a.get("lane_id")?, a.get("index")?)),
@@ -357,17 +358,20 @@ mod tests {
         store.set_project_repository(project.id.clone(), Some(path.clone())).unwrap();
         let mut task = store.create_task(lane.id, "Before".into(), false).unwrap();
         task.commit_id = Some(id);
+        task.how_to_test = "Check the panel".into();
         let saved = store.update_task(task).unwrap();
         store.set_project_repository(project.id, None).unwrap();
         std::fs::remove_dir_all(path).unwrap();
         let mut legacy = json!(saved);
         legacy.as_object_mut().unwrap().remove("commit_id");
         legacy.as_object_mut().unwrap().remove("commit_date");
+        legacy.as_object_mut().unwrap().remove("how_to_test");
         legacy["title"] = json!("Edited by Windows");
         let updated = ok(call(&store, "update_task", &json!({"task": legacy})));
         assert_eq!(updated["title"], "Edited by Windows");
         assert_eq!(updated["commit_id"], json!(saved.commit_id));
         assert_eq!(updated["commit_date"], json!(saved.commit_date));
+        assert_eq!(updated["how_to_test"], "Check the panel");
         legacy["commit_id"] = Value::Null;
         let cleared = ok(call(&store, "update_task", &json!({"task": legacy})));
         assert!(cleared["commit_id"].is_null());

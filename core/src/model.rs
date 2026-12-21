@@ -303,6 +303,8 @@ pub struct TaskItem {
     pub title: String,
     #[serde(default)]
     pub notes: String,
+    #[serde(default)]
+    pub how_to_test: String,
     pub status: TaskStatus,
     pub priority: Priority,
     /// Calendar date as `YYYY-MM-DD`, with no time zone.

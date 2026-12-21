@@ -39,6 +39,13 @@ public sealed class TaskPanel
     private readonly Button saveNotes;
     private readonly MarkdownEditor notes;
     private readonly StackPanel links = new() { Spacing = 6 };
+    private readonly TextBox howToTest = new()
+    {
+        AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+        PlaceholderText = "Setup, steps, expected results, and edge cases", MinHeight = 100, MaxHeight = 220,
+    };
+    private string loadedHowToTest = "";
+    private readonly Button savePlan;
     private readonly TaskAttachments attachments;
     private readonly StackPanel dates = new() { Spacing = 4 };
     private readonly DispatcherTimer pause = new() { Interval = TypingPause };
@@ -90,6 +97,7 @@ public sealed class TaskPanel
 
         saveTitle = SaveButton(SaveText).Id("panel-save-title");
         saveNotes = SaveButton(SaveText).Id("panel-save-notes");
+        savePlan = SaveButton(SaveText).Id("panel-save-how-to-test");
         title.Id("panel-title");
         title.TextChanged += (_, _) => TextEdited();
         title.KeyDown += (_, e) =>
@@ -103,6 +111,9 @@ public sealed class TaskPanel
         title.LostFocus += (_, _) => SaveText();
         notes.Changed += TextEdited;
         notes.FocusLost += SaveText;
+        howToTest.Id("panel-how-to-test", "How to test");
+        howToTest.TextChanged += (_, _) => TextEdited();
+        howToTest.LostFocus += (_, _) => SaveText();
         notes.Element.Id("panel-notes", "Notes");
         pause.Tick += (_, _) =>
         {
@@ -172,7 +183,9 @@ public sealed class TaskPanel
         var linksGroup = Ui.Column(6,
             Ui.Columns("*,auto", Ui.BodyStrong("Links"), addLink),
             links);
-        var details = Ui.Column(10, Group(head), Group(properties), Group(notesGroup), Group(attachments.Element), Group(linksGroup), Group(dates));
+        var details = Ui.Column(10, Group(head), Group(properties), Group(notesGroup),
+            Group(Ui.Column(6, Ui.Columns("*,auto", Ui.BodyStrong("How to test"), savePlan), howToTest)),
+            Group(attachments.Element), Group(linksGroup), Group(dates));
         details.Padding = new Thickness(0, 10, 0, 16);
         detailsScroll.Content = details;
         Grid.SetRow(detailsScroll, 1);
@@ -301,6 +314,11 @@ public sealed class TaskPanel
                 notes.Text = task.Notes;
             }
             if (themeChanged) notes.RefreshTheme();
+            if (isNew || (howToTest.Text == loadedHowToTest && howToTest.FocusState == FocusState.Unfocused))
+            {
+                loadedHowToTest = task.HowToTest;
+                howToTest.Text = task.HowToTest;
+            }
             if (isNew) detailsScroll.ChangeView(null, 0, null, true);
 
             status.Items.Clear();
@@ -502,6 +520,7 @@ public sealed class TaskPanel
     {
         saveTitle.Visibility = TitleUnsaved() ? Visibility.Visible : Visibility.Collapsed;
         saveNotes.Visibility = NotesUnsaved() ? Visibility.Visible : Visibility.Collapsed;
+        savePlan.Visibility = howToTest.Text != loadedHowToTest ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SaveText()
@@ -512,7 +531,8 @@ public sealed class TaskPanel
         if (task is null) return;
         var titleDirty = TitleUnsaved();
         var notesDirty = NotesUnsaved();
-        if (!titleDirty && !notesDirty)
+        var planDirty = howToTest.Text != loadedHowToTest;
+        if (!titleDirty && !notesDirty && !planDirty)
         {
             syncing = true;
             try
@@ -553,11 +573,13 @@ public sealed class TaskPanel
             }
         }
         if (notesDirty) edited = edited with { Notes = notes.Text };
+        if (planDirty) edited = edited with { HowToTest = howToTest.Text };
         if (!edited.Same(task)) Model.Save(edited);
         if (Model.Tasks.FirstOrDefault(item => item.Id == taskId) is { } current)
         {
             if (savedTitle && current.Title == edited.Title) loadedTitle = title.Text;
             if (notesDirty && current.Notes == edited.Notes) loadedNotes = current.Notes;
+            if (planDirty && current.HowToTest == edited.HowToTest) loadedHowToTest = current.HowToTest;
         }
         UpdateSaveButtons();
     }

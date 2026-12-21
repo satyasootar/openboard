@@ -726,6 +726,7 @@ pub(crate) fn shown(conn: &Connection, line: &Line) -> Result<Shown, CoreError> 
         "label_ids" => "labels",
         "commit_id" => "commit ID",
         "commit_date" => "commit date",
+        "how_to_test" => "how to test",
         other => other,
     };
     let old = if line.field == "label_ids" { json!(task.label_ids) } else { old };

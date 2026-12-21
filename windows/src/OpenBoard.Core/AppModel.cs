@@ -36,6 +36,8 @@ public static class ProjectTabs
 
 public sealed record TaskDraft
 {
+    public string HowToTest { get; set; } = "";
+    public string? InitialHowToTest { get; init; }
     public Guid Id { get; init; } = Guid.NewGuid();
     public string ProjectId { get; set; } = "";
     public string LaneId { get; set; } = "";
@@ -53,6 +55,8 @@ public sealed record TaskDraft
         ProjectId = task.ProjectId, LaneId = task.LaneId, Title = task.Title, Notes = task.Notes, Kind = task.Kind,
         Priority = task.Priority, LabelIds = task.LabelIds.ToHashSet(), DueDate = task.DueDate, ModuleId = task.ModuleId,
         EditingTaskId = task.Id,
+        HowToTest = task.HowToTest,
+        InitialHowToTest = task.HowToTest,
     };
 }
 
@@ -1178,7 +1182,7 @@ public sealed class AppModel : INotifyPropertyChanged
         if (Attempt(() => Store.CreateTask(draft.LaneId, draft.Title, NewTasksGoOnTop)) is not { } task) return false;
         var edited = task with
         {
-            Notes = draft.Notes, Kind = draft.Kind, Priority = draft.Priority, DueDate = draft.DueDate, ModuleId = draft.ModuleId,
+            Notes = draft.Notes, HowToTest = draft.HowToTest, Kind = draft.Kind, Priority = draft.Priority, DueDate = draft.DueDate, ModuleId = draft.ModuleId,
         };
         Attempt(() => Store.UpdateTask(edited));
         if (draft.LabelIds.Count > 0) Attempt(() => Store.SetTaskLabels(task.Id, draft.LabelIds));
@@ -1195,7 +1199,9 @@ public sealed class AppModel : INotifyPropertyChanged
         if (title.Length == 0) return false;
         Save(task with
         {
-            Title = title, Notes = draft.Notes, Kind = draft.Kind, Priority = draft.Priority, DueDate = draft.DueDate,
+            Title = title, Notes = draft.Notes,
+            HowToTest = draft.HowToTest == draft.InitialHowToTest ? task.HowToTest : draft.HowToTest,
+            Kind = draft.Kind, Priority = draft.Priority, DueDate = draft.DueDate,
             ModuleId = draft.ModuleId,
         });
         if (!task.LabelIds.ToHashSet().SetEquals(draft.LabelIds)) Attempt(() => Store.SetTaskLabels(id, draft.LabelIds));

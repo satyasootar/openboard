@@ -45,6 +45,15 @@ public static class TaskSheet
         var notes = new MarkdownEditor(shell, framedDescription: true) { Placeholder = "Add a description…", MinEditorHeight = 180 };
         notes.Text = draft.Notes;
         notes.Element.Id("sheet-notes");
+        var howToTest = new TextBox
+        {
+            Text = draft.HowToTest,
+            PlaceholderText = "Setup, steps, expected results, and edge cases",
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 100,
+            MaxHeight = 180,
+        }.Id("sheet-how-to-test", "How to test");
         var notesScroll = new ScrollViewer
         {
             Content = notes.Element,
@@ -140,6 +149,7 @@ public static class TaskSheet
         {
             draft.Title = title.Text;
             draft.Notes = notes.Text;
+            draft.HowToTest = howToTest.Text;
             if (!CanFinish()) return false;
             if (isEditing) return model.Apply(draft);
             if (!model.Create(draft)) return false;
@@ -148,6 +158,7 @@ public static class TaskSheet
             draft.Notes = "";
             title.Text = "";
             notes.Text = "";
+            howToTest.Text = "";
             title.Focus(FocusState.Programmatic);
             return false;
         }
@@ -193,6 +204,7 @@ public static class TaskSheet
             header,
             title,
             description,
+            Ui.Column(6, Ui.BodyStrong("How to test"), howToTest),
             properties,
             new Border { Height = 1, Background = Ui.Divider },
             isEditing ? null : createsMore);
@@ -200,7 +212,8 @@ public static class TaskSheet
         content.KeyboardAccelerators.Add(save);
         dialog.Tag = new Func<bool>(() =>
             string.Equals(title.Text.Trim(), source.Title.Trim(), StringComparison.Ordinal) &&
-            string.Equals(notes.Text.Trim(), source.Notes.Trim(), StringComparison.Ordinal));
+            string.Equals(notes.Text.Trim(), source.Notes.Trim(), StringComparison.Ordinal) &&
+            string.Equals(howToTest.Text, source.HowToTest, StringComparison.Ordinal));
         dialog.Content = content;
         return dialog;
     }

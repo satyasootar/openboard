@@ -30,6 +30,7 @@ openboard next [WEB] [--label Bug] [--module Launch] top open To Do item by prio
 openboard show WEB-12                               one item with notes and change history (each entry includes `actor`)
 openboard search "header bug" [--limit 20]          search every project
 openboard add WEB "Title" [--notes …] [--status todo] [--priority high] [--type bug]
+              [--how-to-test …]
               [--commit-id abc1234]
               [--due 2026-12-01] [--label Bug] [--label Design] [--module Launch] [--top]
 openboard label-add WEB "Perf" [--color orange]     create a label in a project
@@ -44,6 +45,7 @@ openboard lane-add WEB Review --status doing [--index N]
 openboard lane-edit WEB Review [--name …] [--status …] [--index N]
                                                     tasks in it follow a new status
 openboard edit WEB-12 [--title …] [--notes …] [--append-notes …] [--status doing]
+              [--how-to-test …]
               [--priority …] [--type …] [--due 2026-12-01 | --no-due]
               [--commit-id abc1234 | --no-commit-id]
               [--label …]… [--add-label …] [--remove-label …] [--module … | --no-module]
@@ -118,6 +120,9 @@ When it runs, it gets `OPENBOARD` (this command), `OPENBOARD_STORE`, `OPENBOARD_
 permissions allow (`read`, `write-tasks`, `links`, `create`, `delete`, `apply`).
 
 Notes are Markdown (headings, lists, `- [ ]` checklists, quotes, code, bold, italic, links); the app shows them formatted.
+
+Work items also have a dedicated How to test field. Use `--how-to-test` on add or edit,
+or `how_to_test` with create_task and update_task. An empty string clears this field.
 
 Link each project to a local Git working tree in Project Settings or with `openboard repository`. Commit IDs resolve to a full commit hash and Git's exact committer timestamp (ISO 8601 with timezone). The timestamp is read-only; only its visibility changes. The UI shows seven characters and copies the full hash; agent output and exports retain the full hash. `--no-commit-id` unlinks the commit and clears its derived timestamp. Repository paths are machine-local and excluded from exports. Existing resolved commits remain readable when the repository is offline.
 

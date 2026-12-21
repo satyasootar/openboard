@@ -16,11 +16,14 @@ public sealed class ScreenshotFilesTests
         await files.SaveAsync(other, stream => stream.WriteAsync(new byte[] { 4 }).AsTask());
 
         var reopened = new ScreenshotFiles(temp.Path);
+        Assert.Equal(3, reopened.ProjectBytes(first.ProjectId));
+        Assert.Equal(1, reopened.ProjectBytes(other.ProjectId));
         var path = Assert.Single(reopened.List(first with { Title = "New title" }));
         Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(path));
         Assert.Throws<ArgumentException>(() => reopened.Delete(first, "../outside.png"));
         reopened.Delete(first, Path.GetFileName(path));
         Assert.Empty(reopened.List(first));
+        Assert.Equal(0, reopened.ProjectBytes(first.ProjectId));
         Assert.Single(reopened.List(other));
     }
 

@@ -53,6 +53,7 @@ fn restore_task_entry(store: &ProjectStore, seq: i64) -> Result<(), CoreError> {
     match entry.field.as_str() {
         "title" => edit(store, TaskItem { title: text(), ..task }),
         "notes" => edit(store, TaskItem { notes: text(), ..task }),
+        "how to test" => edit(store, TaskItem { how_to_test: text(), ..task }),
         "due date" => edit(store, TaskItem { due_date: optional(), ..task }),
         "commit ID" => edit(store, TaskItem { commit_id: optional(), ..task }),
         "type" => edit(store, TaskItem { kind: kind(&entry)?, ..task }),

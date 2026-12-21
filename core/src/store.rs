@@ -386,6 +386,7 @@ impl ProjectStore {
             title,
             notes: String::new(),
             status: TaskStatus::Todo,
+            how_to_test: String::new(),
             priority: Priority::NoPriority,
             due_date: None,
             sort_order: 0,
@@ -419,7 +420,7 @@ impl ProjectStore {
     /// Saves title, notes, type, priority, due date, commit metadata, cycle, and module. Lanes change through `move_task`,
     /// labels through `set_task_labels`.
     pub fn update_task(&self, task: TaskItem) -> Result<TaskItem, CoreError> {
-        self.update_task_fields(task, true)
+        self.update_task_fields(task, true, true)
     }
 
     /// Like `update_task`, for an editor that started from `base`: only the fields that differ from
@@ -439,6 +440,11 @@ impl ProjectStore {
         let patch = TaskItem {
             title: if edited.title != base.title { edited.title } else { saved.title.clone() },
             notes: if edited.notes != base.notes { edited.notes } else { saved.notes.clone() },
+            how_to_test: if edited.how_to_test != base.how_to_test {
+                edited.how_to_test
+            } else {
+                saved.how_to_test.clone()
+            },
             kind: if edited.kind != base.kind { edited.kind } else { saved.kind },
             priority: if edited.priority != base.priority { edited.priority } else { saved.priority },
             due_date: if edited.due_date != base.due_date { edited.due_date } else { saved.due_date.clone() },
@@ -1218,10 +1224,18 @@ impl ProjectStore {
         db::device_id(&self.connection())
     }
 
-    pub(crate) fn update_task_fields(&self, task: TaskItem, update_commit: bool) -> Result<TaskItem, CoreError> {
+    pub(crate) fn update_task_fields(
+        &self,
+        mut task: TaskItem,
+        update_commit: bool,
+        update_plan: bool,
+    ) -> Result<TaskItem, CoreError> {
         let mut handle = self.connection();
         let transaction = db::write(&mut handle)?;
         let saved = db::task(&transaction, &task.id)?;
+        if !update_plan {
+            task.how_to_test = saved.how_to_test.clone();
+        }
         let edited = write_task_edit(&transaction, &saved, task, update_commit, &self.current_actor())?;
         transaction.commit()?;
         Ok(edited)
@@ -1428,6 +1442,7 @@ fn write_task_edit(
     let edited = TaskItem {
         title,
         notes: task.notes,
+        how_to_test: task.how_to_test,
         kind: task.kind,
         priority: task.priority,
         due_date: task.due_date,
@@ -1449,6 +1464,9 @@ fn record_edits(connection: &Connection, saved: &TaskItem, edited: &TaskItem, ac
     }
     if saved.notes != edited.notes {
         record_text(connection, id, "notes", &saved.notes, &edited.notes, actor)?;
+    }
+    if saved.how_to_test != edited.how_to_test {
+        record_text(connection, id, "how to test", &saved.how_to_test, &edited.how_to_test, actor)?;
     }
     if saved.kind != edited.kind {
         record(connection, id, "type", saved.kind.display(), edited.kind.display(), actor)?;
@@ -3110,7 +3128,7 @@ mod tests {
             let conn = rusqlite::Connection::open(&path).unwrap();
             conn.execute_batch("ALTER TABLE task DROP COLUMN agent; ALTER TABLE task DROP COLUMN agent_session;")
                 .unwrap();
-            conn.pragma_update(None, "user_version", (db::MIGRATIONS.len() - 1) as i64).unwrap();
+            conn.pragma_update(None, "user_version", (db::MIGRATIONS.len() - 2) as i64).unwrap();
         }
 
         let store = ProjectStore::open(path).unwrap();

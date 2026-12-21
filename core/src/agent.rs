@@ -109,6 +109,7 @@ pub const TOOLS: &[Tool] = &[
                     "project": { "type": "string", "description": "Project key, like WEB" },
                     "title": { "type": "string" },
                     "notes": { "type": "string" },
+                    "how_to_test": { "type": "string" },
                     "status": { "type": "string", "description": "Lane name or status: backlog, todo, doing, done" },
                     "priority": { "type": "string", "enum": ["none", "low", "medium", "high", "urgent"] },
                     "type": { "type": "string", "enum": ["task", "bug", "feature", "improvement"] },
@@ -124,7 +125,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_tasks",
-        description: "Create multiple work items in one project in a single call. Each entry accepts the same fields as create_task (title, notes, status, priority, type, due, labels, module, top).",
+        description: "Create multiple work items in one project in a single call. Each entry accepts the same fields as create_task (title, notes, how_to_test, status, priority, type, due, labels, module, top).",
         schema: || {
             json!({
                 "type": "object",
@@ -137,6 +138,7 @@ pub const TOOLS: &[Tool] = &[
                             "properties": {
                                 "title": { "type": "string" },
                                 "notes": { "type": "string" },
+                                "how_to_test": { "type": "string" },
                                 "status": { "type": "string" },
                                 "priority": { "type": "string", "enum": ["none", "low", "medium", "high", "urgent"] },
                                 "type": { "type": "string", "enum": ["task", "bug", "feature", "improvement"] },
@@ -197,6 +199,7 @@ pub const TOOLS: &[Tool] = &[
                     "id": { "type": "string", "description": "Task id, like WEB-12" },
                     "title": { "type": "string" },
                     "notes": { "type": "string" },
+                    "how_to_test": { "type": "string" },
                     "append_notes": { "type": "string" },
                     "status": { "type": "string", "description": "Lane name or status: backlog, todo, doing, done" },
                     "priority": { "type": "string", "enum": ["none", "low", "medium", "high", "urgent"] },
@@ -543,6 +546,7 @@ impl Context {
         if full {
             value["project"] = json!(self.project.name);
             value["notes"] = json!(task.notes);
+            value["how_to_test"] = json!(task.how_to_test);
             value["created_at"] = json!(task.created_at);
             value["completed_at"] = json!(task.completed_at);
         } else if !task.notes.is_empty() {
@@ -992,6 +996,7 @@ struct PreparedTask {
     lane_id: String,
     title: String,
     notes: String,
+    how_to_test: String,
     priority: Option<Priority>,
     kind: Option<TaskKind>,
     due_date: Option<String>,
@@ -1029,6 +1034,7 @@ fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<
         lane_id: lane.id,
         title,
         notes: args.text("notes").unwrap_or_default(),
+        how_to_test: args.text("how_to_test").unwrap_or_default(),
         priority,
         kind,
         due_date,
@@ -1044,6 +1050,7 @@ fn execute_prepared_task(store: &ProjectStore, context: &Context, prepared: Prep
     let created = store.create_task(prepared.lane_id, prepared.title, prepared.top)?;
     let task = TaskItem {
         notes: prepared.notes,
+        how_to_test: prepared.how_to_test,
         priority: prepared.priority.unwrap_or(created.priority),
         kind: prepared.kind.unwrap_or(created.kind),
         due_date: prepared.due_date,
@@ -1073,6 +1080,9 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     }
     if let Some(notes) = args.text("notes") {
         task.notes = notes;
+    }
+    if let Some(plan) = args.text("how_to_test") {
+        task.how_to_test = plan;
     }
     if let Some(more) = args.text("append_notes").filter(|text| !text.trim().is_empty()) {
         task.notes = if task.notes.trim().is_empty() { more } else { format!("{}\n\n{}", task.notes.trim_end(), more) };
@@ -1963,6 +1973,44 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_plans_survive_edits_history_and_transfer() {
+        let store = store();
+        let plan = "1. Open the task\n2. Verify the result";
+        let made = run(
+            &store,
+            "create_task",
+            json!({
+                "project": "WEB", "title": "Check the panel", "notes": "Keep these notes", "how_to_test": plan
+            }),
+        )
+        .unwrap();
+        assert_eq!(made["how_to_test"], plan);
+        let task = store.tasks(store.projects(false).unwrap()[0].id.clone()).unwrap().remove(0);
+        let base = task.clone();
+        let changed = store.update_task(TaskItem { how_to_test: "Updated plan".into(), ..task }).unwrap();
+        let saved = store.update_task_from(base.clone(), TaskItem { title: "Renamed".into(), ..base }).unwrap();
+        assert_eq!(saved.how_to_test, "Updated plan");
+        let history = store.task_history(changed.id.clone()).unwrap();
+        assert!(history.iter().any(|change| change.field == "how to test"));
+        let export = store.export_json().unwrap();
+        let copy = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        copy.import_json(export.clone(), crate::ImportMode::Merge).unwrap();
+        assert_eq!(copy.tasks(copy.projects(false).unwrap()[0].id.clone()).unwrap()[0].how_to_test, "Updated plan");
+        let mut old: Value = serde_json::from_str(&export).unwrap();
+        for item in old["tasks"].as_array_mut().unwrap() {
+            item.as_object_mut().unwrap().remove("how_to_test");
+        }
+        let legacy = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        legacy.import_json(old.to_string(), crate::ImportMode::Merge).unwrap();
+        let legacy_task = &legacy.tasks(legacy.projects(false).unwrap()[0].id.clone()).unwrap()[0];
+        assert_eq!(legacy_task.how_to_test, "");
+        assert_eq!(legacy_task.notes, "Keep these notes");
+        let cleared = run(&store, "update_task", json!({"id":"WEB-1", "how_to_test":""})).unwrap();
+        assert_eq!(cleared["how_to_test"], "");
+        assert_eq!(cleared["notes"], "Keep these notes");
+    }
+
     #[test]
     fn the_built_in_guide_stops_before_the_notes_for_code_changes() {
         let guide = super::guide();
