@@ -176,6 +176,7 @@ on Linux, and `%APPDATA%\OpenBoard\OpenBoard.sqlite` on Windows. Pass `--store <
 - Move the selected ticket from To Do to In Progress before making changes. Develop and commit directly on `main`. Create a branch only when the user asks for one.
 - Add a **How to test** checklist to the ticket before coding. Include setup, steps, expected results, and relevant edge cases. Use a Markdown heading in Notes until the dedicated field is available.
 - Build and test the changed Windows executable with a separate test store. Use automated checks and hands-on UI checks where available. Record the commit, the results, and any checks still needed on the ticket.
+- Run one OpenBoard app instance at a time. Close the current instance gracefully before launching a test build, and finish the required checks successfully before marking a ticket Done.
 - After running the available checks, move the ticket to Testing for review. Move it to Done once the required checks and review are complete.
 
 For agents and people changing OpenBoard itself. A native macOS project manager for one person:

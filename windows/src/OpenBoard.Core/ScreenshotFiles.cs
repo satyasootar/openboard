@@ -12,6 +12,8 @@ public sealed class ScreenshotFiles(string storePath)
     private static string DirectoryKey(string id) => Guid.TryParseExact(id, "D", out var guid) && id == guid.ToString("D")
         ? id : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
 
+    public long ProjectBytes(string projectId) => ResourceUsage.DirectoryBytes(Path.Combine(root, DirectoryKey(projectId)));
+
     private string Folder(TaskItem task, bool create)
     {
         var project = Path.Combine(root, DirectoryKey(task.ProjectId));

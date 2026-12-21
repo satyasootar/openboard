@@ -493,6 +493,8 @@ public sealed class SettingsWindow : Window
     {
         var reveal = Ui.Button("Show in File Explorer", () => Explorer.Select(Model.StorePath)).Id("setting-show-data");
         yield return Card(SettingEntry.DataFile, Model.StorePath, reveal, "");
+        yield return Heading("Resource usage");
+        yield return ResourceUsageView.Build(Model);
         yield return Heading("Backups");
         yield return Card(SettingEntry.AutomaticBackups, $"Backups are JSON exports kept next to your data. The newest {Backups.Kept} are kept.",
             Switch(SettingKey.AutomaticBackups, "setting-backups"), "");
