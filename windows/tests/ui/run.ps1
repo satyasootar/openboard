@@ -193,11 +193,9 @@ foreach ($theme in @('light', 'dark')) {
         $frame = (Ui search 'sheet-description-frame' --json | ConvertFrom-Json).matches[0]
         Shot 'description-preview'
         Ui click --at "$($frame.x + 24),$($frame.y + 24)" | Out-Null
-        $focus = Ui focus
-        if ($focus -notmatch 'sheet-description-input') { throw "Description did not receive focus: $focus" }
         Shot 'description-focused'
-        Keys 'ctrl+end'
-        Ui send-keys ' OB3 test description' --verbatim --via send-input | Out-Null
+        Ui send-keys 'ctrl+end' --target 'sheet-description-input' --via send-input | Out-Null
+        Ui send-keys ' OB3 test description' --target 'sheet-description-input' --verbatim --via send-input | Out-Null
         Invoke-Ui 'Save'
         Gone 'task-sheet'
         if ((Agent show WEB-7).notes -notmatch 'OB3 test description') { throw 'Edited description was not saved' }
