@@ -32,21 +32,23 @@ function Invoke-WinApp {
     return $output
 }
 
-$script:activation = New-Object -ComObject WScript.Shell
-function Ui([string] $verb) {
-    if ($verb -in @('focus', 'click', 'drag', 'send-keys', 'hover', 'screenshot', 'invoke')) {
-        $target = if ($script:appId -match '^\d+$') { [int]$script:appId } else { $script:appId }
-        $script:activation.AppActivate($target) | Out-Null
-        Start-Sleep -Milliseconds 150
-    }
-    Invoke-WinApp ui $verb @args --app $script:appId
-}
+function Ui([string] $verb) { Invoke-WinApp ui $verb @args --app $script:appId }
 function Wait([string] $selector, [int] $timeout = 10000) { Ui wait-for $selector --timeout $timeout | Out-Null }
 function Gone([string] $selector, [int] $timeout = 10000) { Ui wait-for $selector --gone --timeout $timeout | Out-Null }
 function Click([string] $selector) { Ui click $selector | Out-Null }
 function Invoke-Ui([string] $selector) { Ui invoke $selector @args | Out-Null }
-function Keys([string] $keys) { Ui focus | Out-Null; Ui send-keys $keys --via send-input | Out-Null; Start-Sleep -Milliseconds 400 }
-function Set-UiValue([string] $selector, [string] $text) { Ui set-value $selector $text | Out-Null }
+function Keys([string] $keys) {
+    if ($keys.StartsWith('ctrl+') -and $keys -ne 'ctrl+enter') {
+        Ui send-keys $keys --target 'spacebar-list' --via send-input | Out-Null
+    } else {
+        Ui send-keys $keys --via send-input | Out-Null
+    }
+    Start-Sleep -Milliseconds 400
+}
+function Set-UiValue([string] $selector, [string] $text) {
+    Ui focus $selector | Out-Null
+    Ui set-value $selector $text | Out-Null
+}
 function ShiftClick([string] $selector, [switch] $RightShift, [switch] $HoverFirst) {
     $vk = if ($RightShift) { [byte]0xA1 } else { [byte]0xA0 }
     $scan = if ($RightShift) { [byte]0x36 } else { [byte]0x2A }
@@ -207,6 +209,7 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'description-focused'
         Ui send-keys 'ctrl+end' --target 'sheet-description-input' --via send-input | Out-Null
         Ui send-keys ' OB3 test description' --target 'sheet-description-input' --verbatim --via send-input | Out-Null
+        Ui wait-for 'sheet-description-input' --value 'OB3 test description' --contains --timeout 10000 | Out-Null
         Invoke-Ui 'Save'
         Gone 'task-sheet'
         if ((Agent show WEB-7).notes -notmatch 'OB3 test description') { throw 'Edited description was not saved' }
@@ -368,10 +371,12 @@ foreach ($theme in @('light', 'dark')) {
     Step 'search palette' {
         Keys 'ctrl+k'
         Wait 'search-palette'
-        Ui send-keys 'launch' --via send-input | Out-Null
+        Ui focus 'search-field' | Out-Null
+        Ui send-keys 'launch' --target 'search-field' --via send-input | Out-Null
         Start-Sleep -Milliseconds 600
         Shot 'search'
-        Keys 'esc'
+        Ui focus 'search-field' | Out-Null
+        Ui send-keys 'esc' --target 'search-field' --via send-input | Out-Null
         Gone 'search-palette'
         Invoke-Ui 'titlebar-search'
         Wait 'search-field'
