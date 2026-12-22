@@ -76,10 +76,19 @@ struct PaletteCommand: Identifiable {
             }
             for layout in WorkLayout.allCases {
                 commands.append(PaletteCommand(id: "layout-\(layout)", title: "Show Work Items as \(layout.title)",
-                                               symbol: layout.symbol, keywords: "board view layout") { model in
+                                               symbol: layout.symbol,
+                                               keywords: layout == .gantt ? "board view layout timeline chart" : "board view layout") { model in
                     model.defaults.set(layout.rawValue, forKey: SettingKey.workLayout)
                     model.destination = .project(project.id)
                     model.projectTab = .workItems
+                })
+            }
+            for layout in ModulesLayout.allCases {
+                commands.append(PaletteCommand(id: "modules-\(layout)", title: "Show Modules as \(layout.title)",
+                                               symbol: layout.symbol, keywords: "modules view cards list") { model in
+                    model.defaults.set(layout.rawValue, forKey: SettingKey.modulesView)
+                    model.destination = .project(project.id)
+                    model.projectTab = .modules
                 })
             }
             for (index, group) in SwimlaneGroup.allCases.enumerated() {

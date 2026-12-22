@@ -184,11 +184,13 @@ private struct SpacePage: View {
                 PinnedSection(model: model, project: project)
 
                 if showsPlanning && !modules.isEmpty {
+                    let progress = model.moduleProgress(forProject: project.id)
                     SidebarSection(model: model, id: "modules", title: "Modules") {
                         ForEach(modules, id: \.id) { module in
                             SidebarRow(
                                 title: module.name,
                                 symbol: "shippingbox",
+                                progress: progress[module.id] ?? ModuleProgress.empty,
                                 isSelected: isOpen && model.projectTab == .workItems && model.moduleFilter == module.id
                             ) {
                                 openFiltered { model.showWorkItems(module: module) }
@@ -259,14 +261,25 @@ struct SidebarRow: View {
     var detail: String?
     /// Colors the icon, for labels.
     var tint: Color?
+    /// For modules: a progress ring in place of the icon, with its numbers as the row's tooltip.
+    var progress: ModuleProgress?
     let isSelected: Bool
     let action: () -> Void
     @ViewState private var isHovered = false
 
+    var body: some View {
+        // Only module rows carry a tooltip, so the other rows stay as light as they were.
+        if let progress {
+            row.help(progress.summary)
+        } else {
+            row
+        }
+    }
+
     /// A tap target with a button's accessibility, not a `Button`: a button brings its own keyboard
     /// focus view and focus ring, about 80 KB a row, and the sidebar rebuilds its rows on every
     /// project switch. (⌘1 to ⌘4 and the Go menu reach the same places from the keyboard.)
-    var body: some View {
+    private var row: some View {
         label
             .onTapGesture(perform: action)
             .onHover { isHovered = $0 }
@@ -277,10 +290,15 @@ struct SidebarRow: View {
 
     private var label: some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: tint == nil ? 13 : 8))
-                .frame(width: 18)
-                .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? (isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)))
+            if let progress {
+                ProgressRing(progress: progress)
+                    .frame(width: 18)
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: tint == nil ? 13 : 8))
+                    .frame(width: 18)
+                    .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? (isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)))
+            }
             Text(title)
                 .lineLimit(1)
             Spacer(minLength: 4)

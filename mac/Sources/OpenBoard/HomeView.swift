@@ -4,6 +4,7 @@ import SwiftUI
 /// Across all projects: what is overdue, what is due this week, what is in progress, and each project's progress.
 struct HomeView: View {
     let model: AppModel
+    @ViewState private var pageWidth: CGFloat = 0
 
     private var open: [TaskItem] {
         model.tasks.filter { $0.status != .done }
@@ -50,16 +51,20 @@ struct HomeView: View {
                         Text(Date.now.formatted(date: .complete, time: .omitted))
                             .foregroundStyle(.secondary)
                     }
-                    HStack(alignment: .top, spacing: 16) {
-                        TaskListCard(model: model, title: "Overdue", symbol: "exclamationmark.circle",
-                                     tasks: Array(overdue.prefix(8)), empty: "Nothing overdue.", showsProject: true)
-                        TaskListCard(model: model, title: "Due this week", symbol: "calendar",
-                                     tasks: Array(dueThisWeek.prefix(8)), empty: "Nothing due this week.",
-                                     showsProject: true)
+                    // The page uses the window's width: a wide one has room for the three lists side by side.
+                    if pageWidth >= WidePage.minWidth {
+                        HStack(alignment: .top, spacing: 16) {
+                            overdueCard
+                            dueThisWeekCard
+                            inProgressCard(isCompact: true)
+                        }
+                    } else {
+                        HStack(alignment: .top, spacing: 16) {
+                            overdueCard
+                            dueThisWeekCard
+                        }
+                        inProgressCard(isCompact: false)
                     }
-                    TaskListCard(model: model, title: "In progress", symbol: "circle.lefthalf.filled",
-                                 tasks: Array(inProgress.prefix(10)), empty: "Nothing in progress.", showsProject: true,
-                                 isCompact: false)
                     Card(title: "Projects", symbol: "square.stack.3d.up") {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 12)], spacing: 12) {
                             ForEach(model.projects, id: \.id) { project in
@@ -69,9 +74,27 @@ struct HomeView: View {
                     }
                 }
                 .padding(28)
-                .frame(maxWidth: 1100, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         }
+    }
+
+    private var overdueCard: some View {
+        TaskListCard(model: model, title: "Overdue", symbol: "exclamationmark.circle",
+                     tasks: Array(overdue.prefix(8)), empty: "Nothing overdue.", showsProject: true)
+    }
+
+    private var dueThisWeekCard: some View {
+        TaskListCard(model: model, title: "Due this week", symbol: "calendar",
+                     tasks: Array(dueThisWeek.prefix(8)), empty: "Nothing due this week.",
+                     showsProject: true)
+    }
+
+    private func inProgressCard(isCompact: Bool) -> some View {
+        TaskListCard(model: model, title: "In progress", symbol: "circle.lefthalf.filled",
+                     tasks: Array(inProgress.prefix(10)), empty: "Nothing in progress.", showsProject: true,
+                     isCompact: isCompact)
     }
 }
 

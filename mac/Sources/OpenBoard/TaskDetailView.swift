@@ -151,6 +151,9 @@ struct TaskDetailView: View {
                             }
                         }
                         PropertyRow("Labels", symbol: "tag", wraps: true) { labelEditor }
+                        PropertyRow("Start date", symbol: "calendar.badge.clock") {
+                            GlassDatePicker(day: $draft.startDate, title: "Start date", clearTitle: "No Start Date")
+                        }
                         PropertyRow("Due date", symbol: "calendar") {
                             GlassDatePicker(day: $draft.dueDate)
                         }
@@ -286,6 +289,11 @@ struct TaskDetailView: View {
             draft.commitDate = resolved.timestamp
         }
         model.save(draft, from: base)
+        // The store refuses a start date after the due date and says so: show the saved dates again.
+        if let start = draft.startDate, let due = draft.dueDate, start > due {
+            draft.startDate = base.startDate
+            draft.dueDate = base.dueDate
+        }
     }
 
     private var breadcrumb: some View {
@@ -399,7 +407,7 @@ private struct ChangeRow: View {
         case "status": "circle.dashed"
         case "type": "square.grid.2x2"
         case "priority": "cellularbars"
-        case "due date", "commit date": "calendar"
+        case "due date", "start date", "commit date": "calendar"
         case "commit ID": "number"
         case "module": "shippingbox"
         case "labels": "tag"

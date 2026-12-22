@@ -169,6 +169,36 @@ struct AppCommands: Commands {
                 }
             }
             .disabled(model == nil)
+            Menu("Work Items Layout") {
+                ForEach(WorkLayout.allCases) { layout in
+                    let selected = model?.defaults.choice(SettingKey.workLayout, default: WorkLayout.kanban) == layout
+                    Button {
+                        model?.defaults.set(layout.rawValue, forKey: SettingKey.workLayout)
+                    } label: {
+                        if selected {
+                            Label(layout.title, systemImage: "checkmark")
+                        } else {
+                            Text(layout.title)
+                        }
+                    }
+                }
+            }
+            .disabled(model == nil)
+            Menu("Modules View") {
+                ForEach(ModulesLayout.allCases) { layout in
+                    let selected = model?.defaults.choice(SettingKey.modulesView, default: ModulesLayout.cards) == layout
+                    Button {
+                        model?.defaults.set(layout.rawValue, forKey: SettingKey.modulesView)
+                    } label: {
+                        if selected {
+                            Label(layout.title, systemImage: "checkmark")
+                        } else {
+                            Text(layout.title)
+                        }
+                    }
+                }
+            }
+            .disabled(model == nil)
             Divider()
         }
 

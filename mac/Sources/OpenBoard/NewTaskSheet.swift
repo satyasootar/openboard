@@ -86,6 +86,16 @@ struct NewTaskSheet: View {
                         ))
                     }
                 }
+                PropertyMenu(symbol: "calendar.badge.clock",
+                             title: draft.startDate.map { "Starts \(Day.label(for: $0))" } ?? "Start date") {
+                    Button("Today") { draft.startDate = Day.today }
+                    Button("Tomorrow") { draft.startDate = Day.string(daysFromToday: 1) }
+                    Button("In a week") { draft.startDate = Day.string(daysFromToday: 7) }
+                    if draft.startDate != nil {
+                        Divider()
+                        Button("No start date") { draft.startDate = nil }
+                    }
+                }
                 PropertyMenu(symbol: "calendar", title: draft.dueDate.map(Day.label(for:)) ?? "Due date") {
                     Button("Today") { draft.dueDate = Day.today }
                     Button("Tomorrow") { draft.dueDate = Day.string(daysFromToday: 1) }

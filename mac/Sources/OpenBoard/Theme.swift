@@ -396,9 +396,12 @@ struct GlassTabs<Value: Hashable>: View {
     }
 }
 
-/// A date on a glass capsule; a click opens a calendar beside it, with Today and No Due Date.
+/// A date on a glass capsule; a click opens a calendar beside it, with Today and a button that
+/// clears it (No Due Date). `title` names the date: the due date unless said otherwise.
 struct GlassDatePicker: View {
     @Binding var day: String?
+    var title = "Due date"
+    var clearTitle = "No Due Date"
     @ViewState private var isPicking = false
 
     var body: some View {
@@ -414,18 +417,18 @@ struct GlassDatePicker: View {
         }
         .glassButton()
         .controlSize(.small)
-        .accessibilityLabel("Due date")
+        .accessibilityLabel(title)
         // To the left: the date sits at the panel's right edge, so below would run off the window.
         .appKitPopover(isPresented: $isPicking, arrowEdge: .leading) {
             VStack(spacing: 10) {
-                DatePicker("Due date", selection: date, displayedComponents: .date)
+                DatePicker(title, selection: date, displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .labelsHidden()
                 HStack {
                     Button("Today") { pick(Day.today) }
                     Spacer()
                     if day != nil {
-                        Button("No Due Date") { pick(nil) }
+                        Button(clearTitle) { pick(nil) }
                     }
                 }
                 .glassButton()

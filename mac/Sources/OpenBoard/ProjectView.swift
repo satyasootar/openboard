@@ -61,6 +61,7 @@ private struct TabActions: View {
     @Bindable var model: AppModel
     let project: Project
     @AppStorage(SettingKey.workLayout) private var layout: WorkLayout = .kanban
+    @AppStorage(SettingKey.modulesView) private var modulesLayout: ModulesLayout = .cards
 
     var body: some View {
         switch model.projectTab {
@@ -86,8 +87,20 @@ private struct TabActions: View {
                     .help("Add work item (⌘N)")
             }
         case .modules:
-            Button("New Module") { model.isCreatingModule = true }
-                .glassButton(prominent: true)
+            HStack(spacing: 10) {
+                Menu {
+                    Picker("View", selection: $modulesLayout) {
+                        ForEach(ModulesLayout.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Label(modulesLayout.title, systemImage: modulesLayout.symbol)
+                }
+                .glassMenu()
+                .help("View")
+                Button("New Module") { model.isCreatingModule = true }
+                    .glassButton(prominent: true)
+            }
         case .labels:
             Button("Edit Labels") { model.projectBeingEdited = project }
                 .glassButton(prominent: true)
@@ -95,7 +108,7 @@ private struct TabActions: View {
     }
 }
 
-/// The work items as a board or a list; their controls sit in the project header (`TabActions`).
+/// The work items as a board, a list, or a timeline; their controls sit in the project header (`TabActions`).
 struct WorkItemsView: View {
     @Bindable var model: AppModel
     @AppStorage(SettingKey.workLayout) private var layout: WorkLayout = .kanban
@@ -104,6 +117,7 @@ struct WorkItemsView: View {
         switch layout {
         case .kanban: BoardView(model: model)
         case .list: ListLayoutView(model: model)
+        case .gantt: GanttView(model: model)
         }
     }
 }

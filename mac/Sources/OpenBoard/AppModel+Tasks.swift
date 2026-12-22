@@ -31,7 +31,7 @@ extension AppModel {
     /// Creates the task described by `draft`. Returns `false` and shows the error when the store refuses.
     @discardableResult
     func create(_ draft: TaskDraft) -> Bool {
-        guard let draft = resolvingCommit(in: draft) else { return false }
+        guard datesAreInOrder(draft), let draft = resolvingCommit(in: draft) else { return false }
 
         guard var task = attempt({ try store.createTask(laneId: draft.laneID, title: draft.title, atTop: newTasksGoOnTop) })
         else { return false }
@@ -39,6 +39,7 @@ extension AppModel {
         task.kind = draft.kind
         task.priority = draft.priority
         task.dueDate = draft.dueDate
+        task.startDate = draft.startDate
         task.commitId = draft.commitID
         task.commitDate = draft.commitDate
         task.moduleId = draft.moduleID
@@ -48,6 +49,14 @@ extension AppModel {
         }
         reloadTasks()
         return true
+    }
+
+    /// The store refuses a start date after the due date. The sheet hears it here first, in the
+    /// store's words, so it stays open and Create doesn't leave a new work item without its fields.
+    private func datesAreInOrder(_ draft: TaskDraft) -> Bool {
+        guard let start = draft.startDate, let due = draft.dueDate, start > due else { return true }
+        errorMessage = "The start date \(start) is after the due date \(due)."
+        return false
     }
 
     /// Share resolution and offline-reference handling between both sheet actions.
@@ -74,7 +83,7 @@ extension AppModel {
     /// Saves the sheet's edits to the work item it opened. Returns `false` for an empty title.
     @discardableResult
     func apply(_ draft: TaskDraft) -> Bool {
-        guard let draft = resolvingCommit(in: draft) else { return false }
+        guard datesAreInOrder(draft), let draft = resolvingCommit(in: draft) else { return false }
 
         guard let id = draft.editingTaskID, let task = tasks.first(where: { $0.id == id }) else { return false }
         let base = draft.base ?? task
@@ -86,6 +95,7 @@ extension AppModel {
         edited.kind = draft.kind
         edited.priority = draft.priority
         edited.dueDate = draft.dueDate
+        edited.startDate = draft.startDate
         edited.commitId = draft.commitID
         edited.commitDate = draft.commitDate
         edited.moduleId = draft.moduleID

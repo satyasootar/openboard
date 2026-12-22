@@ -13,6 +13,11 @@ enum PinnedItem: Identifiable {
     }
 
     var id: String { pin.id }
+
+    var isModule: Bool {
+        if case .module = self { return true }
+        return false
+    }
 }
 
 extension AppModel {
@@ -60,9 +65,11 @@ struct PinnedSection: View {
     var body: some View {
         let items = model.pinnedItems(forProject: project.id)
         if !items.isEmpty {
+            // Read only when a module is pinned: the rings of all of them, in one pass.
+            let progress = items.contains(where: \.isModule) ? model.moduleProgress(forProject: project.id) : [:]
             SidebarSection(model: model, id: "pinned", title: "Pinned") {
                 ForEach(items) { item in
-                    PinnedRow(model: model, project: project, item: item)
+                    PinnedRow(model: model, project: project, item: item, progress: progress)
                 }
             }
         }
@@ -73,6 +80,8 @@ private struct PinnedRow: View {
     let model: AppModel
     let project: Project
     let item: PinnedItem
+    /// The progress of the project's modules by id, for the ring of a pinned module.
+    let progress: [String: ModuleProgress]
     @ViewState private var isTargeted = false
 
     private var isOpen: Bool {
@@ -124,6 +133,7 @@ private struct PinnedRow: View {
             SidebarRow(
                 title: module.name,
                 symbol: "shippingbox",
+                progress: progress[module.id] ?? ModuleProgress.empty,
                 isSelected: isOpen && model.projectTab == .workItems && model.moduleFilter == module.id
             ) {
                 model.destination = .project(project.id)

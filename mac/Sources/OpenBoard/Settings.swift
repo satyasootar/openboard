@@ -16,6 +16,7 @@ enum SettingKey {
     static let showModule = "showModule"
     static let showBacklogColumn = "showBacklogColumn"
     static let workLayout = "workLayout"
+    static let modulesView = "modulesView"
     static let doneWindow = "doneWindow"
     static let swimlanes = "swimlanes"
     static let launchPage = "launchPage"
@@ -56,6 +57,7 @@ enum SettingKey {
             showModule: true,
             showBacklogColumn: true,
             workLayout: WorkLayout.kanban.rawValue,
+            modulesView: ModulesLayout.cards.rawValue,
             doneWindow: DoneWindow.month.rawValue,
             swimlanes: SwimlaneGroup.none.rawValue,
             launchPage: LaunchPage.lastProject.rawValue,
@@ -193,7 +195,7 @@ enum LaunchPage: String, CaseIterable, Identifiable {
 }
 
 enum WorkLayout: String, CaseIterable, Identifiable {
-    case kanban, list
+    case kanban, list, gantt
 
     var id: Self { self }
 
@@ -201,12 +203,35 @@ enum WorkLayout: String, CaseIterable, Identifiable {
         switch self {
         case .kanban: "Kanban"
         case .list: "List"
+        case .gantt: "Gantt"
         }
     }
 
     var symbol: String {
         switch self {
         case .kanban: "rectangle.split.3x1"
+        case .list: "list.bullet"
+        case .gantt: "calendar.day.timeline.left"
+        }
+    }
+}
+
+/// How the Modules tab shows the modules (`SettingKey.modulesView`).
+enum ModulesLayout: String, CaseIterable, Identifiable {
+    case cards, list
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .cards: "Cards"
+        case .list: "List"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .cards: "square.grid.2x2"
         case .list: "list.bullet"
         }
     }

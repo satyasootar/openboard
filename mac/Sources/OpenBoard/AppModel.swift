@@ -55,6 +55,7 @@ struct TaskDraft: Identifiable {
     var priority: Priority = .noPriority
     var labelIDs: Set<String> = []
     var dueDate: String?
+    var startDate: String?
     var commitID: String?
     var commitDate: String?
     var moduleID: String?
@@ -68,7 +69,7 @@ extension TaskDraft {
     init(editing task: TaskItem) {
         self.init(
             projectID: task.projectId, laneID: task.laneId, title: task.title, notes: task.notes, kind: task.kind,
-            priority: task.priority, labelIDs: Set(task.labelIds), dueDate: task.dueDate, commitID: task.commitId, commitDate: task.commitDate,
+            priority: task.priority, labelIDs: Set(task.labelIds), dueDate: task.dueDate, startDate: task.startDate, commitID: task.commitId, commitDate: task.commitDate,
             moduleID: task.moduleId, editingTaskID: task.id, base: task
         )
     }
