@@ -8,6 +8,7 @@ use gtk4 as gtk;
 use openboard_core::{Priority, Project, TaskKind, TaskStatus, ThemeMode};
 
 use crate::icons;
+use crate::progress::Part;
 
 thread_local! {
     /// Whether the app is drawn dark: color tokens are lighter then, like the Mac's system colors.
@@ -522,6 +523,43 @@ pub fn glyph(g: Glyph, size: i32) -> gtk::DrawingArea {
     area
 }
 
+/// A module's progress as a ring the size of an icon: Done in green from the top, then each In
+/// Progress lane (see `progress::parts`), on a faint track for what hasn't started.
+pub fn ring(parts: &[Part], total: usize, accent: Rgb) -> gtk::DrawingArea {
+    // The first In Progress lane takes the accent, the lanes after it toward Done orange.
+    let arcs: Vec<(Rgb, f64, f64)> = parts
+        .iter()
+        .map(|part| {
+            let color = match (part.done, part.step) {
+                (true, _) => Rgb::token("green"),
+                (false, 0) => accent,
+                (false, _) => Rgb::token("orange"),
+            };
+            (color, if part.step > 1 { 0.6 } else { 1.0 }, part.count as f64 / total.max(1) as f64)
+        })
+        .collect();
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(16);
+    area.set_content_height(16);
+    area.set_valign(gtk::Align::Center);
+    area.set_draw_func(move |area, cr, _, _| {
+        let fg = area.color();
+        cr.set_line_width(2.5);
+        cr.set_source_rgba(fg.red() as f64, fg.green() as f64, fg.blue() as f64, fg.alpha() as f64 * 0.22);
+        circle(cr, 8.0, 8.0, 6.75);
+        let _ = cr.stroke();
+        let mut from = -PI / 2.0;
+        for (color, alpha, share) in &arcs {
+            let to = from + share * 2.0 * PI;
+            src(cr, *color, *alpha);
+            cr.arc(8.0, 8.0, 6.75, from, to);
+            let _ = cr.stroke();
+            from = to;
+        }
+    });
+    area
+}
+
 pub fn kind_title(kind: TaskKind) -> &'static str {
     match kind {
         TaskKind::Task => "Task",
@@ -925,6 +963,11 @@ fn draw_icon(name: &str, cr: &cairo::Context) {
             rrect(cr, 2.5, 3.0, 11.0, 10.0, 1.5);
             poly(cr, &[(6.2, 3.0), (6.2, 13.0)]);
             poly(cr, &[(9.8, 3.0), (9.8, 13.0)]);
+        }
+        "gantt" => {
+            poly(cr, &[(2.5, 4.5), (8.0, 4.5)]);
+            poly(cr, &[(5.5, 8.0), (11.5, 8.0)]);
+            poly(cr, &[(8.5, 11.5), (13.5, 11.5)]);
         }
         "list" => {
             for y in [4.5, 8.0, 11.5] {

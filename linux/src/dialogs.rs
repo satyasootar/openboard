@@ -10,7 +10,7 @@ use gtk4 as gtk;
 use openboard_core::{ImportMode, NewProject, Project, TaskItem, TaskStatus, ThemeMode};
 
 use crate::ui::{self, Glyph, Item, Rgb};
-use crate::{A, View, pickers};
+use crate::{A, Layout, View, pickers};
 
 /// The accent colors of Settings, as in the Mac app.
 const ACCENTS: [&str; 10] =
@@ -155,6 +155,9 @@ pub fn new_task(app: &A, lane: Option<String>) {
     module_names.extend(modules.iter().map(|m| m.name.as_str()));
     let module_menu = gtk::DropDown::from_strings(&module_names);
     body.append(&field("Module", &module_menu));
+    let start = gtk::Entry::new();
+    start.set_placeholder_text(Some("YYYY-MM-DD"));
+    body.append(&field("Start date", &start));
     let due = gtk::Entry::new();
     due.set_placeholder_text(Some("YYYY-MM-DD"));
     body.append(&field("Due date", &due));
@@ -166,7 +169,7 @@ pub fn new_task(app: &A, lane: Option<String>) {
             return;
         };
         let buffer = notes.buffer();
-        let due = due.text().trim().to_string();
+        let (start, due) = (start.text().trim().to_string(), due.text().trim().to_string());
         let edited = TaskItem {
             notes: buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string(),
             kind: ui::KINDS[(kind_menu.selected() as usize).min(3)],
@@ -176,6 +179,7 @@ pub fn new_task(app: &A, lane: Option<String>) {
                 .and_then(|i| modules.get(i))
                 .map(|m| m.id.clone()),
             due_date: (!due.is_empty()).then_some(due),
+            start_date: (!start.is_empty()).then_some(start),
             ..created.clone()
         };
         // The item exists either way; a refused detail (a bad date) is shown and can be fixed in the panel.
@@ -624,12 +628,15 @@ pub fn palette(app: &A) {
                     ));
                 }
             }
-            let commands: [Command; 10] = [
+            let commands: [Command; 13] = [
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("New project", "Ctrl Shift N", |a| edit_project(a, None)),
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
-                ("Show as Kanban", "", |a| a.set_list(false)),
-                ("Show as List", "", |a| a.set_list(true)),
+                ("Show as Kanban", "", |a| a.set_layout(Layout::Kanban)),
+                ("Show as List", "", |a| a.set_layout(Layout::List)),
+                ("Show as Gantt", "", |a| a.set_layout(Layout::Gantt)),
+                ("Show modules as Cards", "", |a| a.set_modules_list(false)),
+                ("Show modules as List", "", |a| a.set_modules_list(true)),
                 ("Hide or show the sidebar", "Ctrl S", |a| a.toggle_sidebar()),
                 ("Settings", "Ctrl ,", settings),
                 ("Export everything…", "Ctrl Shift E", |a| export(a, None)),

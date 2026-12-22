@@ -42,7 +42,7 @@ fn fill_agent(app: &A, slot: &gtk::Box, task: &TaskItem) {
     slot.append(&prop(icon, "Agent", &agent_value(app, task)));
 }
 
-fn notes_text(view: &gtk::TextView) -> String {
+pub fn notes_text(view: &gtk::TextView) -> String {
     let buffer = view.buffer();
     // Hidden characters too: the Markdown marks are in invisible tags and belong to the text.
     buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string()
@@ -78,6 +78,41 @@ fn agent_value(app: &A, task: &TaskItem) -> gtk::Box {
         }));
     }
     row
+}
+
+/// A date field (`YYYY-MM-DD`, empty for none) that saves on Return and on leaving it. `date` picks
+/// the task's field. The task is read when it saves, not when the field was built, and a date the
+/// store refuses shows its error and puts the saved one back, so leaving the field doesn't ask twice.
+fn date_field(app: &A, id: &str, shown: Option<&str>, date: fn(&mut TaskItem) -> &mut Option<String>) -> gtk::Entry {
+    let field = gtk::Entry::new();
+    field.set_text(shown.unwrap_or(""));
+    field.set_placeholder_text(Some("YYYY-MM-DD"));
+    field.set_max_width_chars(11);
+    field.set_width_chars(11);
+    field.set_valign(gtk::Align::Center);
+    let save = {
+        let (a, id) = (app.clone(), id.to_string());
+        move |field: &gtk::Entry| {
+            let text = field.text().trim().to_string();
+            let Some(mut task) = a.task(&id) else { return };
+            let saved = date(&mut task).clone();
+            let wanted = (!text.is_empty()).then_some(text);
+            if wanted == saved {
+                return;
+            }
+            *date(&mut task) = wanted;
+            if a.act(a.store.update_task(task)).is_none() {
+                field.set_text(saved.as_deref().unwrap_or(""));
+            }
+        }
+    };
+    let on_enter = save.clone();
+    field.connect_activate(move |field| on_enter(field));
+    let focus = gtk::EventControllerFocus::new();
+    let target = field.clone();
+    focus.connect_leave(move |_| save(&target));
+    field.add_controller(focus);
+    field
 }
 
 fn dropdown(options: &[&str], selected: usize, f: impl Fn(usize) + 'static) -> gtk::DropDown {
@@ -312,25 +347,9 @@ pub fn build(app: &A) {
         labels.append(&add);
         body.append(&prop("tag", "Labels", &labels));
 
-        let due = gtk::Entry::new();
-        due.set_text(task.due_date.as_deref().unwrap_or(""));
-        due.set_placeholder_text(Some("YYYY-MM-DD"));
-        due.set_max_width_chars(11);
-        due.set_width_chars(11);
-        due.set_valign(gtk::Align::Center);
-        let save_due = {
-            let (a, tid) = (app.clone(), id.clone());
-            move |field: &gtk::Entry| {
-                let text = field.text().trim().to_string();
-                a.edit_task(&tid, |t| t.due_date = (!text.is_empty()).then_some(text));
-            }
-        };
-        let save = save_due.clone();
-        due.connect_activate(move |field| save(field));
-        let focus = gtk::EventControllerFocus::new();
-        let field = due.clone();
-        focus.connect_leave(move |_| save_due(&field));
-        due.add_controller(focus);
+        let start = date_field(app, &id, task.start_date.as_deref(), |t| &mut t.start_date);
+        body.append(&prop("calendar", "Start date", &start));
+        let due = date_field(app, &id, task.due_date.as_deref(), |t| &mut t.due_date);
         body.append(&prop("calendar", "Due date", &due));
 
         let mut module_names = vec!["None"];

@@ -1,18 +1,29 @@
-//! The page beside the sidebar: Home, and a project's Overview, Work items (Kanban or List),
-//! Modules, Labels, and archived items.
+//! The page beside the sidebar: Home, and a project's Overview, Work items (Kanban, List, or
+//! Gantt), Modules, Labels, and archived items.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{cairo, gdk, glib, pango};
 use gtk4 as gtk;
-use openboard_core::{AgentSession, Lane, PinKind, Priority, Project, TaskItem, TaskStatus};
+use openboard_core::{AgentSession, Lane, Module, PinKind, Priority, Project, TaskItem, TaskStatus};
 
 use crate::ui::{self, Glyph, Item, Rgb};
-use crate::{A, Filter, State, View, dialogs};
+use crate::{A, Filter, Layout, State, View, dialogs, gantt, panel, progress};
 
 pub fn build(app: &A) {
+    // While the Overview's description is being typed in, the page stays as it is: a new field
+    // would take the caret away. Leaving the field redraws.
+    let typing = {
+        let s = app.st.borrow();
+        s.view == View::Overview
+            && app.overview.borrow().as_ref().is_some_and(|(pid, field)| *pid == s.pid && field.has_focus())
+    };
+    if typing {
+        return;
+    }
+    app.overview.replace(None);
     ui::clear(&app.page);
     let s = app.st.borrow();
     let page = ui::vbox(0);
@@ -25,9 +36,13 @@ pub fn build(app: &A) {
     match (s.view, project) {
         (View::Home, _) => page.append(&home(app, &s)),
         (_, None) => page.append(&welcome(app)),
-        (View::Overview, Some(p)) => shell(&page, app, p, "grid", "Overview", None, overview(&s)),
+        (View::Overview, Some(p)) => shell(&page, app, p, "grid", "Overview", None, overview(app, &s, p)),
         (View::Items, Some(p)) => {
-            let body = if s.list { list(app, &s, p) } else { board(app, &s, p) };
+            let body = match s.layout {
+                Layout::Kanban => board(app, &s, p),
+                Layout::List => list(app, &s, p),
+                Layout::Gantt => gantt(app, &s, p),
+            };
             shell(&page, app, p, "layers", "Work items", Some(items_bar(app, &s)), body)
         }
         (View::Modules, Some(p)) => {
@@ -39,7 +54,13 @@ pub fn build(app: &A) {
                     b.act(b.store.create_module(pid, name, String::new()));
                 });
             });
-            let bar = bar("cube", "Modules", s.modules.len(), vec![add.upcast()]);
+            let mut trailing = Vec::new();
+            for (list, icon, title) in [(false, "grid", "Cards"), (true, "list", "List")] {
+                let a = app.clone();
+                trailing.push(choice(icon, title, s.modules_list == list, s.compact, move || a.set_modules_list(list)));
+            }
+            trailing.push(add.upcast());
+            let bar = bar("cube", "Modules", s.modules.len(), trailing);
             shell(&page, app, p, "cube", "Modules", Some(bar), modules(app, &s))
         }
         (View::Labels, Some(p)) => {
@@ -109,6 +130,16 @@ fn bar(icon: &'static str, title: &str, count: usize, trailing: Vec<gtk::Widget>
         bar.append(&widget);
     }
     bar
+}
+
+/// One of a toolbar's choices, like Kanban or List: its icon, and its title where there is room.
+fn choice(icon: &'static str, title: &str, on: bool, compact: bool, f: impl Fn() + 'static) -> gtk::Widget {
+    let row = ui::hbox(6);
+    row.append(&ui::icon(icon));
+    if !compact {
+        row.append(&ui::lbl(title, ""));
+    }
+    ui::button(&row, if on { "pill on" } else { "pill" }, title, f).upcast()
 }
 
 fn scrolled(app: &A, name: &str, child: &impl IsA<gtk::Widget>) -> gtk::Widget {
@@ -563,21 +594,15 @@ fn items_bar(app: &A, s: &State) -> gtk::Box {
         row.append(&ui::glyph(Glyph::Icon("close"), 12));
         trailing.push(ui::button(&row, "pill on", "Show every work item", move || a.go(View::Items)).upcast());
     }
-    for (list, icon, title) in [(false, "kanban", "Kanban"), (true, "list", "List")] {
+    for (layout, icon, title) in Layout::ALL {
         let a = app.clone();
-        let row = ui::hbox(6);
-        row.append(&ui::icon(icon));
-        if !s.compact {
-            row.append(&ui::lbl(title, ""));
-        }
-        let class = if s.list == list { "pill on" } else { "pill" };
-        trailing.push(ui::button(&row, class, title, move || a.set_list(list)).upcast());
+        trailing.push(choice(icon, title, s.layout == layout, s.compact, move || a.set_layout(layout)));
     }
     trailing.push(filter_menu(app, s).upcast());
     trailing.push(display_menu(app, s).upcast());
     let a = app.clone();
     trailing.push(ui::text_button("Add work item", "pill primary", move || dialogs::new_task(&a, None)).upcast());
-    let hidden = |l: &&Lane| !s.list && !s.backlog_column && l.status == TaskStatus::Backlog;
+    let hidden = |l: &&Lane| s.layout == Layout::Kanban && !s.backlog_column && l.status == TaskStatus::Backlog;
     let count = s.lanes.iter().filter(|l| !hidden(l)).map(|lane| shown(s, lane).len()).sum();
     bar("layers", "Work items", count, trailing)
 }
@@ -652,6 +677,273 @@ fn list(app: &A, s: &State, project: &Project) -> gtk::Widget {
     scrolled(app, "list", &body)
 }
 
+const GANTT_ROW: i32 = 34;
+const GANTT_HEAD: i32 = 46;
+const GANTT_NAMES: i32 = 280;
+/// The width of a day: the Weeks scale of the other apps. There is no zoom here.
+const GANTT_DAY: f64 = 12.0;
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// A work item's bar on the timeline, in the drawing's own coordinates.
+struct GanttBar {
+    id: String,
+    x: f64,
+    width: f64,
+    /// `None` draws it in the text color: not started, and not late.
+    color: Option<Rgb>,
+    done: bool,
+    tip: String,
+}
+
+/// The bar of the timeline row at `y`; a module's heading has none.
+fn gantt_bar_at(rows: &[Option<GanttBar>], y: f64) -> Option<&GanttBar> {
+    let at = (y - GANTT_HEAD as f64) / GANTT_ROW as f64;
+    if at < 0.0 {
+        return None;
+    }
+    rows.get(at as usize)?.as_ref()
+}
+
+fn gantt_dates(task: &TaskItem) -> String {
+    match (task.start_date.as_deref(), task.due_date.as_deref()) {
+        (Some(start), Some(due)) => format!("{} – {}", ui::due_text(start), ui::due_text(due)),
+        (Some(start), None) => format!("Starts {}", ui::due_text(start)),
+        (None, Some(due)) => format!("Due {}", ui::due_text(due)),
+        (None, None) => String::new(),
+    }
+}
+
+/// The names on the left and the timeline beside them, which scrolls sideways under its own scale.
+/// Every row is `GANTT_ROW` tall on both sides, so a name and its bar line up.
+fn timeline(app: &A, s: &State, project: &Project, chart: &gantt::Chart, today: i64) -> gtk::Box {
+    let (accent, day_text) = (app.accent(), ui::today());
+    let names = ui::vbox(0);
+    names.add_css_class("ob-gnames");
+    names.set_size_request(GANTT_NAMES, -1);
+    names.set_valign(gtk::Align::Start);
+    let corner = ui::hbox(0);
+    corner.set_size_request(-1, GANTT_HEAD);
+    names.append(&corner);
+    let mut rows: Vec<Option<GanttBar>> = Vec::new();
+    for group in &chart.groups {
+        let heading = ui::hbox(8);
+        heading.add_css_class("ob-dim");
+        heading.set_size_request(-1, GANTT_ROW);
+        heading.set_margin_start(10);
+        heading.append(&ui::glyph(Glyph::Icon("cube"), 12));
+        let module = ui::lbl(group.module.map_or("No module", |m| m.name.as_str()), "strong small");
+        module.set_max_width_chars(30);
+        heading.append(&module);
+        names.append(&heading);
+        rows.push(None);
+        for bar in &group.bars {
+            let task = bar.task;
+            let done = task.status == TaskStatus::Done;
+            let id = task_id(&project.key, task);
+            let name = ui::tab_stop(gtk::Orientation::Horizontal, 8);
+            name.add_css_class("ob-grow");
+            name.set_size_request(-1, GANTT_ROW);
+            if s.selected.as_ref() == Some(&task.id) {
+                name.add_css_class("ob-sel");
+            }
+            name.append(&ui::glyph(Glyph::Kind(task.kind), 14));
+            name.append(&ui::lbl(&id, "dim small"));
+            // The column keeps its width: a long title is cut, it doesn't push the timeline away.
+            let title = ui::lbl(&task.title, if done { "dim" } else { "" });
+            title.set_max_width_chars(18);
+            title.set_hexpand(true);
+            name.append(&title);
+            let (a, tid) = (app.clone(), task.id.clone());
+            ui::on_click(&name, move || a.select(Some(tid.clone())));
+            let (a, t, target) = (app.clone(), task.clone(), name.clone());
+            ui::on_right_click(&name, move |x, y| ui::context_menu(&target, x, y, task_items(&a, &t)));
+            names.append(&name);
+
+            let color = if done {
+                Some(Rgb::token("green"))
+            } else if is_overdue(task, &day_text) {
+                Some(Rgb::token("red"))
+            } else {
+                (task.status == TaskStatus::Doing).then_some(accent)
+            };
+            rows.push(Some(GanttBar {
+                id: task.id.clone(),
+                x: (bar.start - chart.from) as f64 * GANTT_DAY + 2.0,
+                width: ((bar.end - bar.start + 1) as f64 * GANTT_DAY - 4.0).max(8.0),
+                color,
+                done,
+                tip: format!("{id} {}\n{}", task.title, gantt_dates(task)),
+            }));
+        }
+    }
+
+    let rows = Rc::new(rows);
+    let width = chart.days() as f64 * GANTT_DAY;
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(width as i32);
+    area.set_content_height(GANTT_HEAD + rows.len() as i32 * GANTT_ROW);
+    let (from, drawn) = (chart.from, rows.clone());
+    area.set_draw_func(move |area, cr, w, h| {
+        let fg = area.color();
+        let ink = |alpha: f64| {
+            cr.set_source_rgba(fg.red() as f64, fg.green() as f64, fg.blue() as f64, fg.alpha() as f64 * alpha)
+        };
+        let fill = |x: f64, y: f64, w: f64, h: f64| {
+            cr.rectangle(x, y, w, h);
+            let _ = cr.fill();
+        };
+        let (w, h, head, row) = (w as f64, h as f64, GANTT_HEAD as f64, GANTT_ROW as f64);
+        cr.select_font_face("Inter Variable", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        ink(0.05);
+        for (at, bar) in drawn.iter().enumerate() {
+            if bar.is_none() {
+                fill(0.0, head + at as f64 * row, w, row);
+            }
+        }
+        // The scale: months above, the day of each Monday below; weekends shaded. A window wider
+        // than the plan gets more days, not an empty strip.
+        for at in 0..(w / GANTT_DAY).ceil() as i64 {
+            let (day, x) = (from + at, at as f64 * GANTT_DAY);
+            let (year, month, of_month) = gantt::civil(day);
+            if gantt::weekday(day) == 5 {
+                ink(0.05);
+                fill(x, head, 2.0 * GANTT_DAY, h - head);
+            }
+            // The first month is named at the left edge, unless the next one starts too near.
+            if of_month == 1 || (at == 0 && of_month <= 20) {
+                if at > 0 {
+                    ink(0.12);
+                    fill(x, 0.0, 1.0, h);
+                }
+                ink(0.7);
+                cr.set_font_size(12.0);
+                cr.move_to(x + 6.0, 18.0);
+                let _ = cr.show_text(&format!("{} {year}", MONTHS[(month - 1) as usize]));
+            }
+            if gantt::weekday(day) == 0 {
+                ink(0.1);
+                fill(x, head - 6.0, 1.0, h - head + 6.0);
+                ink(0.5);
+                cr.set_font_size(11.0);
+                cr.move_to(x + 4.0, 36.0);
+                let _ = cr.show_text(&of_month.to_string());
+            }
+        }
+        ink(0.12);
+        fill(0.0, head - 1.0, w, 1.0);
+        for (at, bar) in drawn.iter().enumerate() {
+            let Some(bar) = bar else { continue };
+            match bar.color {
+                Some(color) => cr.set_source_rgba(color.0, color.1, color.2, if bar.done { 0.6 } else { 1.0 }),
+                None => ink(0.45),
+            }
+            ui::rrect(cr, bar.x, head + at as f64 * row + (row - 18.0) / 2.0, bar.width, 18.0, 4.0);
+            let _ = cr.fill();
+        }
+        // Today, over the rows.
+        cr.set_source_rgba(accent.0, accent.1, accent.2, 1.0);
+        fill((today - from) as f64 * GANTT_DAY + GANTT_DAY / 2.0 - 1.0, head - 4.0, 2.0, h - head + 4.0);
+    });
+
+    // A click anywhere on a row opens its item; a bar says what it is and when.
+    let click = gtk::GestureClick::new();
+    let (a, hit) = (app.clone(), rows.clone());
+    click.connect_released(move |_, _, _, y| {
+        if let Some(bar) = gantt_bar_at(&hit, y) {
+            a.select(Some(bar.id.clone()));
+        }
+    });
+    area.add_controller(click);
+    area.set_has_tooltip(true);
+    area.connect_query_tooltip(move |_, x, y, _, tip| {
+        let x = x as f64;
+        match gantt_bar_at(&rows, y as f64).filter(|bar| x >= bar.x && x <= bar.x + bar.width) {
+            Some(bar) => {
+                tip.set_text(Some(&bar.tip));
+                true
+            }
+            None => false,
+        }
+    });
+
+    // Each project's timeline keeps its place; one not scrolled yet opens with today three days in
+    // from the left.
+    let across = app.adjustment(&format!("gantt:{}", project.id));
+    let start = ((today - chart.from - 3) as f64 * GANTT_DAY).max(0.0);
+    if across.upper() == 0.0 {
+        across.set_upper(width);
+        across.set_value(start);
+    }
+    let jump = across.clone();
+    let go_today = ui::text_button("Today", "pill", move || jump.set_value(start));
+    go_today.set_margin_start(10);
+    corner.append(&go_today);
+    let scroller = gtk::ScrolledWindow::builder()
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .hadjustment(&across)
+        .hexpand(true)
+        .valign(gtk::Align::Start)
+        .child(&area)
+        .build();
+
+    let card = ui::hbox(0);
+    card.add_css_class("ob-block");
+    card.set_valign(gtk::Align::Start);
+    card.append(&names);
+    card.append(&scroller);
+    card
+}
+
+/// The Gantt layout: one row per dated work item, a bar from its start date to its due date, by
+/// module. `gantt::plan` decides what goes where. Read-only: dates change in the task panel.
+fn gantt(app: &A, s: &State, project: &Project) -> gtk::Widget {
+    let today = gantt::day_number(&ui::today()).unwrap_or(0);
+    let tasks: Vec<&TaskItem> = s.lanes.iter().flat_map(|lane| shown(s, lane)).collect();
+    let chart = gantt::plan(&tasks, &s.modules, today);
+    let body = padded();
+    if chart.groups.is_empty() {
+        let empty = ui::vbox(6);
+        empty.set_halign(gtk::Align::Center);
+        empty.set_margin_top(40);
+        empty.set_margin_bottom(20);
+        let title = ui::lbl("No dates yet", "title");
+        title.set_halign(gtk::Align::Center);
+        empty.append(&title);
+        empty.append(&ui::lbl(
+            "Give a work item a start date and a due date in its panel to see it on the timeline.",
+            "dim",
+        ));
+        body.append(&empty);
+    } else {
+        body.append(&timeline(app, s, project, &chart, today));
+    }
+    if !chart.unscheduled.is_empty() {
+        const LIMIT: usize = 30;
+        let rest = block("calendar", &format!("Without dates · {}", chart.unscheduled.len()));
+        for task in chart.unscheduled.iter().take(LIMIT) {
+            rest.append(&line(app, s, &project.key, task, None));
+        }
+        if chart.unscheduled.len() > LIMIT {
+            rest.append(&ui::lbl(&format!("+{} more on the board", chart.unscheduled.len() - LIMIT), "dim small"));
+        }
+        body.append(&rest);
+    }
+    scrolled(app, "gantt", &body)
+}
+
 fn block(icon: &'static str, title: &str) -> gtk::Box {
     let block = ui::vbox(4);
     block.add_css_class("ob-block");
@@ -721,17 +1013,21 @@ fn home(app: &A, s: &State) -> gtk::Widget {
     body.append(&doing);
 
     let projects = block("layers", "Projects");
+    // Three tiles a row, each a third of the block however wide the window is.
     let mut row = ui::hbox(14);
+    row.set_homogeneous(true);
     for (index, (project, tasks)) in all.iter().enumerate() {
         if index > 0 && index % 3 == 0 {
             projects.append(&row);
             row = ui::hbox(14);
+            row.set_homogeneous(true);
             row.set_margin_top(10);
         }
         let done = tasks.iter().filter(|t| t.status == TaskStatus::Done).count();
         let tile = ui::tab_stop(gtk::Orientation::Vertical, 10);
         tile.add_css_class("ob-inner");
         tile.set_size_request(260, -1);
+        tile.set_hexpand(true);
         let name = ui::hbox(10);
         name.append(&ui::project_tile(project, 26));
         let label = ui::lbl(&project.name, "strong");
@@ -748,6 +1044,10 @@ fn home(app: &A, s: &State) -> gtk::Widget {
         let (a, pid) = (app.clone(), project.id.clone());
         ui::on_click(&tile, move || a.open_project(&pid));
         row.append(&tile);
+    }
+    // Empty cells keep the tiles of a last row as wide as the others.
+    for _ in 0..(3 - all.len() % 3) % 3 {
+        row.append(&ui::spacer());
     }
     projects.append(&row);
     if all.is_empty() {
@@ -785,8 +1085,59 @@ fn padded() -> gtk::Box {
     body
 }
 
-fn overview(s: &State) -> gtk::Widget {
+/// The project's notes as a card to type in, saved on leaving the field like a work item's notes.
+fn description(app: &A, project: &Project) -> gtk::Box {
+    let card = block("compose", "Description");
+    let field = gtk::TextView::new();
+    field.buffer().set_text(&project.notes);
+    crate::markdown::attach(&field);
+    field.set_wrap_mode(gtk::WrapMode::WordChar);
+    field.add_css_class("ob-plain");
+    field.add_css_class("ob-notes");
+    let focus = gtk::EventControllerFocus::new();
+    let (a, pid, view) = (app.clone(), project.id.clone(), field.clone());
+    focus.connect_leave(move |_| {
+        let text = panel::notes_text(&view);
+        // The project as it is now: its name or theme may have changed since the page was built.
+        let stored = a.st.borrow().projects.iter().find(|p| p.id == pid).cloned();
+        match stored {
+            Some(stored) if stored.notes != text => {
+                a.act(a.store.update_project(Project { notes: text, ..stored }));
+            }
+            // The page wasn't redrawn while the field had focus, so it may be behind.
+            _ => a.refresh(),
+        }
+    });
+    field.add_controller(focus);
+    // As tall as its text up to a point, then it scrolls inside the card.
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .min_content_height(64)
+        .max_content_height(320)
+        .child(&field)
+        .build();
+    // A text view has no placeholder of its own: a label over it while it is empty.
+    let hint = ui::lbl("Add a description…", "dim");
+    hint.set_halign(gtk::Align::Start);
+    hint.set_valign(gtk::Align::Start);
+    hint.set_margin_start(6);
+    hint.set_margin_top(8);
+    hint.set_can_target(false);
+    hint.set_visible(project.notes.is_empty());
+    let shown = hint.clone();
+    field.buffer().connect_changed(move |buffer| shown.set_visible(buffer.char_count() == 0));
+    let over = gtk::Overlay::new();
+    over.set_child(Some(&scroller));
+    over.add_overlay(&hint);
+    card.append(&over);
+    app.overview.replace(Some((project.id.clone(), field)));
+    card
+}
+
+fn overview(app: &A, s: &State, project: &Project) -> gtk::Widget {
     let body = padded();
+    body.append(&description(app, project));
     let done = s.tasks.iter().filter(|t| t.status == TaskStatus::Done).count();
     let today = ui::today();
     let summary = block("grid", "Progress");
@@ -826,67 +1177,149 @@ fn overview(s: &State) -> gtk::Widget {
         lanes.append(&row);
     }
     body.append(&lanes);
-    body.upcast()
+    scrolled(app, "overview", &body)
+}
+
+/// A module's menu, for its card and its row.
+fn module_items(app: &A, s: &State, module: &Module) -> Vec<Item> {
+    let pinned = s.pins.iter().any(|p| p.kind == PinKind::Module && p.item_id == module.id);
+    let mut items = Vec::new();
+    let (a, id) = (app.clone(), module.id.clone());
+    items.push(ui::item("Show work items", move || a.show_items(Filter::module(&id))));
+    let (a, id) = (app.clone(), module.id.clone());
+    items.push(ui::item(if pinned { "Unpin" } else { "Pin to sidebar" }, move || {
+        a.toggle_pin(PinKind::Module, &id, pinned)
+    }));
+    for (title, describe) in [("Rename…", false), ("Description…", true)] {
+        let (a, m) = (app.clone(), module.clone());
+        items.push(ui::item(title, move || {
+            let (b, m) = (a.clone(), m.clone());
+            let current = if describe { m.description.clone() } else { m.name.clone() };
+            dialogs::prompt(&a, title.trim_end_matches('…'), &current, move |text| {
+                let mut edited = m.clone();
+                if describe {
+                    edited.description = text
+                } else {
+                    edited.name = text
+                }
+                b.act(b.store.update_module(edited));
+            });
+        }));
+    }
+    let (a, id, name) = (app.clone(), module.id.clone(), module.name.clone());
+    items.push(ui::item("Delete…", move || {
+        let (b, id) = (a.clone(), id.clone());
+        dialogs::confirm(
+            &a,
+            &format!("Delete the module “{name}”?"),
+            "Its work items stay.",
+            "Delete",
+            move || {
+                b.act(b.store.delete_module(id.clone()));
+            },
+        );
+    }));
+    items
+}
+
+/// What both module views end with: "2 of 5 done", the percent, and View on Board.
+fn module_numbers(app: &A, module: &Module, tasks: &[&TaskItem]) -> (gtk::Label, gtk::Label, gtk::Button) {
+    let done = tasks.iter().filter(|t| t.status == TaskStatus::Done).count();
+    let (a, id) = (app.clone(), module.id.clone());
+    (
+        ui::lbl(&format!("{done} of {} done", tasks.len()), "dim small"),
+        ui::lbl(&percent(done, tasks.len()), "strong small"),
+        ui::text_button("View on Board", "pill", move || a.show_items(Filter::module(&id))),
+    )
+}
+
+/// The modules as cards in equal columns that fill the page.
+fn module_cards(app: &A, s: &State) -> gtk::FlowBox {
+    let grid = gtk::FlowBox::new();
+    grid.add_css_class("ob-cards");
+    grid.set_homogeneous(true);
+    grid.set_selection_mode(gtk::SelectionMode::None);
+    grid.set_column_spacing(14);
+    grid.set_row_spacing(14);
+    grid.set_valign(gtk::Align::Start);
+    // Never more columns than cards, so a few modules still take the whole width.
+    grid.set_max_children_per_line(s.modules.len().clamp(1, 4) as u32);
+    for module in &s.modules {
+        let tasks = s.module_tasks(&module.id);
+        let done = tasks.iter().filter(|t| t.status == TaskStatus::Done).count();
+        let card = ui::vbox(10);
+        card.add_css_class("ob-block");
+        card.set_size_request(280, -1);
+        let head = ui::hbox(10);
+        head.append(&ui::icon("cube"));
+        let name = ui::lbl(&module.name, "strong");
+        name.set_hexpand(true);
+        head.append(&name);
+        head.append(&ui::menu_button(&ui::icon("dots"), "Module", module_items(app, s, module)));
+        card.append(&head);
+        // A card is as tall as what it holds: no line kept free for a description that isn't there.
+        if !module.description.is_empty() {
+            let about = ui::wrapped(&module.description, "dim", 36);
+            about.set_lines(3);
+            about.set_ellipsize(pango::EllipsizeMode::End);
+            card.append(&about);
+        }
+        card.append(&progress(done, tasks.len()));
+        let (count, share, view) = module_numbers(app, module, &tasks);
+        let numbers = ui::hbox(0);
+        numbers.append(&count);
+        numbers.append(&ui::spacer());
+        numbers.append(&share);
+        card.append(&numbers);
+        card.append(&view);
+        grid.insert(&card, -1);
+        // The cell the grid wraps a card in is no Tab stop: the card's buttons are.
+        if let Some(cell) = card.parent() {
+            cell.set_focusable(false);
+        }
+    }
+    grid
+}
+
+/// The modules one to a row: the progress ring the sidebar shows, name, description, counts.
+fn module_list(app: &A, s: &State) -> gtk::Box {
+    let rows = ui::vbox(0);
+    rows.add_css_class("ob-block");
+    let accent = app.accent();
+    for module in &s.modules {
+        let tasks = s.module_tasks(&module.id);
+        let (parts, total) = progress::parts(&tasks, &s.lanes);
+        let row = ui::hbox(12);
+        row.add_css_class("ob-lrow");
+        row.set_tooltip_text(Some(&progress::summary(&parts, total)));
+        row.append(&ui::ring(&parts, total, accent));
+        let name = ui::lbl(&module.name, "strong");
+        name.set_width_chars(22);
+        name.set_max_width_chars(22);
+        row.append(&name);
+        let about = ui::lbl(&module.description.replace('\n', " "), "dim");
+        about.set_hexpand(true);
+        row.append(&about);
+        let (count, share, view) = module_numbers(app, module, &tasks);
+        row.append(&count);
+        share.set_width_chars(5);
+        share.set_xalign(1.0);
+        row.append(&share);
+        row.append(&view);
+        row.append(&ui::menu_button(&ui::icon("dots"), "Module", module_items(app, s, module)));
+        rows.append(&row);
+    }
+    rows
 }
 
 fn modules(app: &A, s: &State) -> gtk::Widget {
     let body = padded();
     if s.modules.is_empty() {
         body.append(&ui::lbl("A module groups work items into a larger piece of work.", "dim"));
-    }
-    for module in &s.modules {
-        let tasks: Vec<&TaskItem> = s.tasks.iter().filter(|t| t.module_id.as_ref() == Some(&module.id)).collect();
-        let done = tasks.iter().filter(|t| t.status == TaskStatus::Done).count();
-        let card = ui::vbox(8);
-        card.add_css_class("ob-block");
-        let head = ui::hbox(10);
-        head.append(&ui::icon("cube"));
-        head.append(&ui::lbl(&module.name, "strong"));
-        head.append(&ui::lbl(&module.description, "dim"));
-        head.append(&ui::spacer());
-        head.append(&ui::lbl(&format!("{} open", tasks.len() - done), "dim small"));
-
-        let pinned = s.pins.iter().any(|p| p.kind == PinKind::Module && p.item_id == module.id);
-        let mut items = Vec::new();
-        let (a, id) = (app.clone(), module.id.clone());
-        items.push(ui::item("Show work items", move || a.show_items(Filter::module(&id))));
-        let (a, id) = (app.clone(), module.id.clone());
-        items.push(ui::item(if pinned { "Unpin" } else { "Pin to sidebar" }, move || {
-            a.toggle_pin(PinKind::Module, &id, pinned)
-        }));
-        for (title, describe) in [("Rename…", false), ("Description…", true)] {
-            let (a, m) = (app.clone(), module.clone());
-            items.push(ui::item(title, move || {
-                let (b, m) = (a.clone(), m.clone());
-                let current = if describe { m.description.clone() } else { m.name.clone() };
-                dialogs::prompt(&a, title.trim_end_matches('…'), &current, move |text| {
-                    let mut edited = m.clone();
-                    if describe {
-                        edited.description = text
-                    } else {
-                        edited.name = text
-                    }
-                    b.act(b.store.update_module(edited));
-                });
-            }));
-        }
-        let (a, id, name) = (app.clone(), module.id.clone(), module.name.clone());
-        items.push(ui::item("Delete…", move || {
-            let (b, id) = (a.clone(), id.clone());
-            dialogs::confirm(
-                &a,
-                &format!("Delete the module “{name}”?"),
-                "Its work items stay.",
-                "Delete",
-                move || {
-                    b.act(b.store.delete_module(id.clone()));
-                },
-            );
-        }));
-        head.append(&ui::menu_button(&ui::icon("dots"), "Module", items));
-        card.append(&head);
-        card.append(&progress(done, tasks.len()));
-        body.append(&card);
+    } else if s.modules_list {
+        body.append(&module_list(app, s));
+    } else {
+        body.append(&module_cards(app, s));
     }
     scrolled(app, "modules", &body)
 }

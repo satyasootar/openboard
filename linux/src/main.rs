@@ -6,11 +6,13 @@
 
 mod assets;
 mod dialogs;
+mod gantt;
 mod icons;
 mod markdown;
 mod pages;
 mod panel;
 mod pickers;
+mod progress;
 mod sidebar;
 mod ui;
 mod update;
@@ -37,6 +39,20 @@ pub enum View {
     Modules,
     Labels,
     Archived,
+}
+
+/// How the Work items page lays its items out.
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum Layout {
+    #[default]
+    Kanban,
+    List,
+    Gantt,
+}
+
+impl Layout {
+    pub const ALL: [(Layout, &'static str, &'static str); 3] =
+        [(Layout::Kanban, "kanban", "Kanban"), (Layout::List, "list", "List"), (Layout::Gantt, "gantt", "Gantt")];
 }
 
 /// The Filters menu: a work item passes when it matches every part that is set.
@@ -75,7 +91,9 @@ pub struct State {
     /// The current project's id; empty when there are no projects.
     pub pid: String,
     pub view: View,
-    pub list: bool,
+    pub layout: Layout,
+    /// The Modules page shows one module a row instead of cards.
+    pub modules_list: bool,
     pub filter: Filter,
     pub lanes: Vec<Lane>,
     pub tasks: Vec<TaskItem>,
@@ -107,6 +125,11 @@ pub struct State {
 }
 
 impl State {
+    /// The current project's work items in a module.
+    pub fn module_tasks(&self, id: &str) -> Vec<&TaskItem> {
+        self.tasks.iter().filter(|task| task.module_id.as_deref() == Some(id)).collect()
+    }
+
     /// Hidden by Ctrl S, and while a narrow window shows the task panel.
     pub fn sidebar_shown(&self) -> bool {
         self.sidebar && !(self.compact && self.selected.is_some())
@@ -125,6 +148,9 @@ pub struct App {
     pub scroll: RefCell<HashMap<String, gtk::Adjustment>>,
     /// What the task panel last showed; it is rebuilt only when this changes, so typing survives.
     pub panel_key: RefCell<Option<panel::Key>>,
+    /// The Overview's description field and its project, while that page shows: the page isn't
+    /// rebuilt while the field has focus, so typing survives.
+    pub overview: RefCell<Option<(String, gtk::TextView)>>,
     /// A project as the theme editor has it now, shown in place of the stored one until it closes.
     /// A project that isn't created yet has no id.
     pub preview: RefCell<Option<Project>>,
@@ -265,10 +291,12 @@ impl App {
     pub fn save_settings(&self) {
         let s = self.st.borrow();
         let show: String = s.show.iter().map(|on| if *on { '1' } else { '0' }).collect();
+        let layout =
+            Layout::ALL.iter().find(|(layout, _, _)| *layout == s.layout).map(|(_, name, _)| *name).unwrap_or("");
         let text = format!(
-            "project={}\nlist={}\nappearance={}\naccent={}\nsidebar={}\nshow={show}\nbacklog={}\ndense={}\nsolid={}\ndone={}\nicon={}\nupdates={}\nchecked={}\n",
+            "project={}\nlayout={layout}\nmodulesView={}\nappearance={}\naccent={}\nsidebar={}\nshow={show}\nbacklog={}\ndense={}\nsolid={}\ndone={}\nicon={}\nupdates={}\nchecked={}\n",
             s.pid,
-            s.list,
+            if s.modules_list { "list" } else { "cards" },
             s.appearance,
             s.accent,
             s.sidebar,
@@ -380,8 +408,14 @@ impl App {
         self.refresh();
     }
 
-    pub fn set_list(self: &Rc<Self>, list: bool) {
-        self.st.borrow_mut().list = list;
+    pub fn set_layout(self: &Rc<Self>, layout: Layout) {
+        self.st.borrow_mut().layout = layout;
+        self.save_settings();
+        self.refresh();
+    }
+
+    pub fn set_modules_list(self: &Rc<Self>, list: bool) {
+        self.st.borrow_mut().modules_list = list;
         self.save_settings();
         self.refresh();
     }
@@ -451,7 +485,13 @@ fn load_settings(state: &mut State) {
         let Some((key, value)) = line.split_once('=') else { continue };
         match key {
             "project" => state.pid = value.into(),
-            "list" => state.list = value == "true",
+            // `list` is what versions before the Gantt layout wrote.
+            "list" if value == "true" => state.layout = Layout::List,
+            "layout" => {
+                state.layout =
+                    Layout::ALL.iter().find(|(_, name, _)| *name == value).map(|(l, _, _)| *l).unwrap_or_default()
+            }
+            "modulesView" => state.modules_list = value == "list",
             "appearance" => state.appearance = value.parse().unwrap_or(0),
             "accent" => state.accent = value.into(),
             "sidebar" => state.sidebar = value != "false",
@@ -533,6 +573,7 @@ fn build(application: &gtk::Application) {
         st: RefCell::new(state),
         scroll: RefCell::default(),
         panel_key: RefCell::default(),
+        overview: RefCell::default(),
         preview: RefCell::default(),
         css,
         last_css: RefCell::default(),

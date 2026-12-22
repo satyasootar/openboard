@@ -6,7 +6,7 @@ use gtk4 as gtk;
 use openboard_core::PinKind;
 
 use crate::ui::{self, Glyph};
-use crate::{A, Filter, View, dialogs};
+use crate::{A, Filter, View, dialogs, progress};
 
 fn row(icon: &impl IsA<gtk::Widget>, text: &str, trailing: &str, selected: bool, f: impl Fn() + 'static) -> gtk::Box {
     let row = ui::tab_stop(gtk::Orientation::Horizontal, 10);
@@ -87,6 +87,12 @@ pub fn build(app: &A) {
         list.append(&tab);
     }
 
+    // How far a module is, as a ring in place of an icon, with the numbers for the row's tooltip.
+    let accent = app.accent();
+    let ring = |id: &str| {
+        let (parts, total) = progress::parts(&s.module_tasks(id), &s.lanes);
+        (ui::ring(&parts, total, accent), progress::summary(&parts, total))
+    };
     if !s.pins.is_empty() {
         list.append(&ui::lbl("Pinned", "section"));
     }
@@ -111,7 +117,10 @@ pub fn build(app: &A) {
             PinKind::Module => {
                 let Some(module) = s.modules.iter().find(|m| m.id == pin.item_id) else { continue };
                 let (a, id) = (app.clone(), module.id.clone());
-                row(&ui::icon("cube"), &module.name, "", false, move || a.show_items(Filter::module(&id)))
+                let (ring, summary) = ring(&module.id);
+                let pinned = row(&ring, &module.name, "", false, move || a.show_items(Filter::module(&id)));
+                pinned.set_tooltip_text(Some(&summary));
+                pinned
             }
             // Cycles were removed from the app; the core still stores them.
             PinKind::Cycle => continue,
@@ -140,7 +149,9 @@ pub fn build(app: &A) {
     for module in &s.modules {
         let (a, id) = (app.clone(), module.id.clone());
         let selected = s.filter == Filter::module(&module.id);
-        let module_row = row(&ui::icon("cube"), &module.name, "", selected, move || a.show_items(Filter::module(&id)));
+        let (ring, summary) = ring(&module.id);
+        let module_row = row(&ring, &module.name, "", selected, move || a.show_items(Filter::module(&id)));
+        module_row.set_tooltip_text(Some(&summary));
         let (a, id, target) = (app.clone(), module.id.clone(), module_row.clone());
         let pinned = s.pins.iter().any(|p| p.kind == PinKind::Module && p.item_id == module.id);
         ui::on_right_click(&module_row, move |x, y| {
