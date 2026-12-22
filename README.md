@@ -5,98 +5,53 @@
 <h1 align="center">OpenBoard</h1>
 
 <p align="center"><b>Plan. Organize. Execute.</b><br>
-A small, native project manager for one person, on your Mac, with room for your AI agents.</p>
+A small, native project manager for one person, on your own PC, with room for your AI agents.</p>
 
 <p align="center">
-  <a href="https://github.com/satyasootar/openboard/releases/latest/download/OpenBoard.dmg">Download for Mac</a> ·
-  <a href="#build-from-source">Build from source</a> ·
-  <a href="https://satyasootar.github.io/openboard/">Website</a>
+  <a href="https://github.com/satyasootar/openboard/releases/latest/download/OpenBoard-windows-x64.zip">Download for Windows</a> ·
+  <a href="https://github.com/satyasootar/openboard/releases">All releases</a> ·
+  <a href="#build-from-source">Build from source</a>
 </p>
 
-<p align="center"><img src="site/shared/shots/readme-board.webp" alt="OpenBoard: a project's board in Kanban, with its modules and labels in the sidebar on a lavender theme." width="900"></p>
+<p align="center"><img src="site/shared/shots/readme-board-windows.webp" alt="OpenBoard on Windows: a project's Kanban board with the task panel open beside it, on a lavender theme." width="900"></p>
 
-No accounts, no cloud, no seats. Your data stays in one file on your Mac, and you can export it as
-JSON whenever you like.
+No accounts, no cloud, no seats. Your data stays in one file on your computer, and you can export it
+as JSON whenever you like.
 
 ## Features
 
-- **Kanban or List.** Backlog as the first column, your own lanes after it. Drag a card and the
-lane makes room; ⌘] and ⌘[ move it a lane, ⌘↩ marks it done.
+- **Kanban or List.** Backlog as the first column, your own lanes after it, as wide as the window
+allows. Drag a card and the lane makes room; Ctrl+] and Ctrl+[ move it a lane, Ctrl+Enter marks it done.
 - **Work items** with ids like `WEB-12`, four types, five priorities, colored labels, due dates,
-modules, and notes. Click a title to rename it in place (⇧⌘R).
-- **Task panel** beside the board with Details and **History**: every change to a work item, one
-entry per change, what it was and what it became, with the time.
-- **Projects as spaces.** The sidebar shows one project at a time: Overview, Work items, Modules,
-and Labels, then pins and folding sections. Swipe two fingers, or press the mouse's back and
-forward buttons, to change project (⌥⌘→, ⌃1–⌃9) and the window takes its colors.
-- **A theme per project**: up to three colors, a light or dark sidebar, transparency, and grain,
-with an SF Symbol or any emoji as its icon (⇧⌘T, ⌃⌘I).
-- **Home** (⌘0): what's overdue, due this week, and in progress across every project. Each
+modules, Markdown notes, and a **How to test** checklist of their own.
+- **Task panel** beside the board, as wide as you drag it, with Details and **History**: every
+change to a work item, what it was and what it became, with the time. Ctrl+O opens the item in a
+full editor.
+- **Screenshots on work items.** Paste one from the clipboard, see it in the panel, and clean up
+the screenshots of old items when they're no longer needed.
+- **Links** between work items (blocks, relates) and to evidence: a URL or a file.
+- **Projects as spaces.** The sidebar shows one project at a time, and a tab for every project
+sits along its bottom with the project's icon and key (Alt+1 to Alt+9, Ctrl+Alt+→).
+- **A theme per project**: up to three colors, a light or dark sidebar, intensity, and grain, with
+a built-in icon, any emoji, or your own PNG as its icon (Ctrl+Shift+T, Ctrl+Alt+I).
+- **Home** (Ctrl+0): what's overdue, due this week, and in progress across every project. Each
 project's Overview, Modules, and Labels show how much is done.
-- **⌘K** searches every project (titles, ids, notes, labels, modules; words in any order, any
+- **Ctrl+K** searches every project (titles, ids, notes, labels, modules; words in any order, any
 language), finds settings, and runs commands.
-- **Window**: ⌘S hides the sidebar and the window buttons with it, and it peeks in from the left
-edge; the sidebar resizes by its edge; the page sits in a frame on the theme (⌥⌘F). Liquid Glass
-on macOS 26, or solid: one setting for the interface, one for cards.
-- **Git commits**: link a local working tree in Project Settings, then enter a commit ID on a
-task. Git supplies its full hash and exact committer timestamp, including timezone. The UI
-shows seven characters; Copy Full Commit ID (⌥⌘C) copies the full hash. The timestamp is
-read-only and right-aligned. The card shows Completed, Committed, and Commit ID with
-matching property-row separators; dates use `dd MMM yyyy HH:mm` in the local timezone.
-Click the ID to copy the full hash; right-click to change it.
-Hide the commit date with ⌥⌘D. Settings > General > Open commits in selects OpenBoard,
-GitHub, or GitNav (requires its commit-link handler). Creation and update timestamps
-remain in History. Agents use
-`openboard repository WEB /path/to/repo` and `--commit-id abc1234` (`--no-commit-id` unlinks).
-Export format 10 retains resolved commits; repository paths stay local to this machine.
 - **Archive** work items: off the board and out of search, history kept, back in a click.
-- **Your data**: one SQLite file, export everything or one project as JSON (⇧⌘E, ⌥⌘E), import
-merged or replacing (⇧⌘I), and a daily JSON backup.
+- **Your data**: one SQLite file, export everything or one project as JSON (Ctrl+Shift+E,
+Ctrl+Alt+E), import merged or replacing (Ctrl+Shift+I), and a daily JSON backup. Settings shows what
+the app uses and how much each project stores.
 - **Settings**: light, dark, or system; accent color; card density and what cards show; ten app
 icons in black and white.
 - **Agents**: the `openboard` command and its MCP server let Claude, Codex, or any agent list,
 add, edit, move, and archive work items, and claim one so two agents never take the same item;
 cards show which agent holds it. The app shows each change within a second. See
 [AGENTS.md](AGENTS.md).
-- **Keyboard first**: every action has a menu item and a shortcut.
+- **Updates itself** from this repository's releases, after asking.
+- **Keyboard first**: every action is in the menu bar, and Ctrl+/ lists the shortcuts.
 
 Try it with test data: File › Import… and pick `samples/sample-data.json`.
-
-## macOS
-
-**Download** the [latest DMG](https://github.com/satyasootar/openboard/releases/latest/download/OpenBoard.dmg),
-open it, and drag OpenBoard into Applications. The app isn't notarized, so the first time you open
-it macOS says it can't check the developer: open System Settings › Privacy & Security, scroll
-down, and click **Open Anyway**. You only do this once.
-
-Updates will install themselves in a later release. Until then, download the new DMG from
-[Releases](https://github.com/satyasootar/openboard/releases) and replace the app; your data stays
-where it is.
-
-| The whole app | CPU when idle | Memory when idle | Accounts to make |
-| --- | --- | --- | --- |
-| 5.9 MB | 0.09% | 46 MB | 0 |
-
-Measured on a MacBook Air (M1, 16 GB) with sample data: the installed app (agent command included),
-then CPU and memory a minute after launch with the window open.
-
-Data lives in `~/Library/Application Support/OpenBoard/OpenBoard.sqlite`.
-
-### Build from source
-
-Requirements: macOS 15 or later, the Xcode Command Line Tools (`xcode-select --install`), and
-Rust 1.91 or later (`brew install rustup && rustup default stable`). Xcode itself isn't needed.
-
-```bash
-git clone https://github.com/satyasootar/openboard
-cd openboard
-mac/build.sh --open
-```
-
-This builds the Rust core, generates the Swift bindings, builds the app, installs it to
-`~/Applications/OpenBoard.app`, and links the agent command to `~/.local/bin/openboard`.
-`mac/build.sh --dmg` also writes `dist/OpenBoard-<version>.dmg`; `mac/build.sh --clean` removes all
-build output.
 
 ## Windows
 
@@ -109,7 +64,7 @@ OpenBoard looks for a new version when it starts, at most once a day, and from H
 Updates…; it downloads the new zip, checks it, replaces its own folder, and starts again. Your data
 isn't touched. Settings › General turns the daily check off.
 Settings › General › “Add openboard to PATH” makes it available in every terminal. Data lives in
-`%APPDATA%\OpenBoard\OpenBoard.sqlite`, in the same format as the Mac app's.
+`%APPDATA%\OpenBoard\OpenBoard.sqlite`, in the same format on every platform.
 
 To connect an MCP client on Windows, use the full path to `bin\openboard.exe` as the
 command and `mcp` as its only argument. It uses the same local database as the app.
@@ -166,7 +121,7 @@ Measured on Ubuntu with an RTX 5060 and the sample data, 20 seconds after launch
 It draws on the CPU by default: the GPU renderer cost 206 MB, 46 MB of video memory, and five times
 the idle CPU for the same flat window. `GSK_RENDERER=gl openboard` switches it back.
 
-Shortcuts use Ctrl where the Mac uses ⌘: Ctrl K search and commands, Ctrl N new work item,
+Shortcuts: Ctrl K search and commands, Ctrl N new work item,
 Ctrl Shift N new project, Ctrl 0 Home, Ctrl S sidebar, Ctrl ] and Ctrl [ move the selected item a
 lane, Ctrl Return marks it done, Alt 1 to 9 switch projects, Ctrl , Settings.
 
@@ -174,7 +129,7 @@ Notes are Markdown, formatted as you type; the line with the caret shows its mar
 swipe on the sidebar goes to the next project. Right-click a project or a pin to move it. The app
 icon is chosen in Settings.
 
-### Build from source
+Build from source:
 
 ```bash
 sudo apt install build-essential libgtk-4-dev   # and Rust: https://rustup.rs
@@ -182,6 +137,25 @@ git clone https://github.com/satyasootar/openboard
 cd openboard
 linux/install.sh
 ```
+
+## macOS
+
+The Mac app (SwiftUI, in `mac/`) shares the core and the data format. This repository doesn't
+publish a Mac download yet; build it from source.
+
+Requirements: macOS 15 or later, the Xcode Command Line Tools (`xcode-select --install`), and
+Rust 1.91 or later (`brew install rustup && rustup default stable`). Xcode itself isn't needed.
+
+```bash
+git clone https://github.com/satyasootar/openboard
+cd openboard
+mac/build.sh --open
+```
+
+This builds the Rust core, generates the Swift bindings, builds the app, installs it to
+`~/Applications/OpenBoard.app`, and links the agent command to `~/.local/bin/openboard`.
+`mac/build.sh --dmg` also writes `dist/OpenBoard-<version>.dmg`; `mac/build.sh --clean` removes all
+build output. Data lives in `~/Library/Application Support/OpenBoard/OpenBoard.sqlite`.
 
 ## Agents
 
@@ -217,15 +191,7 @@ the code and its rules, for people and agents changing it.
 
 ## Contributing
 
-Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Repo activity
-
-![OpenBoard Repo Activity](https://repobeats.axiom.co/api/embed/c986704891da7946e12423e900b9b187aec0a350.svg "Repobeats analytics image")
-
-## The people behind OpenBoard
-
-[![OpenBoard contributors](https://contrib.rocks/image?repo=igorsyrbu/openboard)](https://github.com/igorsyrbu/openboard/graphs/contributors)
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
