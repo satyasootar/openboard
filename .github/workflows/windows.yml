@@ -1,5 +1,6 @@
 # The Windows app: Rust and C# tests, the x64 and ARM64 builds, and the UI tests. Runs when the app or
 # the core it's built on changes.
+# By hand: `gh workflow run windows.yml`, or Run workflow in the Actions tab.
 name: Windows
 
 on:

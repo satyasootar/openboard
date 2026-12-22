@@ -1,5 +1,6 @@
 # The Mac app, built the way the release's DMG job builds it, signed ad hoc, so a break shows before a
 # tag does. Runs when the app or the core it's built on changes.
+# By hand: `gh workflow run mac.yml`, or Run workflow in the Actions tab.
 name: Mac
 
 on:

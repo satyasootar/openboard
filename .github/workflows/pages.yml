@@ -1,5 +1,6 @@
 # Publishes site/ to GitHub Pages on every push that changes it, and after each
 # release (see release.yml). One-time setup: Settings > Pages > Source: GitHub Actions.
+# By hand: `gh workflow run pages.yml`, or Run workflow in the Actions tab.
 name: Site
 
 on:

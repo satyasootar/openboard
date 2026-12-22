@@ -1,5 +1,6 @@
 # The Linux app: formatting, lints, and tests, with GTK 4 installed for it to build against. Runs when
 # the app, the core it's built on, or the icons it carries change.
+# By hand: `gh workflow run linux.yml`, or Run workflow in the Actions tab.
 name: Linux
 
 on:
