@@ -1,14 +1,20 @@
-# Push a tag like v0.2.0 and this builds the app on a Mac, attaches the DMG to
-# a GitHub release with notes written from the merged pull requests, and
-# redeploys the site so it shows the new version.
+# Push a tag like v0.3.0 and this makes a GitHub release with notes written from the merged pull
+# requests, builds the apps, attaches them, and redeploys the site so it shows the new version.
 #
-#   git tag v0.2.0 && git push origin v0.2.0
+#   git tag v0.3.0 && git push origin v0.3.0
+#
+# The release starts as a draft and is published once the Windows and Linux files are attached. The
+# Windows app's update check (windows/src/OpenBoard.Core/Updater.cs) reads the newest published
+# release and downloads OpenBoard-windows-<arch>.zip from it, so it must never see one without its files.
+#
+# The Mac app is built only when the repository variable MAC_RELEASE is "true" (Settings › Secrets and
+# variables › Actions › Variables); it needs the signing secrets below.
 #
 # The DMG is attached twice: OpenBoard-0.2.0.dmg, and OpenBoard.dmg, which the
 # site's download links point at through releases/latest, so they never change.
 # The Linux app goes beside it the same way: OpenBoard-0.2.0-linux-x86_64.tar.gz and
 # OpenBoard-linux-x86_64.tar.gz. Unpack it and run ./install.sh; the font and icons are inside.
-# The Windows zips (x64 and arm64) attach the same way after the DMG job creates the release.
+# The Windows zips (x64 and arm64) attach the same way.
 #
 # The Mac app is signed with the project's own certificate ("OpenBoard Release Signing", self-signed,
 # from the MACOS_CERT_P12 and MACOS_CERT_PASSWORD secrets), so every release has the same signature
@@ -26,7 +32,24 @@ permissions:
   contents: read
 
 jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag ]] || { echo "Run this on a tag (Use workflow from › Tags), like v0.3.0."; exit 1; }
+          # A run started again finds the release it made the first time.
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --draft --title "OpenBoard ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+
   dmg:
+    needs: release
+    if: vars.MAC_RELEASE == 'true'
     runs-on: macos-26
     permissions:
       contents: write
@@ -73,13 +96,13 @@ jobs:
           cp "dist/OpenBoard-$version.dmg" dist/OpenBoard.dmg
           codesign -d -r- "$HOME/Applications/OpenBoard.app" 2>&1 | grep -q 'certificate leaf' \
             || { echo "::error::The app is not signed with the release certificate."; exit 1; }
-      - name: Publish the release
+      - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.dmg --title "OpenBoard ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.dmg --clobber
 
   linux:
-    needs: dmg
+    needs: release
     # The oldest Ubuntu with GTK 4.12, so the binary runs on it and everything newer.
     runs-on: ubuntu-24.04
     permissions:
@@ -102,10 +125,10 @@ jobs:
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz --clobber
 
   windows:
-    needs: dmg
+    needs: release
     runs-on: windows-latest
     timeout-minutes: 40
     permissions:
@@ -171,8 +194,23 @@ jobs:
         shell: pwsh
         run: gh release upload "$env:GITHUB_REF_NAME" artifacts/*.zip --clobber
 
+  # Only now can people, and the apps' update check, see the release. A skipped Mac build doesn't hold it back.
+  publish:
+    needs: [windows, linux, dmg]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.linux.result == 'success' && needs.dmg.result != 'failure' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+
   site:
-    needs: dmg
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     uses: ./.github/workflows/pages.yml
     permissions:
       contents: read

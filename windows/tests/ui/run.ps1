@@ -1,7 +1,10 @@
 param(
     [Parameter(Mandatory)] [string] $App,
     [Parameter(Mandatory)] [string] $Out,
-    [string] $WinApp
+    [string] $WinApp,
+    # Keep the app's windows on a display other than the primary one, so a run doesn't cover the screen in use.
+    # The run still takes the keyboard focus and the mouse pointer while it clicks, drags, and types.
+    [switch] $OffPrimary
 )
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
@@ -23,7 +26,21 @@ Add-Type -Namespace OpenBoardTests -Name Window -MemberDefinition @'
     public static extern bool ShowWindowAsync(System.IntPtr window, int command);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, System.UIntPtr dwExtraInfo);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool SetWindowPos(System.IntPtr window, System.IntPtr after, int x, int y, int width, int height, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    public static extern System.IntPtr FindWindow(string className, string title);
 '@
+Add-Type -AssemblyName System.Windows.Forms
+$script:otherDisplay = if ($OffPrimary) { [Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary } | Select-Object -First 1 }
+
+function Move-OffPrimary([IntPtr] $window, [int] $width = 1100, [int] $height = 720) {
+    if (-not $script:otherDisplay -or $window -eq [IntPtr]::Zero) { return }
+    $area = $script:otherDisplay.WorkingArea
+    # 0x14: keep the z-order and don't activate.
+    [OpenBoardTests.Window]::SetWindowPos($window, [IntPtr]::Zero, $area.X + 20, $area.Y + 20,
+        [Math]::Min($width, $area.Width - 40), [Math]::Min($height, $area.Height - 40), 0x14) | Out-Null
+}
 
 function Invoke-WinApp {
     $ErrorActionPreference = 'Continue'
@@ -109,9 +126,18 @@ foreach ($theme in @('light', 'dark')) {
     $env:APP_SEED = '1'
     $env:APP_SET = "appearance=$theme,launchPage=home"
     $env:APP_PICK_FILE = Join-Path $folder 'export.json'
+    # What the update check reads in a test run, in place of GitHub's newest release.
+    $env:APP_UPDATE_FEED = Join-Path $folder 'release.json'
     $process = Start-Process -FilePath $exe -PassThru
     $script:appId = "$($process.Id)"
     $script:window = $null
+    if ($script:otherDisplay) {
+        for ($try = 0; $try -lt 150 -and $process.MainWindowHandle -eq [IntPtr]::Zero; $try++) {
+            Start-Sleep -Milliseconds 200
+            $process.Refresh()
+        }
+        Move-OffPrimary $process.MainWindowHandle
+    }
 
     try {
         Wait 'home-greeting' 30000
@@ -175,11 +201,12 @@ foreach ($theme in @('light', 'dark')) {
         $before = (Ui search 'task-panel' --json | ConvertFrom-Json).matches[0]
         $grip = (Ui search 'panel-resize' --json | ConvertFrom-Json).matches[0]
         $y = [int]($grip.y + $grip.height / 2)
-        Ui drag 'panel-resize' "$($grip.x - 64),$y" | Out-Null
+        # "--" ends the options: on a display left of the primary one x is negative and would read as an option.
+        Invoke-WinApp ui drag --app $script:appId -- 'panel-resize' "$($grip.x - 64),$y" | Out-Null
         $wide = (Ui search 'task-panel' --json | ConvertFrom-Json).matches[0]
         if ($wide.width -le $before.width) { throw 'Dragging the panel edge left did not widen the panel' }
         $grip = (Ui search 'panel-resize' --json | ConvertFrom-Json).matches[0]
-        Ui drag 'panel-resize' "$($grip.x + 64),$y" | Out-Null
+        Invoke-WinApp ui drag --app $script:appId -- 'panel-resize' "$($grip.x + 64),$y" | Out-Null
         $narrow = (Ui search 'task-panel' --json | ConvertFrom-Json).matches[0]
         if ($narrow.width -ge $wide.width) { throw 'Dragging the panel edge right did not narrow the panel' }
         Ui wait-for 'panel-id' --value 'WEB-7' --timeout 10000 | Out-Null
@@ -566,6 +593,31 @@ foreach ($theme in @('light', 'dark')) {
         Gone 'shortcuts-dialog'
     }
 
+    Step 'check for updates' {
+        function Publish([string] $tag) {
+            $files = "https://github.com/satyasootar/openboard/releases/download/$tag"
+            @{ tag_name = $tag; html_url = 'https://github.com/satyasootar/openboard/releases'; assets = @(
+                @{ name = 'OpenBoard-windows-x64.zip'; browser_download_url = "$files/OpenBoard-windows-x64.zip" },
+                @{ name = 'OpenBoard-windows-arm64.zip'; browser_download_url = "$files/OpenBoard-windows-arm64.zip" }) } |
+                ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $env:APP_UPDATE_FEED -Encoding utf8
+        }
+        Publish 'v99.0.0'
+        Invoke-Ui 'menu-help'
+        Invoke-Ui 'command-check-updates'
+        Wait 'update-available'
+        Ui wait-for 'OpenBoard 99.0.0 is available' --type Text --timeout 10000 | Out-Null
+        Ui wait-for 'Install and Restart' --type Button --timeout 10000 | Out-Null
+        Shot 'update-available' -Screen
+        Invoke-Ui 'Later' --type Button
+        Gone 'update-available'
+        Publish 'v0.0.1'
+        Invoke-Ui 'menu-help'
+        Invoke-Ui 'command-check-updates'
+        Ui wait-for 'OpenBoard is up to date' --type Text --timeout 10000 | Out-Null
+        Invoke-Ui 'OK' --type Button
+        Ui wait-for 'OpenBoard is up to date' --type Text --gone --timeout 10000 | Out-Null
+    }
+
     Step 'settings window' {
         Invoke-Ui 'menu-file'
         Invoke-Ui 'command-settings'
@@ -573,6 +625,7 @@ foreach ($theme in @('light', 'dark')) {
         $script:appId = 'OpenBoard Settings'
         try {
             Wait 'settings-window' 15000
+            Move-OffPrimary ([OpenBoardTests.Window]::FindWindow($null, 'OpenBoard Settings')) 900 700
             foreach ($tab in 'general', 'appearance', 'sidebar', 'board', 'data', 'icon') {
                 Invoke-Ui "settings-tab-$tab"
                 Start-Sleep -Milliseconds 500
@@ -583,13 +636,17 @@ foreach ($theme in @('light', 'dark')) {
             Shot 'settings-search'
             Invoke-Ui 'settings-result-automaticBackups'
             Wait 'setting-backups'
+            Set-UiValue 'settings-search' 'update'
+            Wait 'settings-result-checkForUpdates'
+            Invoke-Ui 'settings-result-checkForUpdates'
+            Wait 'setting-check-updates'
             Invoke-Ui 'settings-tab-general'
         } finally {
             $script:appId = $script:main
         }
     }
 
-    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    Stop-Process -Id $script:appId -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
 }
 

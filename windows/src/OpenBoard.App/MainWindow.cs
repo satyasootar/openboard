@@ -139,6 +139,9 @@ public sealed class MainWindow : Window
         backups.Tick += (_, _) => RunBackup();
         backups.Start();
         if (!launch.IsTest) RunBackup();
+        // ponytail: looks at launch only; an app left open for weeks finds its update at the next start
+        // or from Help. Check on the backups timer too if that isn't enough.
+        if (!launch.IsTest && Updater.IsDue(Settings)) _ = CheckForUpdates(quiet: true);
         Closed += (_, _) =>
         {
             SaveBounds();
@@ -723,7 +726,8 @@ public sealed class MainWindow : Window
             AppIcon.Apply(this, Settings);
             return;
         }
-        if (key is SettingKey.LastProjectId or SettingKey.LastBackupAt or SettingKey.WindowBounds or SettingKey.SidebarWidth) return;
+        if (key is SettingKey.LastProjectId or SettingKey.LastBackupAt or SettingKey.LastUpdateCheckAt or SettingKey.WindowBounds
+            or SettingKey.SidebarWidth) return;
         Invalidate();
     }
 
@@ -801,6 +805,89 @@ public sealed class MainWindow : Window
 
     public void ShowAbout() => _ = presenter.Alert("About OpenBoard",
         $"Version {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}\n\nA local project manager. Your data stays in\n{Model.StorePath}");
+
+    private static readonly HttpClient UpdateHttp = new();
+    private bool isCheckingForUpdates;
+
+    /// Looks for a newer release and offers to install it. Quiet (the launch check) says nothing unless there is one.
+    public async Task CheckForUpdates(bool quiet)
+    {
+        if (isCheckingForUpdates) return;
+        isCheckingForUpdates = true;
+        try
+        {
+            var current = typeof(MainWindow).Assembly.GetName().Version ?? new Version(0, 0, 0);
+            AppUpdate? update;
+            try
+            {
+                update = await Updater.Check(current, UpdateHttp, Launch.IsTest ? Environment.GetEnvironmentVariable("APP_UPDATE_FEED") : null);
+            }
+            catch (Exception error) when (error is HttpRequestException or TaskCanceledException or IOException or System.Text.Json.JsonException)
+            {
+                if (!quiet) await presenter.Alert("Couldn't check for updates", error.Message);
+                return;
+            }
+            Updater.MarkChecked(Settings);
+            if (update is null)
+            {
+                if (!quiet) await presenter.Alert("OpenBoard is up to date", $"Version {current.ToString(3)} is the newest version.");
+                return;
+            }
+            var canInstall = Updater.CanWrite(AppContext.BaseDirectory);
+            var dialog = Dialogs.Confirmation($"OpenBoard {update.Version.ToString(3)} is available",
+                canInstall
+                    ? $"You have version {current.ToString(3)}. OpenBoard will download the new version, close, and start again. Your data stays where it is."
+                    : $"You have version {current.ToString(3)}. OpenBoard can't write to its own folder, so download the new version and replace the app. Your data stays where it is.",
+                canInstall ? "Install and Restart" : "Open Download Page", destructive: false).Id("update-available");
+            dialog.CloseButtonText = "Later";
+            if (await presenter.ShowDialog(dialog) != ContentDialogResult.Primary) return;
+            if (canInstall) await InstallUpdate(update);
+            else _ = Launcher.LaunchUriAsync(new Uri(update.PageUrl));
+        }
+        finally
+        {
+            isCheckingForUpdates = false;
+        }
+    }
+
+    private async Task InstallUpdate(AppUpdate update)
+    {
+        var bar = new ProgressBar { Minimum = 0, Maximum = 1, MinWidth = 320 };
+        var dialog = new ContentDialog
+        {
+            Title = $"Downloading OpenBoard {update.Version.ToString(3)}…",
+            Content = bar,
+            CloseButtonText = "Cancel",
+        }.Id("update-progress");
+        using var cancel = new CancellationTokenSource();
+        var folder = Path.Combine(Path.GetTempPath(), "OpenBoard-update");
+        var shown = presenter.ShowDialog(dialog);
+        var install = Task.Run(async () =>
+        {
+            // What the last update left behind.
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            var zip = await Updater.Download(update, folder, UpdateHttp, new Progress<double>(value =>
+                DispatcherQueue.TryEnqueue(() => bar.Value = value)), cancel.Token);
+            return Updater.Unpack(zip);
+        });
+        if (await Task.WhenAny(shown, install) == shown) cancel.Cancel();
+        try
+        {
+            var unpacked = await install;
+            if (cancel.IsCancellationRequested) return;
+            Updater.StartInstall(unpacked, AppContext.BaseDirectory);
+            Close();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            dialog.Hide();
+            await shown;
+            await presenter.Alert("The update couldn't be installed", error.Message);
+        }
+    }
 
     public void ShowAgentGuide() => _ = presenter.Alert("Agents and the openboard command",
         "OpenBoard ships an openboard command next to the app. Agents read and change work items with it, or with its MCP server:\n\n" +

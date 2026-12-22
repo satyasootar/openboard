@@ -182,6 +182,7 @@ public static class Commands
         {
             C("shortcuts", "Keyboard Shortcuts…", "", Slash, Ctrl, Always, () => shell.ShowShortcuts()),
             C("agent-guide", "Agents and the openboard Command…", "", VirtualKey.None, None, Always, () => shell.ShowAgentGuide()),
+            C("check-updates", "Check for Updates…", "\uE895", VirtualKey.None, None, Always, () => _ = shell.CheckForUpdates(quiet: false)),
             C("about", "About OpenBoard", "", VirtualKey.None, None, Always, () => shell.ShowAbout()),
         };
 

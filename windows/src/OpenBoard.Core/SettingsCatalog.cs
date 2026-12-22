@@ -41,6 +41,9 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
     public static readonly SettingEntry ConfirmDeletes = new(
         SettingKey.ConfirmDeletes, SettingsTab.General, "Ask before deleting tasks",
         Keywords: "confirm delete warning alert");
+    public static readonly SettingEntry CheckForUpdates = new(
+        SettingKey.CheckForUpdates, SettingsTab.General, "Check for updates automatically",
+        Keywords: "update upgrade new version release download install");
     public static readonly SettingEntry CommandPath = new(
         "commandPath", SettingsTab.General, "Add openboard to PATH", AgentsSection,
         Keywords: "cli command terminal mcp agent path");
@@ -138,7 +141,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
         .Select(pane => new SettingEntry(PaneId(pane), pane, $"{pane} Settings", Keywords: "preferences"))
         .Concat(new[]
         {
-            LaunchPage, NewTaskPosition, ConfirmDeletes, CommandPath, CopyMcpCommand,
+            LaunchPage, NewTaskPosition, ConfirmDeletes, CheckForUpdates, CommandPath, CopyMcpCommand,
             Appearance, Accent, Density, TintedOverlays, PageFrame, PageFrameWidth, PageCornerRadius, PageFrameInFullScreen,
             SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning,
             CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowBacklogColumn, DoneDisplay, DoneWindow,

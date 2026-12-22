@@ -184,7 +184,7 @@ macOS-only mechanisms are replaced by the Windows way of doing the same job; tho
 
 | # | Tab | Settings | Check |
 |---|---|---|---|
-| 16.1 | General | Open at launch (Home/last project), new task position, ask before deleting | U |
+| 16.1 | General | Open at launch (Home/last project), new task position, ask before deleting, check for updates automatically | U |
 | 16.2 | Appearance | Theme, accent, density, page frame (on, width, corners, full screen) | U |
 | 16.3 | Sidebar | Peek on left edge, project theme tint (window/sidebar/off), swipe, show modules and labels | U |
 | 16.4 | Board | Card style, card fields, backlog column, done window | U |

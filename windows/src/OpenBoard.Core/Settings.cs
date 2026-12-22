@@ -27,6 +27,8 @@ public static class SettingKey
     public const string ConfirmDeletes = "confirmDeletes";
     public const string AutomaticBackups = "automaticBackups";
     public const string LastBackupAt = "lastBackupAt";
+    public const string CheckForUpdates = "checkForUpdates";
+    public const string LastUpdateCheckAt = "lastUpdateCheckAt";
     public const string SettingsTab = "settingsTab";
     public const string SwipeBetweenProjects = "swipeBetweenProjects";
     public const string ThemeTint = "themeTint";
@@ -103,6 +105,7 @@ public sealed class AppSettings
         [SettingKey.NewTaskPosition] = "bottom",
         [SettingKey.ConfirmDeletes] = true,
         [SettingKey.AutomaticBackups] = true,
+        [SettingKey.CheckForUpdates] = true,
         [SettingKey.SwipeBetweenProjects] = true,
         [SettingKey.ThemeTint] = "window",
         [SettingKey.SidebarShowsPlanning] = true,
