@@ -213,6 +213,16 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'Save'
         Gone 'task-sheet'
         if ((Agent show WEB-7).notes -notmatch 'OB3 test description') { throw 'Edited description was not saved' }
+        Invoke-Ui 'panel-expand'
+        Wait 'sheet-description-input'
+        Ui focus 'sheet-description-input' | Out-Null
+        Ui send-keys 'ctrl+end' --target 'sheet-description-input' --via send-input | Out-Null
+        Ui send-keys ' OB3 keyboard edit' --target 'sheet-description-input' --verbatim --via send-input | Out-Null
+        Ui wait-for 'sheet-description-input' --value 'OB3 keyboard edit' --contains --timeout 10000 | Out-Null
+        Shot 'description-keyboard-focused'
+        Invoke-Ui 'Save'
+        Gone 'task-sheet'
+        if ((Agent show WEB-7).notes -notmatch 'OB3 keyboard edit') { throw 'Keyboard-focused description edit was not saved' }
         Invoke-Ui 'panel-close'
         Gone 'task-panel'
     }

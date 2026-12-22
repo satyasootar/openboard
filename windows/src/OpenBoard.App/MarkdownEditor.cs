@@ -91,7 +91,7 @@ public sealed class MarkdownEditor
         box.GotFocus += (_, _) =>
         {
             editing = true;
-            Restyle(force: true);
+            ShowMode();
         };
         box.LostFocus += (_, _) =>
         {
@@ -140,6 +140,8 @@ public sealed class MarkdownEditor
         box.Opacity = showsEditor ? 1 : 0;
         box.IsHitTestVisible = showsEditor;
         box.IsTabStop = true;
+        // Keep the focusable hidden editor from setting the preview's scroll extent.
+        box.MaxHeight = showsEditor ? double.PositiveInfinity : preview.MinHeight;
         preview.Visibility = showsEditor ? Visibility.Collapsed : Visibility.Visible;
         if (!showsEditor) RenderPreview();
         else Restyle(force: true);
