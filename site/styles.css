@@ -73,9 +73,6 @@ kbd { box-shadow: 0 1px 0 rgba(17, 22, 51, 0.15); background: #fff; }
 .stars-count { display: inline-flex; align-items: center; gap: 5px; }
 .stars-count[hidden] { display: none; }
 .stars .star { width: 14px; height: 14px; }
-.btn-donate { background: #ffb33f; color: var(--ink); }
-.btn-donate:hover { background: #ffbf5c; }
-.btn-donate .ico { color: #c2410c; }
 .hero { display: flow-root; --shot: min(1152px, calc(100vw - 40px)); --spill: calc(var(--shot) * 0.28); }
 .hero-in { max-width: 900px; margin: 0 auto; padding: 48px 20px 0; text-align: center; }
 .hero-icon { margin: 0 auto 22px; border-radius: 20px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 20px 50px -10px rgba(0, 0, 0, 0.6); }
