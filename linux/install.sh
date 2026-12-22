@@ -27,7 +27,7 @@ fi
 
 bin="${XDG_BIN_HOME:-$HOME/.local/bin}"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
-id=io.github.igorsyrbu.OpenBoard
+id=io.github.satyasootar.OpenBoard
 
 install -Dm755 "$binary" "$bin/openboard"
 # An icon already chosen in Settings stays.

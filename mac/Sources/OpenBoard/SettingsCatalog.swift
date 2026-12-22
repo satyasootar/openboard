@@ -90,6 +90,9 @@ extension SettingEntry {
     static let confirmDeletes = SettingEntry(
         id: SettingKey.confirmDeletes, pane: .general, title: "Ask before deleting tasks",
         keywords: "confirm delete warning alert")
+    static let checkForUpdates = SettingEntry(
+        id: SettingKey.checkForUpdates, pane: .general, title: "Check for updates automatically",
+        keywords: "update upgrade new version release download install")
 
     // Appearance
     static let appearance = SettingEntry(
@@ -192,7 +195,7 @@ extension SettingEntry {
     private static let fixed: [SettingEntry] = SettingsTab.allCases.map { pane in
         SettingEntry(id: paneID(pane), pane: pane, title: "\(pane.title) Settings", keywords: "preferences")
     } + [
-        launchPage, newTaskPosition, commitDestination, confirmDeletes,
+        launchPage, newTaskPosition, commitDestination, confirmDeletes, checkForUpdates,
         appearance, accent, interfaceStyle, density, pageFrame, pageFrameWidth, pageCornerRadius, pageFrameInFullScreen,
         sidebarAutoHides, themeTint, swipeBetweenProjects, sidebarShowsPlanning,
         cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showBacklogColumn, swimlanes, doneWindow,

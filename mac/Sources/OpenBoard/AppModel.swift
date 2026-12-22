@@ -83,6 +83,8 @@ final class AppModel {
     let connectorHub: ConnectorHub
     /// Questions put off with Decide Later, by connector and text.
     @ObservationIgnored var putOffQuestions: Set<String> = []
+    /// An update check is under way or its prompt is open (`AppModel+Updates.swift`), so a second one waits.
+    @ObservationIgnored var isCheckingForUpdates = false
     private(set) var connectors: [ConnectorInfo] = []
     /// False when `openboard connector serve` runs the connectors, so the app only shows them.
     private(set) var runsConnectors = false

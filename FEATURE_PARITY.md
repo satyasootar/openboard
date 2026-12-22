@@ -28,9 +28,9 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 99 | 11 | 14 | 124 |
+| macOS | 99 | 12 | 13 | 124 |
 | Windows | 80 | 25 | 19 | 124 |
-| Linux | 28 | 49 | 47 | 124 |
+| Linux | 29 | 49 | 46 | 124 |
 
 Headline gaps:
 
@@ -236,7 +236,7 @@ Headline gaps:
 | MCP server (`openboard mcp`) | ✅ same binary | ✅ `bin\openboard.exe mcp`; Settings buttons copy Windows + WSL commands | ✅ same binary |
 | Sync feed `changes` / `apply` / `batch` | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI |
 | Install `openboard` on PATH from inside the app | ❌ `mac/build.sh` links `~/.local/bin/openboard` on local builds; DMG installs get none | ✅ Settings toggle edits user PATH | ❌ `install.sh` copies it to `~/.local/bin` (PATH not edited) |
-| App updates | ❌ download the new DMG and replace the app | ✅ Help › Check for Updates…, a daily check at launch (Settings › General); downloads the zip from GitHub releases, checks its SHA-256, replaces the app folder and restarts | ❌ download the new archive and run `install.sh` again |
+| App updates | ◐ OpenBoard › Check for Updates… and a daily check at launch (Settings › General); installs from `OpenBoard.dmg` after checking its SHA-256, but this repository's releases carry a DMG only when `MAC_RELEASE` is set; no progress or cancel | ✅ Help › Check for Updates…, a daily check at launch (Settings › General); downloads the zip from GitHub releases, checks its SHA-256, replaces the app folder and restarts | ✅ Settings › Updates and Ctrl K, a daily check at launch; downloads the archive, checks its SHA-256, replaces its own binary and restarts (release builds on x86-64; no progress or cancel) |
 
 ## Appendix A — Core capabilities with no (or CLI-only) GUI surface
 

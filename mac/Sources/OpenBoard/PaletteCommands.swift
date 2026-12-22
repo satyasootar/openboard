@@ -40,6 +40,8 @@ struct PaletteCommand: Identifiable {
             ) { $0.showsPageFrame.toggle() },
             PaletteCommand(id: "connectors", title: "Show Connectors", symbol: "puzzlepiece.extension", shortcut: "⇧⌘K",
                            keywords: "sync integration settings") { $0.showConnectors() },
+            PaletteCommand(id: "check-updates", title: "Check for Updates…", symbol: "arrow.down.circle",
+                           keywords: "update upgrade new version release download install") { $0.checkForUpdates(quiet: false) },
         ]
         if model.runsConnectors, !model.connectors.isEmpty {
             commands.append(PaletteCommand(id: "run-connectors", title: "Run All Connectors", symbol: "arrow.triangle.2.circlepath",

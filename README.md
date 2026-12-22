@@ -108,7 +108,9 @@ From a release: download `OpenBoard-linux-x86_64.tar.gz` from the
 [latest release](https://github.com/satyasootar/openboard/releases/latest), unpack it, and run
 `./install.sh` in the `OpenBoard` folder.
 
-That installs `~/.local/bin/openboard`, a desktop entry, and the icon. The Inter font and the app icons
+That installs `~/.local/bin/openboard`, a desktop entry, and the icon. A release download looks for
+a new version when it starts, at most once a day, and from Settings; it downloads the new archive,
+checks it, replaces its own binary, and starts again. The Inter font and the app icons
 are inside the binary, so it looks the same on any desktop. `openboard` alone opens the
 app; with arguments it is the agent command (`openboard projects`, `openboard mcp`). The data is
 `~/.local/share/OpenBoard/OpenBoard.sqlite`, with a daily JSON backup in `Backups` beside it.
@@ -156,6 +158,7 @@ This builds the Rust core, generates the Swift bindings, builds the app, install
 `~/Applications/OpenBoard.app`, and links the agent command to `~/.local/bin/openboard`.
 `mac/build.sh --dmg` also writes `dist/OpenBoard-<version>.dmg`; `mac/build.sh --clean` removes all
 build output. Data lives in `~/Library/Application Support/OpenBoard/OpenBoard.sqlite`.
+OpenBoard › Check for Updates… installs a newer release when it carries a DMG.
 
 ## Agents
 

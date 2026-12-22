@@ -28,7 +28,7 @@ enum AppIconStyle: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .columns: "Columns"
+        case .columns: "Cards"
         case .roadmap: "Roadmap"
         case .checkmark: "Check"
         case .stack: "Stack"
@@ -104,9 +104,19 @@ struct AppIconGlyph: View {
 
         switch style {
         case .columns:
-            context.fill(box(12, 12, 21, 76, 8), with: full)
-            context.fill(box(39.5, 12, 21, 52, 8), with: full)
-            context.fill(box(67, 12, 21, 30, 8), with: full)
+            // OpenBoard's mark: a card moved on in front of the one behind it. The raw value stays
+            // `columns`, which Settings stores.
+            var tick = Path()
+            tick.addLines([CGPoint(x: 49, y: 66), CGPoint(x: 59, y: 76), CGPoint(x: 78, y: 56)])
+            // The tick is cut out of the cards, so the tile shows through. In a layer of their own, the
+            // cut can't reach the tile itself where the canvas is drawn straight into an image (the
+            // Dock icon and the .icns come from `ImageRenderer`).
+            context.drawLayer { layer in
+                layer.fill(box(8, 14, 54, 40, 11), with: soft)
+                layer.fill(box(34, 44, 58, 44, 12), with: full)
+                layer.blendMode = .destinationOut
+                layer.stroke(tick, with: .color(.black), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+            }
         case .roadmap:
             context.fill(box(10, 16, 46, 16, 8), with: full)
             context.fill(box(28, 42, 50, 16, 8), with: full)

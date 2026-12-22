@@ -13,6 +13,7 @@ mod panel;
 mod pickers;
 mod sidebar;
 mod ui;
+mod update;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -97,6 +98,9 @@ pub struct State {
     pub done_days: i64,
     /// The app icon chosen in Settings, like `columns-dark`.
     pub icon: String,
+    /// Look for a new version once a day, and the day it last looked (`2026-12-22`).
+    pub updates: bool,
+    pub checked: String,
     /// The window is narrow (half a screen in a tiling layout): less sits side by side.
     pub compact: bool,
     pub version: i64,
@@ -262,8 +266,19 @@ impl App {
         let s = self.st.borrow();
         let show: String = s.show.iter().map(|on| if *on { '1' } else { '0' }).collect();
         let text = format!(
-            "project={}\nlist={}\nappearance={}\naccent={}\nsidebar={}\nshow={show}\nbacklog={}\ndense={}\nsolid={}\ndone={}\nicon={}\n",
-            s.pid, s.list, s.appearance, s.accent, s.sidebar, s.backlog_column, s.dense, s.solid, s.done_days, s.icon
+            "project={}\nlist={}\nappearance={}\naccent={}\nsidebar={}\nshow={show}\nbacklog={}\ndense={}\nsolid={}\ndone={}\nicon={}\nupdates={}\nchecked={}\n",
+            s.pid,
+            s.list,
+            s.appearance,
+            s.accent,
+            s.sidebar,
+            s.backlog_column,
+            s.dense,
+            s.solid,
+            s.done_days,
+            s.icon,
+            s.updates,
+            s.checked
         );
         let path = settings_path();
         if let Some(folder) = path.parent() {
@@ -430,6 +445,7 @@ fn load_settings(state: &mut State) {
     state.show = [true; 5];
     state.backlog_column = true;
     state.done_days = 30;
+    state.updates = true;
     let Ok(text) = std::fs::read_to_string(settings_path()) else { return };
     for line in text.lines() {
         let Some((key, value)) = line.split_once('=') else { continue };
@@ -445,6 +461,8 @@ fn load_settings(state: &mut State) {
             "solid" => state.solid = value == "true",
             "done" => state.done_days = value.parse().unwrap_or(30),
             "icon" => state.icon = value.into(),
+            "updates" => state.updates = value != "false",
+            "checked" => state.checked = value.into(),
             _ => {}
         }
     }
@@ -619,6 +637,9 @@ fn build(application: &gtk::Application) {
 
     app.rebuild();
     win.present();
+    if update::due(&app) {
+        update::check(&app, true);
+    }
 }
 
 fn main() -> glib::ExitCode {
@@ -635,8 +656,8 @@ fn main() -> glib::ExitCode {
     }
     assets::load_font();
     // Every window, dialogs too, carries the app id, so the desktop file and window rules match.
-    glib::set_prgname(Some("io.github.igorsyrbu.OpenBoard"));
-    let application = gtk::Application::builder().application_id("io.github.igorsyrbu.OpenBoard").build();
+    glib::set_prgname(Some("io.github.satyasootar.OpenBoard"));
+    let application = gtk::Application::builder().application_id("io.github.satyasootar.OpenBoard").build();
     application.connect_activate(|application| match application.active_window() {
         Some(window) => window.present(),
         None => build(application),

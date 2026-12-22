@@ -458,6 +458,23 @@ pub fn settings(app: &A) {
     });
     body.append(&field("App icon", &choice));
 
+    let updates = ui::hbox(8);
+    let daily = gtk::Switch::new();
+    daily.set_active(app.st.borrow().updates);
+    daily.set_valign(gtk::Align::Center);
+    daily.set_tooltip_text(Some("Look for a new version once a day, when OpenBoard starts"));
+    let a = app.clone();
+    daily.connect_active_notify(move |daily| {
+        a.st.borrow_mut().updates = daily.is_active();
+        a.save_settings();
+    });
+    updates.append(&daily);
+    updates.append(&ui::lbl(&format!("Check once a day · version {}", crate::update::version()), "dim small"));
+    updates.append(&ui::spacer());
+    let a = app.clone();
+    updates.append(&ui::text_button("Check now", "pill", move || crate::update::check(&a, false)));
+    body.append(&field("Updates", &updates));
+
     let data = ui::hbox(8);
     let a = app.clone();
     data.append(&ui::text_button("Export everything…", "pill", move || export(&a, None)));
@@ -607,7 +624,7 @@ pub fn palette(app: &A) {
                     ));
                 }
             }
-            let commands: [Command; 9] = [
+            let commands: [Command; 10] = [
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("New project", "Ctrl Shift N", |a| edit_project(a, None)),
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
@@ -617,6 +634,7 @@ pub fn palette(app: &A) {
                 ("Settings", "Ctrl ,", settings),
                 ("Export everything…", "Ctrl Shift E", |a| export(a, None)),
                 ("Import…", "Ctrl Shift I", import),
+                ("Check for Updates…", "", |a| crate::update::check(a, false)),
             ];
             let wanted = query.to_lowercase();
             for (title, shortcut, run) in commands {

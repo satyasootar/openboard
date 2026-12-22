@@ -17,6 +17,7 @@ mod restore;
 mod search;
 mod store;
 mod transfer;
+pub mod update;
 
 pub use error::CoreError;
 pub use git::{CommitDetails, GitCommit};

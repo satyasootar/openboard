@@ -8,7 +8,7 @@ shots=/tmp/$name-shots
 
 rm -rf "$store_dir" "$shots"
 # A crashed run leaves saved window state, and the next launch then blocks on a "reopen windows?" alert.
-rm -rf "$HOME/Library/Saved Application State/com.igorsyrbu.openboard.savedState"
+rm -rf "$HOME/Library/Saved Application State/com.satyasootar.openboard.savedState"
 
 APP_STORE="$store_dir/store.sqlite" APP_SEED=1 APP_SNAPSHOT="$shots" \
   APP_CONNECTOR_SAMPLES="${0:A:h:h:h}/samples/connector" \

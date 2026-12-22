@@ -78,7 +78,7 @@ enum Launch {
     static let defaults: UserDefaults = {
         let defaults: UserDefaults
         if let testStore, isTemporary(testStore) {
-            let suite = "com.igorsyrbu.openboard.test"
+            let suite = "com.satyasootar.openboard.test"
             defaults = UserDefaults(suiteName: suite) ?? .standard
             defaults.removePersistentDomain(forName: suite)
             // `APP_SET=cardStyle=solid,workLayout=list` starts a test run with other settings.
@@ -109,6 +109,7 @@ enum Launch {
             let model = AppModel(store: store, storePath: path, defaults: defaults)
             if testStore == nil {
                 Backups.runIfDue(model: model)
+                model.checkForUpdatesIfDue()
             }
             return .ready(model)
         } catch {

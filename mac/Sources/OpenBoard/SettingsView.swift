@@ -152,6 +152,7 @@ private struct GeneralSettings: View {
     @AppStorage(SettingKey.launchPage) private var launchPage: LaunchPage = .lastProject
     @AppStorage(SettingKey.newTaskPosition) private var newTaskPosition: NewTaskPosition = .bottom
     @AppStorage(SettingKey.confirmDeletes) private var confirmDeletes = true
+    @AppStorage(SettingKey.checkForUpdates) private var checksForUpdates = true
 
     var body: some View {
         Form {
@@ -169,6 +170,16 @@ private struct GeneralSettings: View {
             .settingAnchor(.commitDestination)
             Toggle(SettingEntry.confirmDeletes.title, isOn: $confirmDeletes)
                 .settingAnchor(.confirmDeletes)
+            Section {
+                Toggle(SettingEntry.checkForUpdates.title, isOn: $checksForUpdates)
+                    .settingAnchor(.checkForUpdates)
+            } footer: {
+                Text("Looks for a new version on GitHub when OpenBoard starts, at most once a day. OpenBoard › Check for Updates… looks now.")
+                    .font(.caption)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }

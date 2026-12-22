@@ -1510,7 +1510,7 @@ enum SnapshotRunner {
         let created = model.createItemLink(sourceItemID: blocker.id, kind: .blocks, targetItemID: blocked.id, targetRef: nil)
             && model.createItemLink(sourceItemID: blocked.id, kind: .relates, targetItemID: related.id, targetRef: nil)
             && model.createItemLink(sourceItemID: blocked.id, kind: .evidence, targetItemID: nil,
-                                    targetRef: "https://github.com/igorsyrbu/openboard/issues/28")
+                                    targetRef: "https://github.com/satyasootar/openboard/issues/28")
         if !created || !model.isBlocked(blocked.id) || model.links(for: blocked.id).count != 3 {
             log("LINKS create or blocked state failed (created=\(created), blocked=\(model.isBlocked(blocked.id)), count=\(model.links(for: blocked.id).count))")
             failures += 1

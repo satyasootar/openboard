@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use gtk4::glib;
 
-const APP_ID: &str = "io.github.igorsyrbu.OpenBoard";
+const APP_ID: &str = "io.github.satyasootar.OpenBoard";
 const INTER: &[u8] = include_bytes!("../fonts/InterVariable.ttf");
 
 macro_rules! icons {
