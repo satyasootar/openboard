@@ -227,7 +227,6 @@ Destructive items have no text-editing shortcut (Delete only acts on the board/l
 - macOS-only mechanics with no Windows counterpart: the AppKit right-click fallback menu
   (`SidebarMenuFallback`, a SwiftUI bug workaround), the traffic-light repositioning, `ApplePersistenceIgnoreState`,
   the `.icns` gray-box rules, and the memory stress runner (`mac/tools/stress.sh`, measures AppKit/SwiftUI leaks).
-- The website (`site/`) is unchanged; it is not part of the app.
 
 ## Native bridge pointer ownership
 

@@ -22,7 +22,7 @@ else
     exit 1
   fi
   cargo build --release --locked
-  binary=target/release/openboard icon=../site/shared/icons/columns-dark.png
+  binary=target/release/openboard icon=../assets/icons/columns-dark.png
 fi
 
 bin="${XDG_BIN_HOME:-$HOME/.local/bin}"

@@ -13,7 +13,7 @@ macro_rules! icons {
     ($($name:literal),* $(,)?) => {
         /// The app icons to choose from in Settings, by name.
         pub const ICONS: &[(&str, &[u8])] =
-            &[$(($name, include_bytes!(concat!("../../site/shared/icons/", $name, ".png")))),*];
+            &[$(($name, include_bytes!(concat!("../../assets/icons/", $name, ".png")))),*];
     };
 }
 icons!(

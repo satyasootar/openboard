@@ -11,7 +11,7 @@ on:
       - "core/**"
       - "samples/**"
       - "AGENTS.md"
-      - "site/shared/icons/**"
+      - "assets/icons/**"
       - ".github/workflows/linux.yml"
   pull_request:
     paths:
@@ -19,7 +19,7 @@ on:
       - "core/**"
       - "samples/**"
       - "AGENTS.md"
-      - "site/shared/icons/**"
+      - "assets/icons/**"
       - ".github/workflows/linux.yml"
   workflow_dispatch:
 

@@ -1,5 +1,5 @@
 # Push a tag like v0.3.0 and this makes a GitHub release with notes written from the merged pull
-# requests, builds the apps, attaches them, and redeploys the site so it shows the new version.
+# requests, builds the apps, and attaches them.
 #
 #   git tag v0.3.0 && git push origin v0.3.0
 #
@@ -120,7 +120,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           mkdir -p dist/OpenBoard
           cp linux/target/release/openboard linux/install.sh linux/fonts/Inter-LICENSE.txt LICENSE dist/OpenBoard/
-          cp site/shared/icons/columns-dark.png dist/OpenBoard/openboard.png
+          cp assets/icons/columns-dark.png dist/OpenBoard/openboard.png
           tar -C dist -czf "dist/OpenBoard-$version-linux-x86_64.tar.gz" OpenBoard
           cp "dist/OpenBoard-$version-linux-x86_64.tar.gz" dist/OpenBoard-linux-x86_64.tar.gz
       - name: Attach to the release
@@ -208,12 +208,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
-
-  site:
-    needs: publish
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
-    uses: ./.github/workflows/pages.yml
-    permissions:
-      contents: read
-      pages: write
-      id-token: write

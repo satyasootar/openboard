@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="site/shared/icons/columns-light.png" alt="" width="96" height="96">
+  <img src="assets/icons/columns-light.png" alt="" width="96" height="96">
 </p>
 
 <h1 align="center">OpenBoard</h1>
@@ -13,7 +13,7 @@ A small, native project manager for one person, on your own PC, with room for yo
   <a href="#build-from-source">Build from source</a>
 </p>
 
-<p align="center"><img src="site/shared/shots/readme-board-windows.webp" alt="OpenBoard on Windows: a project's Kanban board with the task panel open beside it, on a lavender theme." width="900"></p>
+<p align="center"><img src="assets/readme-board-windows.webp" alt="OpenBoard on Windows: a project's Kanban board with the task panel open beside it, on a lavender theme." width="900"></p>
 
 No accounts, no cloud, no seats. Your data stays in one file on your computer, and you can export it
 as JSON whenever you like.
@@ -189,7 +189,7 @@ agent command.
 | Windows | `%APPDATA%\OpenBoard\OpenBoard.sqlite` |
 | Linux | `~/.local/share/OpenBoard/OpenBoard.sqlite` |
 
-The website is in [site/](site/README.md). The second half of [AGENTS.md](AGENTS.md) is the map of
+The second half of [AGENTS.md](AGENTS.md) is the map of
 the code and its rules, for people and agents changing it.
 
 ## Contributing
