@@ -612,7 +612,8 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'update-available' -Screen
         Invoke-Ui 'Later' --type Button
         Gone 'update-available'
-        Publish 'v0.0.1'
+        # Not newer than any build: CI builds are 0.0.0.
+        Publish 'v0.0.0'
         Invoke-Ui 'menu-help'
         Invoke-Ui 'command-check-updates'
         Ui wait-for 'OpenBoard is up to date' --type Text --timeout 10000 | Out-Null
