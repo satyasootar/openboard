@@ -31,8 +31,10 @@ Add-Type -Namespace OpenBoardTests -Name Window -MemberDefinition @'
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     public static extern System.IntPtr FindWindow(string className, string title);
 '@
-Add-Type -AssemblyName System.Windows.Forms
-$script:otherDisplay = if ($OffPrimary) { [Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary } | Select-Object -First 1 }
+$script:otherDisplay = if ($OffPrimary) {
+    Add-Type -AssemblyName System.Windows.Forms
+    [Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary } | Select-Object -First 1
+}
 
 function Move-OffPrimary([IntPtr] $window, [int] $width = 1100, [int] $height = 720) {
     if (-not $script:otherDisplay -or $window -eq [IntPtr]::Zero) { return }
@@ -625,7 +627,7 @@ foreach ($theme in @('light', 'dark')) {
         $script:appId = 'OpenBoard Settings'
         try {
             Wait 'settings-window' 15000
-            Move-OffPrimary ([OpenBoardTests.Window]::FindWindow($null, 'OpenBoard Settings')) 900 700
+            if ($script:otherDisplay) { Move-OffPrimary ([OpenBoardTests.Window]::FindWindow([NullString]::Value, 'OpenBoard Settings')) 900 700 }
             foreach ($tab in 'general', 'appearance', 'sidebar', 'board', 'data', 'icon') {
                 Invoke-Ui "settings-tab-$tab"
                 Start-Sleep -Milliseconds 500
