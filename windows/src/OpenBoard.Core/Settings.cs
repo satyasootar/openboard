@@ -22,6 +22,7 @@ public static class SettingKey
     public const string DoneWindow = "doneWindow";
     public const string Swimlanes = "swimlanes";
     public const string LaunchPage = "launchPage";
+    public const string ModulesView = "modulesView";
     public const string LastProjectId = "lastProjectID";
     public const string NewTaskPosition = "newTaskPosition";
     public const string ConfirmDeletes = "confirmDeletes";
@@ -102,6 +103,7 @@ public sealed class AppSettings
         [SettingKey.DoneWindow] = "month",
         [SettingKey.Swimlanes] = "none",
         [SettingKey.LaunchPage] = "lastProject",
+        [SettingKey.ModulesView] = "cards",
         [SettingKey.NewTaskPosition] = "bottom",
         [SettingKey.ConfirmDeletes] = true,
         [SettingKey.AutomaticBackups] = true,
@@ -313,8 +315,10 @@ public enum DoneDisplay { Expanded, Collapsed, Hidden }
 public enum SwimlaneGroup { None, Module, Priority, Label }
 
 public enum LaunchPage { Home, LastProject }
+/// How the Modules tab shows a project's modules.
+public enum ModulesView { Cards, List }
 
-public enum WorkLayout { Kanban, List }
+public enum WorkLayout { Kanban, List, Gantt }
 
 public enum CardStyle { Solid, Glass }
 
@@ -367,8 +371,8 @@ public static class SettingTitles
     };
 
     public static string Title(this LaunchPage value) => value == LaunchPage.Home ? "Home" : "Last viewed project";
-    public static string Title(this WorkLayout value) => value == WorkLayout.List ? "List" : "Kanban";
-    public static string Glyph(this WorkLayout value) => value == WorkLayout.List ? "" : "";
+    public static string Title(this WorkLayout value) => value switch { WorkLayout.List => "List", WorkLayout.Gantt => "Gantt", _ => "Kanban" };
+    public static string Glyph(this WorkLayout value) => value switch { WorkLayout.List => "", WorkLayout.Gantt => "\uE8BF", _ => "" };
     public static string Title(this CardStyle value) => value == CardStyle.Solid ? "Solid" : "Acrylic";
     public static string Title(this FullScreenFrame value) => value == FullScreenFrame.Hide ? "Hide frame" : "Keep frame";
     public static string Title(this NewTaskPosition value) => value == NewTaskPosition.Top ? "Top of the lane" : "Bottom of the lane";

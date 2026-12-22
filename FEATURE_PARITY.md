@@ -23,14 +23,18 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (124 feature rows; a cell's first
+Counts generated mechanically from the tables below (128 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 99 | 12 | 13 | 124 |
-| Windows | 80 | 25 | 19 | 124 |
-| Linux | 29 | 49 | 46 | 124 |
+| macOS | 102 | 13 | 13 | 128 |
+| Windows | 82 | 27 | 19 | 128 |
+| Linux | 32 | 50 | 46 | 128 |
+
+The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
+project description, and wide Home and Overview describe code written on a Windows PC: Linux is
+type-checked and linted, macOS is not built yet, and neither has been seen on screen.
 
 Headline gaps:
 
@@ -104,6 +108,7 @@ Headline gaps:
 | Add lane | ✅ starts In Progress | ✅ starts In Progress | ◐ only from a lane's "…" menu (backlog's included); starts To Do, change via its "Type: …" items |
 | Lane rename / retype (Counts As) / move / delete | ✅ "…" and right-click menus; delete sends tasks to the previous board lane, else next, else Backlog | ✅ same | ◐ "…" menu only (no right-click); delete sends tasks to Backlog |
 | Empty-lane hints | ✅ "Drop tasks here" / "No matching tasks"; "Empty" in swimlane cells | ◐ plain lanes only; swimlane cells are an empty bordered box | ❌ no empty-lane hint (cards + New task row only) |
+| Gantt layout (bars from start to due date by module, Days/Weeks/Months, today line) | ◐ read-only: click selects the item into the panel; no dragging, no dependency arrows; zoom not remembered | ◐ read-only: click opens the item, dates change in the panel or by command; no dragging, no dependency arrows | ◐ read-only, one scale (weeks): no zoom, no title beside a bar (tooltip); no dragging, no dependency arrows |
 | List layout grouped by lane | ◐ no drag; always shows backlog, ignores swimlanes | ◐ no drag; always shows backlog, ignores swimlanes; all labels shown | ◐ no drag; always shows backlog; opening a row clears active filters |
 | Task context menu (card and row) | ✅ rename, pin, status/priority/type/labels, copy ID, release, archive, delete | ✅ same + Open…, Add Link… | ◐ Move to lane (lands at its end), pin, release, archive, delete; no rename, copy ID, or field pickers |
 | Delete key deletes selected task, Esc deselects | ✅ ⌫ on board and List (honours confirm setting); Esc on board and in panel | ◐ board: Delete (honours confirm setting) and Esc; no Esc in List or panel | ◐ Esc closes the panel; no Delete key |
@@ -120,6 +125,7 @@ Headline gaps:
 | Title/notes autosave with dirty indicator | ✅ 2s pause, Return, blur, or ✓ | ✅ 2s pause, ✓ buttons, Return, blur | ◐ Return or focus-leave only (title, notes, due); no ✓, no timer |
 | Status/Type/Priority/Module editing in panel | ✅ status moves task to top of lane | ✅ status moves task to top of lane | ✅ status moves task to end of lane |
 | Labels editor in panel | ✅ chips + "+" toggle menu | ✅ chips + toggle menu | ✅ checkboxes, saved when popover closes |
+| Start date editing (never after the due date) | ✅ calendar + No Start Date in the panel; Today / Tomorrow / In a week in the sheet | ◐ calendar + clear (✕) in panel; not in the sheet | ✅ typed `YYYY-MM-DD` field in the panel and the New work item form, like the due date |
 | Due date editing | ✅ calendar picker with Today / No Due Date in panel; quick presets in sheet | ◐ calendar + clear (✕) in panel, no Today shortcut there; presets in sheet | ◐ free-text YYYY-MM-DD entry, no calendar |
 | Created/Completed timestamps in panel | ◐ Completed and Committed rows; Created only in History | ✅ Created, Updated, Completed | ◐ Created only |
 | New/Edit work-item sheet | ✅ 820pt; due date presets only (no calendar) | ◐ 820–900pt; due date presets only; no commit field | ◐ 520px create-only dialog (no edit mode); no labels or commit fields; free-text due; create-then-update in two steps, always at the lane end |
@@ -131,7 +137,7 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Live Preview: caret line raw, other lines formatted | ✅ all lines formatted when unfocused | ◐ rendered preview surface when unfocused; hidden-span styling in edit mode | ✅ marks hidden off the caret line |
+| Live Preview: caret line raw, other lines formatted | ✅ all lines formatted when unfocused | ◐ rendered preview surface when unfocused, the same sizes as the editing view; while editing a code block has no panel and a checkbox shows as `[ ]` | ✅ marks hidden off the caret line |
 | Block/inline subset (headings, lists, quotes, rules, bold, italic, strike, code, links) | ✅ | ✅ | ◐ h4–h6 render at h3 size; no nested inline marks; `__bold__` renders as italic; only `- [x]` counts as done; rules dimmed, not drawn (`***`/`___` unsupported); list markers and `[ ]` not redrawn |
 | Clickable checklist toggle | ❌ drawn glyphs; complete by editing text | ◐ works in preview surface only | ❌ not clickable |
 | Clickable links | ✅ in the editor (`.link` attribute, AppKit's own link click; no custom handler) | ◐ preview surface only; http/https/mailto only | ❌ underlined but not activated |
@@ -147,16 +153,18 @@ Headline gaps:
 | Home reachable from sidebar | ◐ no Home button; ⌘0, palette, or launch setting | ✅ Home nav item | ✅ Home tab |
 | Home blocks: overdue, due this week, in progress, projects grid | ◐ blocks exist; task rows and project tiles have no context menus | ✅ rows and tiles have context menus | ◐ blocks exist; rows/tiles have no context menus |
 | Overview page | ✅ stat tiles (incl. Overdue), progress, due-soon and completed cards, clickable label/module cards, Edit Project… | ◐ no stat tiles (progress card with open/in-progress captions); labels card has no per-label progress | ◐ display-only: progress + lane counts, nothing clickable |
+| Project description on the Overview (Markdown, edited in place) | ✅ Live Preview card; saved after a 2 s pause and on leaving the field | ✅ same editor as work item notes; saved after a 2 s pause and on leaving the field | ✅ saved on leaving the field |
 | Filters Type/Priority/Labels/Module | ✅ | ✅ | ✅ |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
 | Active module scope chip with clear | ✅ module chip (no label chip) | ✅ module scope chip | ✅ pill with ✕ clears it (Filters button also tinted) |
 | Display menu: card fields, backlog, density, done window | ✅ | ✅ (+ swimlanes here, not in Settings) | ✅ (+ card glass/solid; no swimlanes anywhere) |
 | Board display settings per project | ❌ one global UserDefaults set for every project | ✅ layout, backlog, density, swimlanes, done window, card fields, and card style under `boardPrefs` in `settings.json`; a project with none starts from the previous global value | ❌ one global key=value set for every project |
-| Modules tab: cards, progress, editor | ✅ name + description in one sheet | ✅ name + description in one editor | ◐ create asks name only; description via separate prompt |
+| Modules tab: cards, progress, editor | ✅ name + description in one sheet; cards fill the page width, or a list view with the sidebar's progress ring | ✅ name + description in one editor; cards fill the page width, or a list view with the sidebar's progress ring | ◐ create asks name only; description via separate prompt; cards fill the page width, or a list view with the progress ring |
 | Archive and unarchive modules | ✅ Archived section on Modules; archived modules and their pins are hidden from the sidebar | ❌ | ❌ |
 | Module delete confirmation | ❌ immediate | ❌ immediate | ✅ confirms |
 | Labels tab + management (add/rename/recolor/delete) | ✅ managed in Project Settings; tab is display + "View on Board" | ✅ managed in Project Settings; tab adds progress bars | ✅ managed on Labels page |
 | Pin task/module to sidebar + reorder pins | ✅ drag reorder | ✅ native drag + Move up/down | ◐ Move up/down via context menu only |
+| Progress ring on sidebar modules (Done, then each In Progress lane) | ✅ pinned modules too; numbers in the tooltip | ✅ pinned modules too; numbers in the tooltip | ✅ pinned modules too; numbers in the tooltip |
 | Foldable sidebar sections (Pinned/Modules/Labels) | ✅ remembered globally by name | ✅ remembered globally by key | ❌ sections always expanded |
 | Cycles tab/page/picker/pins | ❌ | ❌ | ❌ (core store CRUD exists, no CLI either; see Appendix A) |
 

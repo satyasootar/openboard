@@ -100,6 +100,8 @@ public static class SeedData
                 {
                     Priority = seed.Priority,
                     DueDate = seed.Due is { } due ? Day.DaysFromToday(due) : null,
+                    // Work in progress with a due date gets a start, so the Gantt layout has bars to show.
+                    StartDate = seed.Due is { } end && status == TaskStatus.Doing ? Day.DaysFromToday(end - 5) : null,
                     Notes = seed.Notes,
                     Kind = seed.Kind,
                     ModuleId = seed.Module is { } name && modules.TryGetValue(name, out var module) ? module.Id : null,

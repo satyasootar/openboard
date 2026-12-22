@@ -142,6 +142,16 @@ public sealed class SidebarView
                 parts.Append("P").Append(item.Pin.Id).Append(':').Append(title).Append(':').Append(kind).Append(selected ? '*' : '.');
             }
             foreach (var m in Model.ModulesFor(currentId)) parts.Append("M").Append(m.Id).Append(':').Append(m.Name).Append(';');
+            // What the modules' progress rings count: each module's items by lane, and the lanes' names and order.
+            // Only from tasks already in memory: this runs on every render, and another project's tasks are a store read.
+            var loaded = currentId == Model.SelectedProject?.Id || Model.Destination.IsHome;
+            foreach (var group in (loaded ? Model.TasksFor(currentId) : Array.Empty<TaskItem>()).Where(task => task.ModuleId is not null)
+                .GroupBy(task => (task.ModuleId, task.LaneId, task.Status)))
+            {
+                parts.Append("R").Append(group.Key.ModuleId).Append(':').Append(group.Key.LaneId).Append(':')
+                    .Append((int)group.Key.Status).Append('=').Append(group.Count()).Append(';');
+            }
+            foreach (var lane in Model.Lanes) parts.Append("N").Append(lane.Id).Append(':').Append(lane.Name).Append(':').Append(lane.SortOrder).Append(';');
             foreach (var l in Model.LabelsFor(currentId)) parts.Append("L").Append(l.Id).Append(':').Append(l.Name).Append(':').Append(l.Color).Append(';');
         }
         return parts.ToString();
@@ -199,6 +209,22 @@ public sealed class SidebarView
     }
 
 
+    /// The progress ring for a module of the page being built; `Page` sets it for its project.
+    private Func<Module, (FrameworkElement Ring, string Summary)> moduleRing = _ => (new Grid(), "");
+
+    private FrameworkElement Ring(Module module, out string summary)
+    {
+        (var ring, summary) = moduleRing(module);
+        return ring;
+    }
+
+    /// The ring's numbers as the row's tooltip, and for a screen reader, which can't see the ring.
+    private static void Describe(FrameworkElement row, string progress)
+    {
+        row.Tip(progress);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(row, progress);
+    }
+
     public FrameworkElement Page(string? id)
     {
         if (id == AppModel.DraftId) return NewProjectPage.Build(shell);
@@ -219,6 +245,13 @@ public sealed class SidebarView
                 Model.ProjectTab = tab;
             }, $"sidebar-tab-{AppSettings.RawValue(tab)}"));
         }
+        var projectTasks = Model.TasksFor(project.Id);
+        var projectLanes = Model.LanesFor(project.Id);
+        moduleRing = module =>
+        {
+            var (ringParts, total) = ModuleProgress.Of(projectTasks.Where(task => task.ModuleId == module.Id), projectLanes);
+            return (Parts.ProgressRing(ringParts, total, primaryInk), ModuleProgress.Summary(ringParts, total));
+        };
         var pinned = Model.PinnedItems(project.Id);
         if (pinned.Count > 0)
         {
@@ -232,11 +265,12 @@ public sealed class SidebarView
                 column.Children.Add(Section("modules", "Modules", modules.Select(module =>
                 {
                     var selected = isCurrent && Model.ProjectTab == ProjectTab.WorkItems && Model.ModuleFilter == module.Id;
-                    var row = NavItem("", module.Name, selected, () =>
+                    var row = NavItem("", module.Name, selected, () =>
                     {
                         Model.Destination = Destination.Project(project.Id);
                         Model.ShowWorkItems(module: module);
-                    }, $"sidebar-module-{module.Name}");
+                    }, $"sidebar-module-{module.Name}", icon: Ring(module, out var progress));
+                    Describe(row, progress);
                     row.ContextFlyout = Parts.ModuleMenu(shell, module);
                     return row;
                 }).ToList()));
@@ -343,11 +377,12 @@ public sealed class SidebarView
         else
         {
             var module = item.Module!;
-            row = NavItem("", module.Name, false, () =>
+            row = NavItem("", module.Name, false, () =>
             {
                 Model.Destination = Destination.Project(project.Id);
                 Model.ShowWorkItems(module: module);
-            }, $"sidebar-pin-module-{module.Name}");
+            }, $"sidebar-pin-module-{module.Name}", icon: Ring(module, out var progress));
+            Describe(row, progress);
             row.ContextFlyout = Ui.Menu(
                 Ui.Item("View on Board", () =>
                 {

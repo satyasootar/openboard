@@ -52,6 +52,16 @@ public sealed class SettingsWindow : Window
         SystemBackdrop = new MicaBackdrop();
         AppIcon.Apply(this, Settings);
         PlaceDefault();
+        // Below this the pane list and the controls are cut off (the main window keeps a minimum the same way).
+        AppWindow.Changed += (_, e) =>
+        {
+            if (!e.DidSizeChange || AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Restored }) return;
+            var scale = Content?.XamlRoot?.RasterizationScale ?? 1;
+            var size = AppWindow.Size;
+            var width = Math.Max(size.Width, (int)(640 * scale));
+            var height = Math.Max(size.Height, (int)(400 * scale));
+            if (width != size.Width || height != size.Height) AppWindow.Resize(new SizeInt32(width, height));
+        };
 
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });

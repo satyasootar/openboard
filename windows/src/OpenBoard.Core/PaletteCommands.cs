@@ -72,7 +72,17 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
                     m.ProjectTab = tab;
                 }));
             }
-            foreach (var layout in new[] { WorkLayout.Kanban, WorkLayout.List })
+            foreach (var view in new[] { ModulesView.Cards, ModulesView.List })
+            {
+                commands.Add(C($"modules-{AppSettings.RawValue(view)}", $"Show Modules as {view}",
+                    (view == ModulesView.List ? WorkLayout.List : WorkLayout.Kanban).Glyph(), null, "modules view cards list", m =>
+                    {
+                        m.Settings.Set(SettingKey.ModulesView, view);
+                        m.Destination = Destination.Project(project.Id);
+                        m.ProjectTab = ProjectTab.Modules;
+                    }));
+            }
+            foreach (var layout in new[] { WorkLayout.Kanban, WorkLayout.List, WorkLayout.Gantt })
             {
                 commands.Add(C($"layout-{AppSettings.RawValue(layout)}", $"Show Work Items as {layout.Title()}", layout.Glyph(), null,
                     "board view layout", m =>

@@ -33,6 +33,8 @@ public sealed class TaskPanel
     private readonly ComboBox module = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CalendarDatePicker due = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "No due date" };
     private readonly Button clearDue;
+    private readonly CalendarDatePicker start = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "No start date" };
+    private readonly Button clearStart;
     private readonly FlowPanel labels = new() { Spacing = 4 };
     private readonly StackPanel agent = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     private FrameworkElement? agentRow;
@@ -127,6 +129,7 @@ public sealed class TaskPanel
         priority.Id("panel-priority");
         module.Id("panel-module");
         due.Id("panel-due");
+        start.Id("panel-start");
         status.SelectionChanged += (_, _) =>
         {
             if (syncing || Model.SelectedTask is not { } task || status.SelectedItem is not ComboBoxItem { Tag: Lane lane } || lane.Id == task.LaneId) return;
@@ -154,6 +157,13 @@ public sealed class TaskPanel
             if (day != task.DueDate) Model.Save(task with { DueDate = day });
         };
         clearDue = Ui.IconButton("", "No due date", () => due.Date = null, 10).Id("panel-clear-due");
+        start.DateChanged += (_, _) =>
+        {
+            if (syncing || Model.SelectedTask is not { } task) return;
+            var day = start.Date is { } date ? Day.String(date.DateTime) : null;
+            if (day != task.StartDate) Model.Save(task with { StartDate = day });
+        };
+        clearStart = Ui.IconButton("", "No start date", () => start.Date = null, 10).Id("panel-clear-start");
         var copy = Ui.IconButton("", "Copy ID", () =>
         {
             if (Model.SelectedTask is not { } task) return;
@@ -170,6 +180,7 @@ public sealed class TaskPanel
             Property("Type", "", kind),
             Property("Priority", "", priority),
             Property("Labels", "", labels),
+            Property("Start date", "", Ui.Columns("*,auto", start, clearStart)),
             Property("Due date", "", Ui.Columns("*,auto", due, clearDue)),
             Property("Module", "", module),
             agentRow = Property("Agent", "\uE945", agent));
@@ -348,6 +359,8 @@ public sealed class TaskPanel
             ToolTipService.SetToolTip(module, selectedModuleName ?? "No module");
             due.Date = Day.Date(task.DueDate) is { } date ? new DateTimeOffset(date) : null;
             clearDue.Visibility = task.DueDate is null ? Visibility.Collapsed : Visibility.Visible;
+            start.Date = Day.Date(task.StartDate) is { } startDay ? new DateTimeOffset(startDay) : null;
+            clearStart.Visibility = task.StartDate is null ? Visibility.Collapsed : Visibility.Visible;
             RenderLabels(task);
             RenderAgent(task);
             RenderLinks(task);

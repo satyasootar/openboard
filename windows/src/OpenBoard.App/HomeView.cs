@@ -41,23 +41,37 @@ public sealed class HomeView
             Ui.Column(4,
                 Ui.Title(Day.Greeting(now)).Id("home-greeting"),
                 Ui.Text(now.ToString("D", CultureInfo.CurrentCulture), 14, null, Ui.TextSecondary)));
-        var pair = new Grid { ColumnSpacing = 16 };
-        pair.ColumnDefinitions.Add(new ColumnDefinition());
-        pair.ColumnDefinitions.Add(new ColumnDefinition());
+        var lists = new Grid { ColumnSpacing = 16, RowSpacing = 20 };
+        for (var index = 0; index < 6; index++) lists.ColumnDefinitions.Add(new ColumnDefinition());
+        lists.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        lists.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var overdueCard = TaskListCard("Overdue", "", overdue.Take(8).ToList(), "Nothing overdue.").Id("home-overdue");
         var weekCard = TaskListCard("Due this week", "", dueThisWeek.Take(8).ToList(), "Nothing due this week.").Id("home-due-week");
-        Grid.SetColumn(weekCard, 1);
-        pair.Children.Add(overdueCard);
-        pair.Children.Add(weekCard);
-        column.Children.Add(pair);
-        column.Children.Add(TaskListCard("In progress", TaskStatus.Doing.Glyph(), inProgress.Take(10).ToList(), "Nothing in progress.").Id("home-in-progress"));
+        var progressCard = TaskListCard("In progress", TaskStatus.Doing.Glyph(), inProgress.Take(10).ToList(), "Nothing in progress.").Id("home-in-progress");
+        lists.Children.Add(overdueCard);
+        lists.Children.Add(weekCard);
+        lists.Children.Add(progressCard);
+        // Six columns: the three lists take two each on a wide page; narrower, the first two take
+        // three each and In progress goes under them.
+        void Arrange(double width)
+        {
+            var wide = width >= Ui.WidePage;
+            var span = wide ? 2 : 3;
+            Grid.SetColumnSpan(overdueCard, span);
+            Grid.SetColumn(weekCard, span);
+            Grid.SetColumnSpan(weekCard, span);
+            Grid.SetColumn(progressCard, wide ? 4 : 0);
+            Grid.SetColumnSpan(progressCard, wide ? 2 : 6);
+            Grid.SetRow(progressCard, wide ? 0 : 1);
+        }
+        Arrange(scroll.ActualWidth);
+        lists.SizeChanged += (_, args) => Arrange(args.NewSize.Width);
+        column.Children.Add(lists);
 
-        var tiles = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 260, ItemHeight = 112 };
-        foreach (var project in Model.Projects) tiles.Children.Add(ProjectTile(project));
+        // 96: the page's padding and the card's, left and right.
+        var tiles = Parts.CardGrid(Model.Projects.Select(ProjectTile).ToList(), 220, scroll.ActualWidth - 96);
         column.Children.Add(Ui.Card(Ui.Column(12, CardTitle("", "Projects"), tiles), 16).Id("home-projects"));
         column.Padding = new Thickness(32, 28, 32, 32);
-        column.MaxWidth = 1100;
-        column.HorizontalAlignment = HorizontalAlignment.Left;
         var offset = scroll.VerticalOffset;
         scroll.Content = column;
         host.Content = scroll;
@@ -113,7 +127,6 @@ public sealed class HomeView
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Top,
             Padding = new Thickness(14, 12, 14, 12),
-            Margin = new Thickness(0, 0, 12, 12),
         }.Id($"home-project-{project.Key}", project.Name);
         button.Click += (_, _) => Model.Pager.Show(project.Id, Model);
         button.ContextFlyout = Parts.ProjectMenu(shell, project);

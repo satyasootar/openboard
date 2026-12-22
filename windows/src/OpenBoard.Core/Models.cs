@@ -130,6 +130,8 @@ public sealed record TaskItem
     public TaskStatus Status { get; set; }
     public Priority Priority { get; set; }
     public string? DueDate { get; set; }
+    /// The day work starts (`YYYY-MM-DD`); the core refuses one after the due date.
+    public string? StartDate { get; set; }
     public long SortOrder { get; set; }
     public long CreatedAt { get; set; }
     public long? CompletedAt { get; set; }

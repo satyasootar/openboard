@@ -11,7 +11,7 @@ using Windows.System;
 
 namespace OpenBoard.App;
 
-public sealed class ProjectView
+public sealed partial class ProjectView
 {
     private readonly MainWindow shell;
     private readonly Grid root = new();
@@ -26,6 +26,11 @@ public sealed class ProjectView
     };
     private (string?, ProjectTab) lastPage;
     private Flyout? openFilter;
+    // The Overview is rebuilt on every change, so its description editor is kept and moved into each new page.
+    private readonly MarkdownEditor description;
+    private readonly Border descriptionCard;
+    private readonly DispatcherTimer descriptionPause = new() { Interval = TimeSpan.FromSeconds(2) };
+    private string? descriptionProjectId;
     private readonly FrameAnimation listDoneMotion = new();
     private DoneDisplay? lastListDoneDisplay;
     private string? lastListProjectId;
@@ -51,6 +56,18 @@ public sealed class ProjectView
     {
         this.shell = shell;
         board = new BoardView(shell);
+        description = new MarkdownEditor(shell, inputId: "overview-description-input", inputName: "Project description") { Placeholder = "Add a description…" };
+        descriptionCard = Ui.Card(Ui.Column(10, Ui.Subtitle("Description"),
+            new ScrollViewer { Content = description.Element, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }), 20, 12)
+            .Id("overview-description", "Project description");
+        // Saved like a work item's notes: after a pause in typing and on leaving the field.
+        description.Changed += () =>
+        {
+            descriptionPause.Stop();
+            descriptionPause.Start();
+        };
+        description.FocusLost += SaveDescription;
+        descriptionPause.Tick += (_, _) => SaveDescription();
         header.SizeChanged += (_, e) =>
         {
             var tier = HeaderTier(e.NewSize.Width);
@@ -62,6 +79,10 @@ public sealed class ProjectView
         {
             if (Model.ProjectTab == ProjectTab.Overview && scroll.Content is FrameworkElement overview)
                 overview.Width = OverviewWidth(e.NewSize.Width);
+            // The timeline is drawn for one page width: draw it again for the new one.
+            else if (Model.ProjectTab == ProjectTab.WorkItems && ReferenceEquals(content.Content, scroll) && e.NewSize.Width != e.PreviousSize.Width
+                && Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban) == WorkLayout.Gantt && Model.SelectedProject is not null)
+                Show(GanttLayout(), keepScroll: true);
         };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1) });
@@ -87,10 +108,14 @@ public sealed class ProjectView
         switch (Model.ProjectTab)
         {
             case ProjectTab.Overview:
+                // Typing in the description: the page stays as it is, or the field would lose its caret.
+                if (keepScroll && description.IsFocused && descriptionProjectId == project.Id && ReferenceEquals(content.Content, scroll)) break;
                 Show(Overview(project), keepScroll);
                 break;
             case ProjectTab.WorkItems:
-                if (Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban) == WorkLayout.List) Show(ListLayout(), keepScroll);
+                var workLayout = Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban);
+                if (workLayout == WorkLayout.List) Show(ListLayout(), keepScroll);
+                else if (workLayout == WorkLayout.Gantt) Show(GanttLayout(), keepScroll);
                 else
                 {
                     content.Content = board.Element;
@@ -138,11 +163,15 @@ public sealed class ProjectView
         var projectTitle = Ui.Text(project.Name, 20, FontWeights.SemiBold).Id("project-title").Margin(0, 0, 8, 0);
         projectTitle.TextTrimming = TextTrimming.CharacterEllipsis;
         projectTitle.MaxLines = 1;
-        var crumbs = Ui.Columns("auto,*,auto,auto",
-            Parts.ProjectIcon(project, 18).Margin(0, 0, 8, 0),
-            projectTitle,
-            compact ? null : Ui.Icon("", 10, Ui.TextTertiary).Margin(0, 0, 8, 0),
-            compact ? null : Ui.Text(tab.Title(), 14, null, Ui.TextSecondary).Id("project-tab-title"));
+        // Project name, then the tab, as one breadcrumb. Only the name gives way when the header is short.
+        var crumbs = new CrumbPanel { Flexible = 1 };
+        crumbs.Children.Add(Parts.ProjectIcon(project, 18).Margin(0, 0, 8, 0));
+        crumbs.Children.Add(projectTitle);
+        if (!compact)
+        {
+            crumbs.Children.Add(Ui.Icon("", 10, Ui.TextTertiary).Margin(0, 0, 8, 0));
+            crumbs.Children.Add(Ui.Text(tab.Title(), 14, null, Ui.TextSecondary).Id("project-tab-title"));
+        }
         crumbs.VerticalAlignment = VerticalAlignment.Center;
         crumbs.Margin = new Thickness(0, 0, 10, 0);
         if (tab == ProjectTab.WorkItems && Model.ModuleFilter is { } moduleId && Model.Modules.FirstOrDefault(module => module.Id == moduleId) is { } scoped)
@@ -205,6 +234,7 @@ public sealed class ProjectView
                 actions.Children.Add(addButton);
                 break;
             case ProjectTab.Modules:
+                actions.Children.Add(ModulesViewMenu(compact));
                 actions.Children.Add(Ui.Button("New Module", () => Model.IsCreatingModule = true, accent: true, glyph: "").Id("modules-new"));
                 break;
             default:
@@ -224,7 +254,8 @@ public sealed class ProjectView
         var button = new DropDownButton { Content = content }.Tip("Layout").Id("layout-menu");
         button.Flyout = Ui.Menu(
             Ui.Radio("Kanban", "layout", layout == WorkLayout.Kanban, () => Settings.Set(SettingKey.WorkLayout, WorkLayout.Kanban)),
-            Ui.Radio("List", "layout", layout == WorkLayout.List, () => Settings.Set(SettingKey.WorkLayout, WorkLayout.List)));
+            Ui.Radio("List", "layout", layout == WorkLayout.List, () => Settings.Set(SettingKey.WorkLayout, WorkLayout.List)),
+            Ui.Radio("Gantt", "layout", layout == WorkLayout.Gantt, () => Settings.Set(SettingKey.WorkLayout, WorkLayout.Gantt)));
         return button;
     }
 
@@ -570,9 +601,15 @@ public sealed class ProjectView
         if (complete.Count == 0)
             recent.Children.Add(Ui.Text("No completed work yet.", 14, null, Ui.TextSecondary));
 
-        var work = Ui.Column(24,
-            Ui.Card(attention, 20, 12).Id("overview-due-soon", "Due dates"),
-            Ui.Card(recent, 20, 12).Id("overview-recently-done", "Recently completed"));
+        var dueCard = Ui.Card(attention, 20, 12).Id("overview-due-soon", "Due dates");
+        var recentCard = Ui.Card(recent, 20, 12).Id("overview-recently-done", "Recently completed");
+        var work = new Grid { ColumnSpacing = 20, RowSpacing = 20 };
+        work.ColumnDefinitions.Add(new ColumnDefinition());
+        work.ColumnDefinitions.Add(new ColumnDefinition());
+        work.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        work.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        work.Children.Add(dueCard);
+        work.Children.Add(recentCard);
         var summary = Ui.Column(16,
             ProgressSummary(tasks, open.Count),
             ModuleSummary(),
@@ -588,6 +625,13 @@ public sealed class ProjectView
         void Arrange(double width)
         {
             var stacked = width < 790;
+            // Room for the two lists side by side, with the summary as a third column.
+            var wide = width >= Ui.WidePage;
+            layout.ColumnDefinitions[0].Width = new GridLength(wide ? 6 : 3, GridUnitType.Star);
+            Grid.SetColumnSpan(dueCard, wide ? 1 : 2);
+            Grid.SetColumn(recentCard, wide ? 1 : 0);
+            Grid.SetColumnSpan(recentCard, wide ? 1 : 2);
+            Grid.SetRow(recentCard, wide ? 0 : 1);
             Grid.SetColumnSpan(work, stacked ? 2 : 1);
             Grid.SetColumn(summary, stacked ? 0 : 1);
             Grid.SetColumnSpan(summary, stacked ? 2 : 1);
@@ -603,13 +647,37 @@ public sealed class ProjectView
             Width = OverviewWidth(scroll.ActualWidth),
             HorizontalAlignment = HorizontalAlignment.Left,
         };
-        if (!string.IsNullOrWhiteSpace(project.Notes))
-            content.Children.Add(Ui.Text(project.Notes, 15, null, Ui.TextSecondary, wrap: true));
+        if (descriptionProjectId != project.Id)
+        {
+            // Another project's page: what was typed for the last one is saved once this render is over.
+            if (EditedDescription() is { } pending) root.DispatcherQueue.TryEnqueue(() => Model.UpdateProject(pending));
+            descriptionPause.Stop();
+            descriptionProjectId = project.Id;
+            description.Text = project.Notes;
+        }
+        else if (!description.IsFocused)
+        {
+            description.Text = project.Notes;
+        }
+        description.RefreshTheme();
+        (descriptionCard.Parent as Panel)?.Children.Remove(descriptionCard);
+        content.Children.Add(descriptionCard);
         content.Children.Add(layout);
         return content;
     }
 
-    private static double OverviewWidth(double viewport) => Math.Min(1260, Math.Max(viewport, 0));
+    private Project? EditedDescription() =>
+        Model.Projects.FirstOrDefault(project => project.Id == descriptionProjectId) is { } project && project.Notes != description.Text
+            ? project with { Notes = description.Text }
+            : null;
+
+    private void SaveDescription()
+    {
+        descriptionPause.Stop();
+        if (EditedDescription() is { } edited) Model.UpdateProject(edited);
+    }
+
+    private static double OverviewWidth(double viewport) => Math.Max(viewport, 0);
 
     private FrameworkElement ProgressSummary(IReadOnlyList<TaskItem> tasks, int openCount)
     {
@@ -707,13 +775,34 @@ public sealed class ProjectView
         if (Model.ModuleOf(task) is { } module) chips.Children.Add(Parts.ModuleChip(module));
         foreach (var label in Model.LabelsOf(task)) chips.Children.Add(Parts.LabelChip(label));
         if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
-        var grid = Ui.Columns("auto,auto,auto,*,auto,auto",
+        // The title has the one column that stretches and ends in an ellipsis; the chips give way
+        // before it does, so a narrow page (or an open task panel) still shows what each row is.
+        var title = Ui.Text(task.Title, 14, null, task.Status == TaskStatus.Done ? Ui.TextSecondary : Ui.TextPrimary);
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        var grid = Ui.Columns("auto,auto,auto,auto,*,auto,auto",
             Parts.PriorityIcon(task.Priority, 14, task.Status == TaskStatus.Done).Width(18).Margin(0, 0, 8, 0),
             Parts.KindIcon(task.Kind, 14).Margin(0, 0, 10, 0),
             Ui.Text(Model.Identifier(task), 12, FontWeights.Medium, Ui.TextSecondary).Width(64),
-            Ui.Row(8, Parts.StatusIcon(task.Status), Ui.Text(task.Title, 14, null, task.Status == TaskStatus.Done ? Ui.TextSecondary : Ui.TextPrimary)),
-            chips,
+            Parts.StatusIcon(task.Status).Margin(0, 0, 8, 0),
+            title,
+            chips.Margin(8, 0, 0, 0),
             task.DueDate is { } due ? Parts.DueChip(due, task.Status == TaskStatus.Done).Margin(8, 0, 0, 0) : null);
+        const double besidesTitle = 240, titleRoom = 200;
+        var widths = new double[chips.Children.Count];
+        grid.SizeChanged += (_, args) =>
+        {
+            // Whole chips only: the ones that don't fit beside the title are left out, not cut.
+            var room = args.NewSize.Width - besidesTitle - titleRoom;
+            double used = 0;
+            for (var index = 0; index < widths.Length; index++)
+            {
+                var chip = (FrameworkElement)chips.Children[index];
+                if (chip.DesiredSize.Width > 0) widths[index] = chip.DesiredSize.Width;
+                used += widths[index];
+                chip.Visibility = used <= room ? Visibility.Visible : Visibility.Collapsed;
+                used += chips.Spacing;
+            }
+        };
         var row = new Border
         {
             Child = grid,
@@ -963,7 +1052,8 @@ public sealed class ProjectView
             return Ui.Unavailable("", "No Modules Yet", "A module groups related work, like an epic or a feature, so you can see how far it is.",
                 Ui.Button("New Module", () => Model.IsCreatingModule = true, accent: true)).Margin(0, 80, 0, 0);
         }
-        var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 300, ItemHeight = 220, Margin = new Thickness(24) };
+        if (Settings.Choice(SettingKey.ModulesView, ModulesView.Cards) == ModulesView.List) return ModuleList();
+        var cards = new List<FrameworkElement>();
         foreach (var module in Model.Modules)
         {
             var progress = Parts.Progress(Model.TasksInModule(module));
@@ -972,21 +1062,97 @@ public sealed class ProjectView
             var view = Ui.Button("View on Board", () => Model.ShowWorkItems(module: module));
             view.HorizontalAlignment = HorizontalAlignment.Stretch;
             view.Id($"module-view-{module.Name}");
+            // A card is as tall as what it holds: no line kept free for a description that isn't there.
+            TextBlock? description = null;
+            if (module.Description.Length > 0)
+            {
+                description = Ui.Text(module.Description, 13, null, Ui.TextSecondary, wrap: true);
+                description.MaxLines = 3;
+                description.TextTrimming = TextTrimming.CharacterEllipsis;
+            }
             var card = Ui.Card(Ui.Column(10,
                 Ui.Columns("auto,*,auto", Ui.Icon("", 16, Ui.TextSecondary).Margin(0, 0, 8, 0), Ui.BodyStrong(module.Name), more),
-                Ui.Text(module.Description.Length == 0 ? "No description." : module.Description, 13, null, Ui.TextSecondary, wrap: true).Height(38),
+                description,
                 Parts.ProgressBar(progress.Fraction, Ui.Accent),
                 Ui.Columns("*,auto", Ui.Caption($"{progress.Done} of {progress.Total} done"), Ui.Text(progress.Percent, 12, FontWeights.SemiBold)),
-                view)).Margin(0, 0, 12, 12);
-            card.HorizontalAlignment = HorizontalAlignment.Stretch;
-            card.VerticalAlignment = VerticalAlignment.Stretch;
+                view));
             card.Id($"module-card-{module.Name}", module.Name);
             card.ContextFlyout = Parts.ModuleMenu(shell, module);
-            grid.Children.Add(card);
+            cards.Add(card);
         }
-        return grid.Id("modules-page", "Project modules");
+        return CardGrid(cards, 280).Id("modules-page", "Project modules");
     }
 
+
+    private FrameworkElement ModulesViewMenu(bool compact)
+    {
+        var view = Settings.Choice(SettingKey.ModulesView, ModulesView.Cards);
+        var glyph = (view == ModulesView.List ? WorkLayout.List : WorkLayout.Kanban).Glyph();
+        var button = new DropDownButton
+        {
+            Content = compact ? Ui.Icon(glyph, 14) : Ui.Row(8, Ui.Icon(glyph, 14), Ui.Text(view.ToString())),
+        }.Tip("View").Id("modules-view-menu");
+        button.Flyout = Ui.Menu(
+            Ui.Radio("Cards", "modules-view", view == ModulesView.Cards, () => Settings.Set(SettingKey.ModulesView, ModulesView.Cards)),
+            Ui.Radio("List", "modules-view", view == ModulesView.List, () => Settings.Set(SettingKey.ModulesView, ModulesView.List)));
+        return button;
+    }
+
+    /// The modules one to a row: the progress ring the sidebar shows, name, description, counts.
+    private FrameworkElement ModuleList()
+    {
+        var rows = Ui.Column(0).Id("modules-list", "Modules");
+        foreach (var module in Model.Modules)
+        {
+            var tasks = Model.TasksInModule(module);
+            var progress = Parts.Progress(tasks);
+            var (parts, total) = ModuleProgress.Of(tasks, Model.Lanes);
+            var name = Ui.BodyStrong(module.Name);
+            name.TextTrimming = TextTrimming.CharacterEllipsis;
+            var description = Ui.Caption(module.Description.ReplaceLineEndings(" "));
+            description.TextTrimming = TextTrimming.CharacterEllipsis;
+            description.MaxLines = 1;
+            var view = Ui.Button("View on Board", () => Model.ShowWorkItems(module: module)).Id($"module-view-{module.Name}");
+            var more = Ui.IconButton("", "More", () => { }, 14);
+            more.Flyout = Parts.ModuleMenu(shell, module);
+            var counts = Ui.Caption($"{progress.Done} of {progress.Total} done");
+            counts.TextAlignment = TextAlignment.Right;
+            var percent = Ui.Text(progress.Percent, 12, FontWeights.SemiBold);
+            percent.TextAlignment = TextAlignment.Right;
+            Grid columns;
+            var row = new Border
+            {
+                // Name and description share what the fixed columns leave; the description gives way first.
+                Child = columns = Ui.Columns("auto,*,2*,auto,auto,auto,auto",
+                    Parts.ProgressRing(parts, total, Ui.TextPrimary).Margin(0, 0, 12, 0), name, description.Margin(12, 0, 12, 0),
+                    counts, percent, view.Margin(16, 0, 4, 0), more),
+                Padding = new Thickness(12, 8, 8, 8),
+                CornerRadius = new CornerRadius(4),
+                Background = Ui.Transparent,
+            }.Id($"module-row-{module.Name}", module.Name).Tip(ModuleProgress.Summary(parts, total));
+            columns.ColumnDefinitions[1].MinWidth = 120;
+            columns.ColumnDefinitions[1].MaxWidth = 240;
+            // Fixed widths keep the numbers in line from row to row; on the narrowest page the count
+            // gives way (the percentage and the ring's tooltip still say it) so the menu stays in reach.
+            counts.Width = 110;
+            percent.Width = 48;
+            columns.SizeChanged += (_, args) => counts.Visibility = args.NewSize.Width < 500 ? Visibility.Collapsed : Visibility.Visible;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(row, ModuleProgress.Summary(parts, total));
+            row.ContextFlyout = Parts.ModuleMenu(shell, module);
+            SidebarView.Hover(row, false);
+            rows.Children.Add(row);
+        }
+        var card = Ui.Card(rows, 6, 8);
+        card.Margin = new Thickness(24);
+        return card.Id("modules-page", "Project modules");
+    }
+
+    private Grid CardGrid(IReadOnlyList<FrameworkElement> cards, double minWidth)
+    {
+        var grid = Parts.CardGrid(cards, minWidth, Math.Max(scroll.ActualWidth - 48, 0));
+        grid.Margin = new Thickness(24);
+        return grid;
+    }
 
     private FrameworkElement Labels(Project project)
     {
@@ -995,7 +1161,7 @@ public sealed class ProjectView
             return Ui.Unavailable("", "No Labels Yet", "Labels sort work across modules, like Bug, Design, or Docs.",
                 Ui.Button("Add Labels", () => Model.ProjectBeingEdited = project, accent: true)).Margin(0, 80, 0, 0);
         }
-        var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 260, ItemHeight = 168, Margin = new Thickness(24) };
+        var cards = new List<FrameworkElement>();
         foreach (var label in Model.Labels)
         {
             var tasks = Model.TasksWithLabel(label);
@@ -1008,12 +1174,44 @@ public sealed class ProjectView
                     Ui.Caption($"{tasks.Count} {(tasks.Count == 1 ? "item" : "items")}")),
                 Parts.ProgressBar(progress.Fraction, Ui.Solid(Ui.Token(label.Color))),
                 Ui.Columns("*,auto", Ui.Caption($"{progress.Done} of {progress.Total} done"), Ui.Text(progress.Percent, 12, FontWeights.SemiBold)),
-                view)).Margin(0, 0, 12, 12);
-            card.HorizontalAlignment = HorizontalAlignment.Stretch;
-            card.VerticalAlignment = VerticalAlignment.Stretch;
+                view));
             card.Id($"label-card-{label.Name}", label.Name);
-            grid.Children.Add(card);
+            cards.Add(card);
         }
-        return grid.Id("labels-page", "Project labels");
+        return CardGrid(cards, 250).Id("labels-page", "Project labels");
+    }
+}
+
+/// A row that stays packed to the left, in which one child (`Flexible`, by index) gives way: the
+/// others take the width they ask for, it takes what is left and trims its text.
+public sealed class CrumbPanel : Panel
+{
+    public int Flexible { get; set; }
+
+    private double Fixed() => Children.Where((_, index) => index != Flexible).Sum(child => child.DesiredSize.Width);
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        for (var index = 0; index < Children.Count; index++)
+        {
+            if (index != Flexible) Children[index].Measure(new Size(double.PositiveInfinity, availableSize.Height));
+        }
+        var rest = Fixed();
+        if (Flexible < Children.Count) Children[Flexible].Measure(new Size(Math.Max(0, availableSize.Width - rest), availableSize.Height));
+        return new Size(Children.Sum(child => child.DesiredSize.Width), Children.Count == 0 ? 0 : Children.Max(child => child.DesiredSize.Height));
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var rest = Fixed();
+        double x = 0;
+        for (var index = 0; index < Children.Count; index++)
+        {
+            var width = Children[index].DesiredSize.Width;
+            if (index == Flexible) width = Math.Min(width, Math.Max(0, finalSize.Width - rest));
+            Children[index].Arrange(new Rect(x, 0, width, finalSize.Height));
+            x += width;
+        }
+        return finalSize;
     }
 }

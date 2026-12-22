@@ -164,6 +164,21 @@ foreach ($theme in @('light', 'dark')) {
         Keys 'ctrl+1'
         Wait 'overview-stats'
         Shot 'overview'
+        Wait 'overview-description'
+        Ui focus 'overview-description-input' | Out-Null
+        Ui send-keys 'ctrl+end' --target 'overview-description-input' --via send-input | Out-Null
+        Ui send-keys ' OB18 description' --target 'overview-description-input' --verbatim --via send-input | Out-Null
+        Ui wait-for 'overview-description-input' --value 'OB18 description' --contains --timeout 10000 | Out-Null
+        Start-Sleep -Seconds 4
+        $described = Agent projects | ForEach-Object { $_ } | Where-Object key -eq 'WEB'
+        if ($described.notes -notmatch 'OB18 description') { throw 'The project description was not saved after a pause in typing' }
+        Shot 'overview-description'
+    }
+
+    Step 'sidebar modules show their progress' {
+        # The ring is a drawing; its numbers are the row's help text.
+        $progress = Ui get-property 'sidebar-module-Launch' --property HelpText
+        if ($progress -notmatch '2 Done . 1 In Progress . 2 not started') { throw "Launch shows: $progress" }
     }
 
     Step 'project tabs stay visible and switch projects' {
@@ -398,10 +413,36 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'board'
     }
 
+    Step 'gantt layout' {
+        Invoke-Ui 'layout-menu'
+        Invoke-Ui 'Gantt' --type MenuItem
+        Wait 'gantt-timeline'
+        # Seeded work in progress has a bar; an item gets one when an agent gives it dates.
+        Wait 'gantt-row-WEB-7'
+        $start = (Get-Date).AddDays(2).ToString('yyyy-MM-dd')
+        $due = (Get-Date).AddDays(9).ToString('yyyy-MM-dd')
+        $dated = Agent add WEB 'Dated by an agent' --start $start --due $due
+        if ($dated.start -ne $start) { throw "start is $($dated.start)" }
+        Wait "gantt-row-$($dated.id)" 5000
+        Wait 'gantt-unscheduled'
+        Shot 'gantt'
+        Invoke-Ui 'layout-menu'
+        Invoke-Ui 'Kanban' --type MenuItem
+        Wait 'board'
+    }
+
     Step 'modules and labels' {
         Keys 'ctrl+3'
         Wait 'modules-page'
         Shot 'modules'
+        Invoke-Ui 'modules-view-menu'
+        Invoke-Ui 'List' --type MenuItem
+        Wait 'modules-list'
+        Wait 'module-row-Launch'
+        Shot 'modules-list'
+        Invoke-Ui 'modules-view-menu'
+        Invoke-Ui 'Cards' --type MenuItem
+        Wait 'module-card-Launch'
         Keys 'ctrl+4'
         Wait 'labels-page'
         Shot 'labels'

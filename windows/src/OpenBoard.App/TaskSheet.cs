@@ -208,13 +208,21 @@ public static class TaskSheet
             properties,
             new Border { Height = 1, Background = Ui.Divider },
             isEditing ? null : createsMore);
-        content.Width = sheetWidth - 48;
+        content.Width = sheetWidth - 60;
         content.KeyboardAccelerators.Add(save);
         dialog.Tag = new Func<bool>(() =>
             string.Equals(title.Text.Trim(), source.Title.Trim(), StringComparison.Ordinal) &&
             string.Equals(notes.Text.Trim(), source.Notes.Trim(), StringComparison.Ordinal) &&
             string.Equals(howToTest.Text, source.HowToTest, StringComparison.Ordinal));
-        dialog.Content = content;
+        // On a short window the sheet scrolls, so the properties and "Create more" stay reachable.
+        dialog.Content = new ScrollViewer
+        {
+            Content = content,
+            MaxHeight = Math.Max(280, shell.Root.ActualHeight - 220),
+            Padding = new Thickness(0, 0, 12, 0),
+            HorizontalScrollMode = ScrollMode.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        }.Id("task-sheet-scroll");
         return dialog;
     }
 

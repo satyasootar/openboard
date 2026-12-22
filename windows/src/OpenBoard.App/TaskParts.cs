@@ -176,6 +176,78 @@ public static class Parts
         return track;
     }
 
+    /// Cards in equal columns that fill `width`: as many as fit at `minWidth`, never more than
+    /// there are cards unless they would get wider than a card reads well. A row is as tall as its tallest card.
+    public static Grid CardGrid(IReadOnlyList<FrameworkElement> cards, double minWidth, double width)
+    {
+        const double gap = 12;
+        const double widest = 560;
+        var grid = new Grid { ColumnSpacing = gap, RowSpacing = gap };
+        foreach (var card in cards) grid.Children.Add(card);
+        var shown = 0;
+        void Arrange(double available)
+        {
+            var fit = Math.Max(1, (int)((available + gap) / (minWidth + gap)));
+            var columns = Math.Max(Math.Min(fit, cards.Count), Math.Min(fit, (int)Math.Ceiling(available / widest)));
+            if (columns == shown) return;
+            shown = columns;
+            grid.ColumnDefinitions.Clear();
+            grid.RowDefinitions.Clear();
+            for (var column = 0; column < columns; column++) grid.ColumnDefinitions.Add(new ColumnDefinition());
+            for (var row = 0; row < (cards.Count + columns - 1) / columns; row++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (var index = 0; index < cards.Count; index++)
+            {
+                Grid.SetColumn(cards[index], index % columns);
+                Grid.SetRow(cards[index], index / columns);
+            }
+        }
+        Arrange(Math.Max(width, 0));
+        grid.SizeChanged += (_, args) => Arrange(args.NewSize.Width);
+        return grid;
+    }
+
+    /// A module's progress as a ring the size of an icon: Done in green from the top, then each
+    /// In Progress lane (see `ModuleProgress`), on a faint track for what hasn't started.
+    public static FrameworkElement ProgressRing(IReadOnlyList<ProgressPart> parts, int total, Brush ink, double size = 16)
+    {
+        const double thickness = 2.5;
+        var radius = (size - thickness) / 2;
+        var ring = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+        ring.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Stroke = ink, StrokeThickness = thickness, Opacity = 0.22 });
+        Windows.Foundation.Point At(double turn)
+        {
+            var angle = turn * 2 * Math.PI;
+            return new(size / 2 + radius * Math.Sin(angle), size / 2 - radius * Math.Cos(angle));
+        }
+        var start = 0.0;
+        foreach (var part in parts)
+        {
+            var share = total > 0 ? (double)part.Count / total : 0;
+            // The first In Progress lane takes the accent, the lanes after it toward Done the caution color.
+            var brush = part.Status == TaskStatus.Done ? Ui.Success : part.Step == 0 ? Ui.Accent : Ui.Caution;
+            var opacity = part.Step > 1 ? 0.6 : 1;
+            if (share >= 0.999)
+            {
+                // An arc can't close on its own start.
+                ring.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Stroke = brush, StrokeThickness = thickness, Opacity = opacity });
+                break;
+            }
+            var figure = new PathFigure { StartPoint = At(start), IsClosed = false };
+            figure.Segments.Add(new ArcSegment
+            {
+                Point = At(start + share),
+                Size = new Windows.Foundation.Size(radius, radius),
+                SweepDirection = SweepDirection.Clockwise,
+                IsLargeArc = share > 0.5,
+            });
+            var geometry = new PathGeometry();
+            geometry.Figures.Add(figure);
+            ring.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = geometry, Stroke = brush, StrokeThickness = thickness, Opacity = opacity });
+            start += share;
+        }
+        return ring;
+    }
+
     public static MenuFlyout ProjectMenu(MainWindow shell, Project project) =>
         Ui.LazyMenu(() => BuildProjectMenu(shell, project));
 

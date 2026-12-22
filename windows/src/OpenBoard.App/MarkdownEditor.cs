@@ -16,6 +16,10 @@ public sealed class MarkdownEditor
 {
     private const string BodyFont = "Segoe UI Variable Text, Segoe UI";
     private const double BodySize = 14;
+    // The box takes its sizes in points and the formatted view in pixels (96 to the inch). Without
+    // this the text grew by a third on the click that starts editing.
+    private const float Points = 0.75f;
+    private const float BulletTab = 12f;
 
     private readonly MainWindow shell;
     private readonly Grid root = new();
@@ -76,10 +80,11 @@ public sealed class MarkdownEditor
         box.Id("sheet-description-input", "Description");
     }
 
-    public MarkdownEditor(MainWindow shell, bool framedDescription = false)
+    public MarkdownEditor(MainWindow shell, bool framedDescription = false, string inputId = "notes-input", string inputName = "Notes")
     {
         this.shell = shell;
         if (framedDescription) UseDescriptionStyle();
+        else box.Id(inputId, inputName);
         root.Children.Add(preview);
         root.Children.Add(box);
         box.Document.UndoLimit = 0;
@@ -105,7 +110,7 @@ public sealed class MarkdownEditor
         preview.Tapped += (_, e) =>
         {
             if (e.OriginalSource is DependencyObject source && IsInteractive(source)) return;
-            BeginEditing();
+            BeginEditing(e.GetPosition(box));
         };
         if (!framedDescription) preview.PointerEntered += (_, _) => preview.Background = Ui.SubtleSecondary;
         preview.PointerExited += (_, _) => preview.Background = Ui.Transparent;
@@ -147,12 +152,27 @@ public sealed class MarkdownEditor
         else Restyle(force: true);
     }
 
-    private void BeginEditing()
+    private void BeginEditing(Windows.Foundation.Point at)
     {
         editing = true;
         ShowMode();
         box.Focus(FocusState.Pointer);
         box.Document.Selection.SetRange(text.Length, text.Length);
+        // Put the caret where the click was, once the box has its full height. The two views lay
+        // their lines out alike, not identically (a code block's panel is taller), so it lands near.
+        box.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!editing) return;
+            try
+            {
+                var caret = Math.Min(box.Document.GetRangeFromPoint(at, PointOptions.ClientCoordinates).StartPosition, text.Length);
+                box.Document.Selection.SetRange(caret, caret);
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                // No layout to ask yet: the caret stays at the end.
+            }
+        });
     }
 
     private static bool IsInteractive(DependencyObject source)
@@ -329,14 +349,16 @@ public sealed class MarkdownEditor
             var all = document.GetRange(0, text.Length + 1);
             var format = all.CharacterFormat;
             format.Name = BodyFont;
-            format.Size = (float)BodySize;
+            format.Size = (float)BodySize * Points;
             format.Bold = FormatEffect.Off;
             format.Italic = FormatEffect.Off;
             format.Strikethrough = FormatEffect.Off;
             format.Hidden = FormatEffect.Off;
             format.ForegroundColor = Ui.TextPrimaryColor;
             format.BackgroundColor = Microsoft.UI.Colors.Transparent;
-            all.ParagraphFormat.SpaceAfter = 2;
+            all.ParagraphFormat.SpaceBefore = 0;
+            all.ParagraphFormat.SpaceAfter = 2 * Points;
+            all.ParagraphFormat.ListType = MarkerType.None;
             all.ParagraphFormat.SetIndents(0, 0, 0);
             var codeBackground = Ui.IsDark ? Ui.Argb(0x22, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x10, 0, 0, 0);
             foreach (var line in result.Lines)
@@ -344,13 +366,15 @@ public sealed class MarkdownEditor
                 var range = document.GetRange(line.Start, line.Start + line.Length);
                 if (line.HeadingLevel > 0)
                 {
-                    range.CharacterFormat.Size = (float)MarkdownStyler.HeadingSizes[line.HeadingLevel - 1];
-                    range.CharacterFormat.Bold = FormatEffect.On;
+                    range.CharacterFormat.Size = (float)MarkdownStyler.HeadingSizes[line.HeadingLevel - 1] * Points;
+                    range.CharacterFormat.Weight = 600;
+                    range.ParagraphFormat.SpaceBefore = line.Start == 0 ? 0 : 6 * Points;
+                    range.ParagraphFormat.SpaceAfter = 4 * Points;
                 }
                 if (line.CodeBlock > 0)
                 {
                     range.CharacterFormat.Name = Ui.MonoFont;
-                    range.CharacterFormat.Size = 13;
+                    range.CharacterFormat.Size = 13 * Points;
                     range.CharacterFormat.BackgroundColor = codeBackground;
                 }
                 if (line.IsQuote) range.CharacterFormat.ForegroundColor = ((SolidColorBrush)Ui.TextSecondary).Color;
@@ -368,19 +392,42 @@ public sealed class MarkdownEditor
                 var range = document.GetRange(span.Start, span.Start + span.Length);
                 var character = range.CharacterFormat;
                 if (span.Style.HasFlag(MdStyle.Hidden)) character.Hidden = FormatEffect.On;
-                if (span.Style.HasFlag(MdStyle.Bold)) character.Bold = FormatEffect.On;
+                if (span.Style.HasFlag(MdStyle.Bold)) character.Weight = 600;
                 if (span.Style.HasFlag(MdStyle.Italic)) character.Italic = FormatEffect.On;
                 if (span.Style.HasFlag(MdStyle.Strike)) character.Strikethrough = FormatEffect.On;
                 if (span.Style.HasFlag(MdStyle.Code))
                 {
                     character.Name = Ui.MonoFont;
-                    character.Size = 13;
+                    character.Size = 13 * Points;
                     character.BackgroundColor = codeBackground;
+                    character.ForegroundColor = ColorOf(MdColor.Pink);
                 }
                 if (span.Style.HasFlag(MdStyle.Mono)) character.Name = Ui.MonoFont;
-                if (span.Style.HasFlag(MdStyle.Small)) character.Size = 11;
+                if (span.Style.HasFlag(MdStyle.Small)) character.Size = 11 * Points;
                 if (span.Color is { } color) character.ForegroundColor = ColorOf(color);
                 if (span.Link is not null) character.Underline = UnderlineType.Single;
+            }
+            // The styler hides a list marker on the lines the caret isn't in (the Mac app draws a
+            // bullet or a box there). Here the box draws the bullet itself, and a checklist keeps its [ ].
+            foreach (var line in result.Lines)
+            {
+                if (line.IsActive) continue;
+                if (line.Symbol == MdSymbol.Bullet)
+                {
+                    var range = document.GetRange(line.Start, line.Start + line.Length);
+                    document.GetRange(line.Start, line.Start + line.SymbolLength).CharacterFormat.Hidden = FormatEffect.On;
+                    var indent = text.Substring(line.Start, line.Length).TakeWhile(char.IsWhiteSpace).Count();
+                    range.ParagraphFormat.ListType = MarkerType.Bullet;
+                    range.ParagraphFormat.ListTab = BulletTab;
+                    range.ParagraphFormat.SetIndents(-BulletTab, indent * 6 * Points + 3 + BulletTab, 0);
+                }
+                else if (line.CheckIndex >= 0)
+                {
+                    var mark = document.GetRange(line.Start + line.CheckIndex - 1, line.Start + line.SymbolLength);
+                    mark.CharacterFormat.Hidden = FormatEffect.Off;
+                    mark.CharacterFormat.Name = Ui.MonoFont;
+                    mark.CharacterFormat.Weight = 400;
+                }
             }
             document.ApplyDisplayUpdates();
             ApplyHangingIndents(document, result.Lines);
@@ -496,7 +543,7 @@ public sealed class MarkdownEditor
     {
         foreach (var line in lines)
         {
-            if (line.HangLength <= 0) continue;
+            if (line.HangLength <= 0 || (line.Symbol == MdSymbol.Bullet && !line.IsActive)) continue;
             var markerWidth = HangingIndentPoints(document, line);
             var range = document.GetRange(line.Start, line.Start + line.Length);
             if (line.IsQuote && !line.IsActive) range.ParagraphFormat.SetIndents(0, markerWidth, 0);

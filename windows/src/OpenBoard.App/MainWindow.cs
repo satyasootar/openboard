@@ -204,7 +204,11 @@ public sealed class MainWindow : Window
         sidebarHost.Clip = sidebarClip;
         sidebarHost.SizeChanged += (_, e) =>
             sidebarClip.Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height);
-        body.SizeChanged += (_, e) => Sidebar.Element.Height = e.NewSize.Height;
+        body.SizeChanged += (_, e) =>
+        {
+            Sidebar.Element.Height = e.NewSize.Height;
+            if (sidebarOpen != SidebarShown) UpdateSidebarLayout();
+        };
         Sidebar.Element.Width = SidebarWidth;
         Sidebar.Element.RenderTransform = sidebarPosition;
         sidebarHost.Children.Add(Sidebar.Element);
@@ -541,6 +545,7 @@ public sealed class MainWindow : Window
     private void SyncInspector()
     {
         var shows = Model.ShowsInspector && Model.SelectedTask is not null;
+        if (sidebarOpen != SidebarShown) UpdateSidebarLayout();
         if (shows)
         {
             taskPanel.Render();
@@ -603,9 +608,14 @@ public sealed class MainWindow : Window
         taskPanel.Element.Opacity = width > 0 ? Math.Clamp(visible / (width * 0.65), 0, 1) : 0;
     }
 
+    /// The sidebar gives way to an open task panel when the window is too narrow for both and the
+    /// page (the Linux app does the same); it still peeks in from the left edge.
+    private bool SidebarShown =>
+        Model.IsSidebarVisible && !(body.ActualWidth > 0 && body.ActualWidth < 1100 && Model.ShowsInspector && Model.SelectedTask is not null);
+
     private void UpdateSidebarLayout()
     {
-        var open = Model.IsSidebarVisible;
+        var open = SidebarShown;
         var width = SidebarWidth;
         if (sidebarOpen == open)
         {
@@ -753,7 +763,7 @@ public sealed class MainWindow : Window
 
     private void Peek(bool show)
     {
-        if (Model.IsSidebarVisible || isPeeking == show) return;
+        if (SidebarShown || isPeeking == show) return;
         isPeeking = show;
         if (show)
         {

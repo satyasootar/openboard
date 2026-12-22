@@ -362,3 +362,89 @@ public class AppIconTests
             McpCommand.Wsl(@"C:\Program Files\OpenBoard\bin\openboard.exe"));
     }
 }
+
+public class ModuleProgressTests
+{
+    private static Lane Lane(string id, TaskStatus status, long order) => new() { Id = id, Name = id, Status = status, SortOrder = order };
+    private static TaskItem Task(string lane, TaskStatus status) => new() { LaneId = lane, Status = status };
+
+    [Fact]
+    public void RingPartsRunFromDoneBackToTheFirstInProgressLane()
+    {
+        var lanes = new[]
+        {
+            Lane("Backlog", TaskStatus.Backlog, 0), Lane("To Do", TaskStatus.Todo, 1), Lane("In Progress", TaskStatus.Doing, 2),
+            Lane("Testing", TaskStatus.Doing, 3), Lane("Done", TaskStatus.Done, 4), Lane("Shipped", TaskStatus.Done, 5),
+        };
+        var tasks = new[]
+        {
+            Task("Backlog", TaskStatus.Backlog), Task("To Do", TaskStatus.Todo), Task("To Do", TaskStatus.Todo),
+            Task("In Progress", TaskStatus.Doing), Task("In Progress", TaskStatus.Doing), Task("Testing", TaskStatus.Doing),
+            Task("Done", TaskStatus.Done), Task("Shipped", TaskStatus.Done), Task("Done", TaskStatus.Done), Task("Done", TaskStatus.Done),
+        };
+        var (parts, total) = ModuleProgress.Of(tasks, lanes);
+        Assert.Equal(10, total);
+        Assert.Equal(new[] { ("Done", 4, 0), ("Testing", 1, 1), ("In Progress", 2, 0) }, parts.Select(part => (part.Name, part.Count, part.Step)));
+        Assert.Equal("4 Done · 1 Testing · 2 In Progress · 3 not started", ModuleProgress.Summary(parts, total));
+    }
+
+    [Fact]
+    public void RingIsEmptyWithoutStartedWorkAndCountsItemsOfUnknownLanes()
+    {
+        var none = ModuleProgress.Of(Array.Empty<TaskItem>(), Array.Empty<Lane>());
+        Assert.Empty(none.Parts);
+        Assert.Equal("No work items", ModuleProgress.Summary(none.Parts, none.Total));
+
+        var waiting = ModuleProgress.Of(new[] { Task("To Do", TaskStatus.Todo) }, Array.Empty<Lane>());
+        Assert.Empty(waiting.Parts);
+        Assert.Equal("1 not started", ModuleProgress.Summary(waiting.Parts, waiting.Total));
+
+        var (parts, total) = ModuleProgress.Of(new[] { Task("gone", TaskStatus.Doing), Task("x", TaskStatus.Done) }, Array.Empty<Lane>());
+        Assert.Equal("1 Done · 1 In Progress", ModuleProgress.Summary(parts, total));
+    }
+}
+
+public class GanttTests
+{
+    private static TaskItem Task(string id, string? start, string? due, string? module = null) =>
+        new() { Id = id, StartDate = start, DueDate = due, ModuleId = module };
+
+    [Fact]
+    public void BarsRunFromStartToDueByModuleAndUndatedItemsStayOut()
+    {
+        var modules = new[] { new Module { Id = "launch", Name = "Launch" }, new Module { Id = "blog", Name = "Blog" } };
+        var chart = Gantt.Plan(new[]
+        {
+            Task("bar", "2026-12-07", "2026-12-11", "launch"), Task("due only", null, "2026-12-15", "launch"),
+            Task("start only", "2026-12-09", null), Task("none", null, null, "blog"), Task("backwards", "2026-12-20", "2026-12-18", "gone"),
+        }, modules, new DateTime(2026, 12, 10, 15, 0, 0));
+
+        Assert.Equal(new[] { "none" }, chart.Unscheduled.Select(task => task.Id));
+        // Blog has no dated item, so no group; an unknown module's item goes with those without one.
+        Assert.Equal(new[] { "Launch", null }, chart.Groups.Select(group => group.Module?.Name));
+        string Span(string id)
+        {
+            var bar = chart.Groups.SelectMany(group => group.Bars).Single(bar => bar.Task.Id == id);
+            return $"{Day.String(bar.Start)}..{Day.String(bar.End)}";
+        }
+        Assert.Equal("2026-12-07..2026-12-11", Span("bar"));
+        Assert.Equal("2026-12-15..2026-12-15", Span("due only"));
+        Assert.Equal("2026-12-09..2026-12-09", Span("start only"));
+        Assert.Equal("2026-12-18..2026-12-18", Span("backwards"));
+
+        // The first bar is Monday 7 December; a week before it, still a Monday. Three weeks after the last.
+        Assert.Equal(new DateTime(2026, 11, 30), chart.From);
+        Assert.Equal(DayOfWeek.Monday, chart.From.DayOfWeek);
+        Assert.Equal(new DateTime(2027, 1, 8), chart.To);
+        Assert.Equal(7, chart.Offset(new DateTime(2026, 12, 7)));
+        Assert.Equal(40, chart.Days);
+    }
+
+    [Fact]
+    public void AnEmptyTimelineStillHoldsToday()
+    {
+        var chart = Gantt.Plan(Array.Empty<TaskItem>(), Array.Empty<Module>(), new DateTime(2026, 12, 10));
+        Assert.Empty(chart.Groups);
+        Assert.InRange(chart.Offset(new DateTime(2026, 12, 10)), 7, 13);
+    }
+}

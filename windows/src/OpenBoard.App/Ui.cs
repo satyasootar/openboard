@@ -13,6 +13,9 @@ namespace OpenBoard.App;
 
 public static class Ui
 {
+    /// From this page width, Overview and Home lay their cards out in three columns.
+    public const double WidePage = 1300;
+
     public static bool IsDark { get; set; }
     private static readonly Windows.UI.ViewManagement.AccessibilitySettings Accessibility = new();
     public static string? OverlayTint { get; set; }
