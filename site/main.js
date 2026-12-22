@@ -39,7 +39,7 @@ if (hero && own) {
   } catch {}
   if (stars === undefined) {
     try {
-      const res = await fetch("https://api.github.com/repos/igorsyrbu/openboard", { headers: { Accept: "application/vnd.github+json" } });
+      const res = await fetch("https://api.github.com/repos/satyasootar/openboard", { headers: { Accept: "application/vnd.github+json" } });
       if (!res.ok) return;
       stars = (await res.json()).stargazers_count;
       localStorage.setItem(key, JSON.stringify({ stars, at: Date.now() }));

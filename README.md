@@ -8,9 +8,9 @@
 A small, native project manager for one person, on your Mac, with room for your AI agents.</p>
 
 <p align="center">
-  <a href="https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard.dmg">Download for Mac</a> ·
+  <a href="https://github.com/satyasootar/openboard/releases/latest/download/OpenBoard.dmg">Download for Mac</a> ·
   <a href="#build-from-source">Build from source</a> ·
-  <a href="https://igorsyrbu.github.io/openboard/">Website</a>
+  <a href="https://satyasootar.github.io/openboard/">Website</a>
 </p>
 
 <p align="center"><img src="site/shared/shots/readme-board.webp" alt="OpenBoard: a project's board in Kanban, with its modules and labels in the sidebar on a lavender theme." width="900"></p>
@@ -64,13 +64,13 @@ Try it with test data: File › Import… and pick `samples/sample-data.json`.
 
 ## macOS
 
-**Download** the [latest DMG](https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard.dmg),
+**Download** the [latest DMG](https://github.com/satyasootar/openboard/releases/latest/download/OpenBoard.dmg),
 open it, and drag OpenBoard into Applications. The app isn't notarized, so the first time you open
 it macOS says it can't check the developer: open System Settings › Privacy & Security, scroll
 down, and click **Open Anyway**. You only do this once.
 
 Updates will install themselves in a later release. Until then, download the new DMG from
-[Releases](https://github.com/igorsyrbu/openboard/releases) and replace the app; your data stays
+[Releases](https://github.com/satyasootar/openboard/releases) and replace the app; your data stays
 where it is.
 
 | The whole app | CPU when idle | Memory when idle | Accounts to make |
@@ -88,7 +88,7 @@ Requirements: macOS 15 or later, the Xcode Command Line Tools (`xcode-select --i
 Rust 1.91 or later (`brew install rustup && rustup default stable`). Xcode itself isn't needed.
 
 ```bash
-git clone https://github.com/igorsyrbu/openboard
+git clone https://github.com/satyasootar/openboard
 cd openboard
 mac/build.sh --open
 ```
@@ -101,7 +101,7 @@ build output.
 ## Windows
 
 Download `OpenBoard-windows-x64.zip` (or `-arm64`) from
-[Releases](https://github.com/igorsyrbu/openboard/releases), unzip it anywhere, and run
+[Releases](https://github.com/satyasootar/openboard/releases), unzip it anywhere, and run
 `OpenBoard.exe`. It needs Windows 10 version 2004 or later (Windows 11 for Mica).
 The archive includes the .NET and Windows App SDK runtimes; no separate redistributable is needed.
 `bin\openboard.exe` is the agent command.
@@ -147,7 +147,7 @@ Pop-Location
 The same Rust core with a GTK 4 window, in `linux/`. Ubuntu 24.04 or later (GTK 4.12 or later).
 
 From a release: download `OpenBoard-linux-x86_64.tar.gz` from the
-[latest release](https://github.com/igorsyrbu/openboard/releases/latest), unpack it, and run
+[latest release](https://github.com/satyasootar/openboard/releases/latest), unpack it, and run
 `./install.sh` in the `OpenBoard` folder.
 
 That installs `~/.local/bin/openboard`, a desktop entry, and the icon. The Inter font and the app icons
@@ -175,7 +175,7 @@ icon is chosen in Settings.
 
 ```bash
 sudo apt install build-essential libgtk-4-dev   # and Rust: https://rustup.rs
-git clone https://github.com/igorsyrbu/openboard
+git clone https://github.com/satyasootar/openboard
 cd openboard
 linux/install.sh
 ```

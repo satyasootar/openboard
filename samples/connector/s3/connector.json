@@ -3,7 +3,7 @@
   "name": "S3 Sync",
   "version": "0.1.0",
   "author": "OpenBoard",
-  "homepage": "https://github.com/igorsyrbu/openboard/blob/main/samples/connector/s3/README.md",
+  "homepage": "https://github.com/satyasootar/openboard/blob/main/samples/connector/s3/README.md",
   "run": { "macos": "bin/s3", "linux": "bin/s3", "windows": "bin/s3.cmd" },
   "mode": "schedule",
   "every": "1m",

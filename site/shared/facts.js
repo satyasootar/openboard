@@ -14,16 +14,16 @@ window.FACTS = {
   idleCpu: "0.09%",
   idleRam: "46 MB",
   accounts: "0",
-  repo: "https://github.com/igorsyrbu/openboard",
+  repo: "https://github.com/satyasootar/openboard",
   // The release workflow attaches copies without the version to every release, so these never change.
-  dmg: "https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard.dmg",
-  windows: "https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard-windows-x64.zip",
-  windowsArm: "https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard-windows-arm64.zip",
-  linux: "https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard-linux-x86_64.tar.gz",
-  releases: "https://github.com/igorsyrbu/openboard/releases",
+  dmg: "https://github.com/satyasootar/openboard/releases/latest/download/OpenBoard.dmg",
+  windows: "https://github.com/satyasootar/openboard/releases/latest/download/OpenBoard-windows-x64.zip",
+  windowsArm: "https://github.com/satyasootar/openboard/releases/latest/download/OpenBoard-windows-arm64.zip",
+  linux: "https://github.com/satyasootar/openboard/releases/latest/download/OpenBoard-linux-x86_64.tar.gz",
+  releases: "https://github.com/satyasootar/openboard/releases",
   donate: "https://ko-fi.com/igorrivera",
-  build: "https://github.com/igorsyrbu/openboard#build-from-source",
-  license: "https://github.com/igorsyrbu/openboard/blob/main/LICENSE",
+  build: "https://github.com/satyasootar/openboard#build-from-source",
+  license: "https://github.com/satyasootar/openboard/blob/main/LICENSE",
 };
 
 (() => {
