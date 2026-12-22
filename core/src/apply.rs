@@ -397,8 +397,9 @@ fn create(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(), C
                     in_project(conn, entity, id, &task.project_id)?;
                 }
             }
-            if let Some(due) = &task.due_date {
-                crate::model::validate_date(due)?;
+            // Each date on its own: the two arrive as separate edits, in either order.
+            for date in [&task.due_date, &task.start_date].into_iter().flatten() {
+                crate::model::validate_date(date)?;
             }
             let task = task.with_status(lane.status);
             db::write_task(conn, &task)?;
@@ -537,8 +538,8 @@ fn set_task(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(),
     }
     let mut task: TaskItem = with_field(&saved, &line.field, &line.new, "task")?;
     required_name(&task.title, "A task title")?;
-    if let Some(due) = &task.due_date {
-        crate::model::validate_date(due)?;
+    for date in [&task.due_date, &task.start_date].into_iter().flatten() {
+        crate::model::validate_date(date)?;
     }
     for (entity, id) in [("module", &task.module_id), ("cycle", &task.cycle_id)] {
         if let Some(id) = id {
@@ -721,6 +722,7 @@ pub(crate) fn shown(conn: &Connection, line: &Line) -> Result<Shown, CoreError> 
         "lane_id" => "status",
         "kind" => "type",
         "due_date" => "due date",
+        "start_date" => "start date",
         "module_id" => "module",
         "cycle_id" => "cycle",
         "label_ids" => "labels",

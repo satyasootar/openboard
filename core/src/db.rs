@@ -38,7 +38,12 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     ensure_added_columns,
     ensure_module_archive_and_task_agent,
     add_how_to_test,
+    add_start_date,
 ];
+
+fn add_start_date(conn: &Connection) -> Result<(), CoreError> {
+    add_column(conn, "task", "start_date", "TEXT")
+}
 
 fn add_how_to_test(conn: &Connection) -> Result<(), CoreError> {
     add_column(conn, "task", "how_to_test", "TEXT NOT NULL DEFAULT ''")
@@ -59,7 +64,7 @@ const LANE_COLUMNS: &str = "id, project_id, name, status, sort_order";
 const TASK_COLUMNS: &str = "t.id, t.project_id, t.lane_id, t.title, t.notes, t.status, t.priority, t.due_date, \
      t.sort_order, t.created_at, t.completed_at, t.number, \
      (SELECT group_concat(tl.label_id, ',') FROM task_label tl WHERE tl.task_id = t.id), \
-     t.kind, t.cycle_id, t.module_id, t.archived_at, t.agent, t.agent_session, t.agent_claim, t.commit_id, t.commit_date, t.how_to_test";
+     t.kind, t.cycle_id, t.module_id, t.archived_at, t.agent, t.agent_session, t.agent_claim, t.commit_id, t.commit_date, t.how_to_test, t.start_date";
 
 pub(crate) fn prepare(conn: &Connection) -> Result<(), CoreError> {
     // The app and the `openboard` command can write at once; wait for the other instead of failing.
@@ -1047,6 +1052,7 @@ fn task_from_row(row: &Row) -> rusqlite::Result<TaskItem> {
         status: row.get(5)?,
         priority: row.get(6)?,
         due_date: row.get(7)?,
+        start_date: row.get(23)?,
         sort_order: row.get(8)?,
         created_at: row.get(9)?,
         completed_at: row.get(10)?,
@@ -1427,12 +1433,12 @@ pub(crate) fn write_task(conn: &Connection, task: &TaskItem) -> Result<(), CoreE
     conn.prepare_cached(
         "INSERT INTO task (id, project_id, lane_id, title, notes, status, priority, due_date, sort_order,
                            created_at, completed_at, number, kind, cycle_id, module_id, archived_at,
-                           agent, agent_session, commit_id, commit_date, how_to_test)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
+                           agent, agent_session, commit_id, commit_date, how_to_test, start_date)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
          ON CONFLICT (id) DO UPDATE SET
              project_id = excluded.project_id, lane_id = excluded.lane_id, title = excluded.title,
              notes = excluded.notes, how_to_test = excluded.how_to_test, status = excluded.status, priority = excluded.priority,
-             due_date = excluded.due_date, sort_order = excluded.sort_order,
+             due_date = excluded.due_date, start_date = excluded.start_date, sort_order = excluded.sort_order,
              created_at = excluded.created_at, completed_at = excluded.completed_at,
              number = excluded.number, kind = excluded.kind, cycle_id = excluded.cycle_id,
              module_id = excluded.module_id, archived_at = excluded.archived_at,
@@ -1459,7 +1465,8 @@ pub(crate) fn write_task(conn: &Connection, task: &TaskItem) -> Result<(), CoreE
         task.agent_session,
         task.commit_id,
         task.commit_date,
-        task.how_to_test
+        task.how_to_test,
+        task.start_date
     ])?;
     Ok(())
 }

@@ -19,7 +19,7 @@ const FORMAT: &str = "openboard";
 /// Older files still import:
 /// tasks land in lanes by status and get keys and numbers on the way in, and projects get the
 /// default theme.
-const VERSION: u32 = 14;
+const VERSION: u32 = 15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
@@ -427,8 +427,8 @@ fn validate(file: &ExportFile) -> Result<(), CoreError> {
         crate::model::validate_commit_metadata(task.commit_id.as_deref(), task.commit_date.as_deref())
             .map_err(as_import_error)?;
         required_text(&task.title, "Task title").map_err(as_import_error)?;
-        if let Some(due_date) = &task.due_date {
-            validate_date(due_date).map_err(as_import_error)?;
+        for date in [&task.due_date, &task.start_date].into_iter().flatten() {
+            validate_date(date).map_err(as_import_error)?;
         }
         if !task_ids.insert(task.id.as_str()) {
             return Err(CoreError::import(format!("Task id {} appears twice.", task.id)));

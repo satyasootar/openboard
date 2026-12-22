@@ -11,7 +11,7 @@ use crate::model::{
     AgentSession, Cycle, ItemLink, Lane, LinkKind, Module, NewProject, OutsideLink, PROJECT_COLORS, Pin, PinKind,
     Priority, Project, SwimlaneMove, TaskChange, TaskItem, TaskKind, TaskLabel, TaskStatus, normalize_agent,
     normalize_claim_key, normalized_key, normalized_theme_colors, required_text, suggested_key, validate_cycle_dates,
-    validate_date,
+    validate_dates,
 };
 use crate::search::{SearchIndex, SearchResults};
 use crate::transfer::{self, ImportMode, ImportSummary};
@@ -389,6 +389,7 @@ impl ProjectStore {
             how_to_test: String::new(),
             priority: Priority::NoPriority,
             due_date: None,
+            start_date: None,
             sort_order: 0,
             created_at: db::now_millis(),
             completed_at: None,
@@ -448,6 +449,7 @@ impl ProjectStore {
             kind: if edited.kind != base.kind { edited.kind } else { saved.kind },
             priority: if edited.priority != base.priority { edited.priority } else { saved.priority },
             due_date: if edited.due_date != base.due_date { edited.due_date } else { saved.due_date.clone() },
+            start_date: if edited.start_date != base.start_date { edited.start_date } else { saved.start_date.clone() },
             commit_id,
             commit_date,
             cycle_id: if edited.cycle_id != base.cycle_id { edited.cycle_id } else { saved.cycle_id.clone() },
@@ -1404,9 +1406,7 @@ fn write_task_edit(
     actor: &str,
 ) -> Result<TaskItem, CoreError> {
     let title = required_text(&task.title, "Task title")?;
-    if let Some(due_date) = &task.due_date {
-        validate_date(due_date)?;
-    }
+    validate_dates(task.start_date.as_deref(), task.due_date.as_deref())?;
     let (commit_id, commit_date) = if !update_commit {
         (saved.commit_id.clone(), saved.commit_date.clone())
     } else if task.commit_id == saved.commit_id {
@@ -1446,6 +1446,7 @@ fn write_task_edit(
         kind: task.kind,
         priority: task.priority,
         due_date: task.due_date,
+        start_date: task.start_date,
         commit_id,
         commit_date,
         cycle_id: task.cycle_id,
@@ -1484,9 +1485,11 @@ fn record_edits(connection: &Connection, saved: &TaskItem, edited: &TaskItem, ac
             actor,
         )?;
     }
-    for (field, old, new) in
-        [("commit ID", &saved.commit_id, &edited.commit_id), ("commit date", &saved.commit_date, &edited.commit_date)]
-    {
+    for (field, old, new) in [
+        ("start date", &saved.start_date, &edited.start_date),
+        ("commit ID", &saved.commit_id, &edited.commit_id),
+        ("commit date", &saved.commit_date, &edited.commit_date),
+    ] {
         if old != new {
             record(connection, id, field, old.as_deref().unwrap_or(""), new.as_deref().unwrap_or(""), actor)?;
         }
@@ -3128,7 +3131,7 @@ mod tests {
             let conn = rusqlite::Connection::open(&path).unwrap();
             conn.execute_batch("ALTER TABLE task DROP COLUMN agent; ALTER TABLE task DROP COLUMN agent_session;")
                 .unwrap();
-            conn.pragma_update(None, "user_version", (db::MIGRATIONS.len() - 2) as i64).unwrap();
+            conn.pragma_update(None, "user_version", (db::MIGRATIONS.len() - 3) as i64).unwrap();
         }
 
         let store = ProjectStore::open(path).unwrap();

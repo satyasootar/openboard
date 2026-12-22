@@ -114,6 +114,7 @@ pub const TOOLS: &[Tool] = &[
                     "priority": { "type": "string", "enum": ["none", "low", "medium", "high", "urgent"] },
                     "type": { "type": "string", "enum": ["task", "bug", "feature", "improvement"] },
                     "due": { "type": "string", "description": "YYYY-MM-DD" },
+                    "start": { "type": "string", "description": "The day work starts, YYYY-MM-DD; not after due" },
                     "commit_id": { "type": "string", "description": "Abbreviated/full hexadecimal Git object ID; empty clears" },
                     "labels": { "type": "array", "items": { "type": "string" } },
                     "module": { "type": "string" },
@@ -143,6 +144,7 @@ pub const TOOLS: &[Tool] = &[
                                 "priority": { "type": "string", "enum": ["none", "low", "medium", "high", "urgent"] },
                                 "type": { "type": "string", "enum": ["task", "bug", "feature", "improvement"] },
                                 "due": { "type": "string" },
+                                "start": { "type": "string" },
                                 "labels": { "type": "array", "items": { "type": "string" } },
                                 "module": { "type": "string" },
                                 "top": { "type": "boolean" }
@@ -205,6 +207,7 @@ pub const TOOLS: &[Tool] = &[
                     "priority": { "type": "string", "enum": ["none", "low", "medium", "high", "urgent"] },
                     "type": { "type": "string", "enum": ["task", "bug", "feature", "improvement"] },
                     "due": { "type": "string", "description": "YYYY-MM-DD, or empty to clear" },
+                    "start": { "type": "string", "description": "The day work starts, YYYY-MM-DD, or empty to clear; not after due" },
                     "commit_id": { "type": "string", "description": "Abbreviated/full hexadecimal Git object ID; empty clears" },
                     "labels": { "type": "array", "items": { "type": "string" } },
                     "add_labels": { "type": "array", "items": { "type": "string" } },
@@ -526,6 +529,7 @@ impl Context {
             "type": task.kind.as_str(),
             "priority": task.priority.as_str(),
             "due": task.due_date,
+            "start": task.start_date,
             "commit_id": task.commit_id,
             "commit_date": task.commit_date,
             "labels": task.label_ids.iter()
@@ -676,6 +680,7 @@ fn project_json(store: &ProjectStore, project: Project) -> Result<Value, CoreErr
     Ok(json!({
         "key": context.project.key,
         "name": context.project.name,
+        "notes": context.project.notes,
         "icon": context.project.icon,
         "color": context.project.color,
         "repository": store.project_repository(context.project.id.clone())?,
@@ -1000,6 +1005,7 @@ struct PreparedTask {
     priority: Option<Priority>,
     kind: Option<TaskKind>,
     due_date: Option<String>,
+    start_date: Option<String>,
     commit_id: Option<String>,
     commit_date: Option<String>,
     module_id: Option<String>,
@@ -1019,9 +1025,8 @@ fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<
     let priority = args.text("priority").map(|p| parse_priority(&p)).transpose()?;
     let kind = args.text("type").map(|k| parse_kind(&k)).transpose()?;
     let due_date = args.text("due").filter(|d| !d.trim().is_empty());
-    if let Some(due) = &due_date {
-        crate::model::validate_date(due)?;
-    }
+    let start_date = args.text("start").map(|d| d.trim().to_string()).filter(|d| !d.is_empty());
+    crate::model::validate_dates(start_date.as_deref(), due_date.as_deref())?;
 
     let commit_id = args.text("commit_id").map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     if args.0.contains_key("commit_date") {
@@ -1038,6 +1043,7 @@ fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<
         priority,
         kind,
         due_date,
+        start_date,
         commit_id,
         commit_date,
         module_id,
@@ -1054,6 +1060,7 @@ fn execute_prepared_task(store: &ProjectStore, context: &Context, prepared: Prep
         priority: prepared.priority.unwrap_or(created.priority),
         kind: prepared.kind.unwrap_or(created.kind),
         due_date: prepared.due_date,
+        start_date: prepared.start_date,
         commit_id: prepared.commit_id,
         commit_date: prepared.commit_date,
         module_id: prepared.module_id,
@@ -1095,6 +1102,9 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     }
     if let Some(due) = args.text("due") {
         task.due_date = if due.trim().is_empty() { None } else { Some(due.trim().to_string()) };
+    }
+    if let Some(start) = args.text("start") {
+        task.start_date = Some(start.trim().to_string()).filter(|d| !d.is_empty());
     }
     if let Some(value) = args.text("commit_id") {
         task.commit_id = Some(value.trim().to_string()).filter(|v| !v.is_empty());
@@ -1631,6 +1641,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                 "no_due" => {
                     options.insert("due".into(), json!(""));
                 }
+                "no_start" => {
+                    options.insert("start".into(), json!(""));
+                }
                 "no_commit_id" => {
                     options.insert("commit_id".into(), json!(""));
                 }
@@ -1973,6 +1986,64 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn start_dates_are_checked_recorded_restored_and_transferred() {
+        let store = store();
+        let made = run(
+            &store,
+            "create_task",
+            json!({ "project": "WEB", "title": "Plan the launch", "start": "2026-12-01", "due": "2026-12-10" }),
+        )
+        .unwrap();
+        assert_eq!(made["start"], "2026-12-01");
+        // Not a date, and a start after the due date, from either side.
+        assert!(run(&store, "update_task", json!({ "id": "WEB-1", "start": "2026-02-30" })).is_err());
+        assert!(run(&store, "update_task", json!({ "id": "WEB-1", "start": "2026-12-11" })).is_err());
+        assert!(run(&store, "update_task", json!({ "id": "WEB-1", "due": "2026-11-30" })).is_err());
+        assert!(
+            run(
+                &store,
+                "create_task",
+                json!({ "project": "WEB", "title": "X", "start": "2026-12-02", "due": "2026-12-01" })
+            )
+            .is_err()
+        );
+        let moved = run(&store, "update_task", json!({ "id": "WEB-1", "start": "2026-12-10" })).unwrap();
+        assert_eq!((moved["start"].as_str(), moved["due"].as_str()), (Some("2026-12-10"), Some("2026-12-10")));
+
+        let task = store.tasks(store.projects(false).unwrap()[0].id.clone()).unwrap().remove(0);
+        let history = store.task_history(task.id.clone()).unwrap();
+        let change = history.iter().find(|change| change.field == "start date" && change.new_value == "2026-12-10");
+        assert!(change.is_some(), "{history:?}");
+
+        let export = store.export_json().unwrap();
+        let copy = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        copy.import_json(export.clone(), crate::ImportMode::Merge).unwrap();
+        let copied = &copy.tasks(copy.projects(false).unwrap()[0].id.clone()).unwrap()[0];
+        assert_eq!(copied.start_date.as_deref(), Some("2026-12-10"));
+        // A file from before the field existed.
+        let mut old: Value = serde_json::from_str(&export).unwrap();
+        old["version"] = json!(14);
+        for item in old["tasks"].as_array_mut().unwrap() {
+            item.as_object_mut().unwrap().remove("start_date");
+        }
+        let legacy = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        legacy.import_json(old.to_string(), crate::ImportMode::Merge).unwrap();
+        let legacy_task = &legacy.tasks(legacy.projects(false).unwrap()[0].id.clone()).unwrap()[0];
+        assert_eq!((legacy_task.start_date.as_deref(), legacy_task.due_date.as_deref()), (None, Some("2026-12-10")));
+
+        let cleared = run(&store, "update_task", json!({ "id": "WEB-1", "start": "" })).unwrap();
+        assert_eq!(cleared["start"], Value::Null);
+        assert_eq!(
+            parse_command(&argv("edit|WEB-1|--start|2026-12-01")).unwrap(),
+            Command::Tool("update_task", json!({ "id": "WEB-1", "start": "2026-12-01" }))
+        );
+        assert_eq!(
+            parse_command(&argv("edit|WEB-1|--no-start")).unwrap(),
+            Command::Tool("update_task", json!({ "id": "WEB-1", "start": "" }))
+        );
+    }
+
     #[test]
     fn test_plans_survive_edits_history_and_transfer() {
         let store = store();

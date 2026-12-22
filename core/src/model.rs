@@ -310,6 +310,10 @@ pub struct TaskItem {
     /// Calendar date as `YYYY-MM-DD`, with no time zone.
     #[serde(default)]
     pub due_date: Option<String>,
+    /// The day work starts, as `YYYY-MM-DD`; with the due date it is the item's bar on a timeline.
+    /// Never after the due date.
+    #[serde(default)]
+    pub start_date: Option<String>,
     pub sort_order: i64,
     pub created_at: i64,
     #[serde(default)]
@@ -699,6 +703,19 @@ pub(crate) fn validate_commit_metadata(id: Option<&str>, date: Option<&str>) -> 
 
 fn is_zero(value: &i64) -> bool {
     *value == 0
+}
+
+/// Checks both dates and that work doesn't start after it is due. `YYYY-MM-DD` compares as text.
+pub(crate) fn validate_dates(start: Option<&str>, due: Option<&str>) -> Result<(), CoreError> {
+    for date in [start, due].into_iter().flatten() {
+        validate_date(date)?;
+    }
+    match (start, due) {
+        (Some(start), Some(due)) if start > due => {
+            Err(CoreError::invalid(format!("The start date {start} is after the due date {due}.")))
+        }
+        _ => Ok(()),
+    }
 }
 
 pub(crate) fn validate_date(value: &str) -> Result<(), CoreError> {
