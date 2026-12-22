@@ -295,6 +295,20 @@ public class AppIconTests
     }
 
     [Fact]
+    public void TheDefaultIconsCheckIsCutOutOfTheFrontCard()
+    {
+        const int size = 200;
+        foreach (var look in Enum.GetValues<AppIconLook>())
+        {
+            var pixels = AppIconArt.Render(AppIconStyle.Columns, look, size, 0);
+            int Gray(double gridX, double gridY) => pixels[((int)(size * (0.21 + gridY * 0.0058)) * size + (int)(size * (0.21 + gridX * 0.0058))) * 4];
+            var paper = Gray(80, 20);
+            Assert.InRange(Math.Abs(Gray(59, 76) - paper), 0, 12);
+            Assert.True(Math.Abs(Gray(40, 80) - paper) > 150, "the front card is solid beside the check");
+        }
+    }
+
+    [Fact]
     public void EveryStyleDrawsInBothLooks()
     {
         foreach (var style in Enum.GetValues<AppIconStyle>())

@@ -377,6 +377,7 @@ public static class SettingTitles
     public static string Title(this AppIconStyle value) => value switch
     {
         AppIconStyle.Checkmark => "Check",
+        AppIconStyle.Columns => "Cards",
         _ => value.ToString(),
     };
 

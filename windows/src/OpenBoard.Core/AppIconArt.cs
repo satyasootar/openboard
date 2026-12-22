@@ -11,13 +11,23 @@ public static class AppIconArt
     private sealed record Line((double X, double Y)[] Points, double Width, double Alpha) : Shape(Alpha);
     private sealed record Arc(double X, double Y, double R, double From, double To, double Width, double Alpha) : Shape(Alpha);
     private sealed record LeftHalf(double X, double Y, double R, double Alpha) : Shape(Alpha);
+    /// A line cut out of the shapes before it: the tile shows through.
+    private sealed record Cut((double X, double Y)[] Points, double Width) : Shape(1);
+
+    private static double Polyline((double X, double Y)[] points, double x, double y) =>
+        Enumerable.Range(0, points.Length - 1).Min(index => Segment(x, y, points[index], points[index + 1]));
 
     private static Shape[] Glyph(AppIconStyle style)
     {
         const double full = 1, soft = 0.5;
         return style switch
         {
-            AppIconStyle.Columns => new Shape[] { new Box(12, 12, 21, 76, 8, full), new Box(39.5, 12, 21, 52, 8, full), new Box(67, 12, 21, 30, 8, full) },
+            // OpenBoard's own mark (the style keeps its stored name): a card behind, a finished card in front.
+            AppIconStyle.Columns => new Shape[]
+            {
+                new Box(8, 14, 54, 40, 11, soft), new Box(34, 44, 58, 44, 12, full),
+                new Cut(new[] { (49.0, 66.0), (59.0, 76.0), (78.0, 56.0) }, 8),
+            },
             AppIconStyle.Roadmap => new Shape[] { new Box(10, 16, 46, 16, 8, full), new Box(28, 42, 50, 16, 8, full), new Box(50, 68, 40, 16, 8, soft) },
             AppIconStyle.Checkmark => new Shape[] { new Disc(50, 50, 38, full, 9), new Line(new[] { (32.0, 51.0), (45.0, 64.0), (69.0, 38.0) }, 10, full) },
             AppIconStyle.Stack => new Shape[] { new Box(24, 12, 52, 9, 4.5, 0.4), new Box(16, 26, 68, 10, 5, 0.7), new Box(8, 42, 84, 46, 11, full) },
@@ -71,7 +81,8 @@ public static class AppIconArt
         Box box => RoundBox(x, y, box.X, box.Y, box.W, box.H, box.R),
         Disc disc when disc.Stroke > 0 => Math.Abs(Math.Sqrt(Math.Pow(x - disc.X, 2) + Math.Pow(y - disc.Y, 2)) - disc.R) - disc.Stroke / 2,
         Disc disc => Math.Sqrt(Math.Pow(x - disc.X, 2) + Math.Pow(y - disc.Y, 2)) - disc.R,
-        Line line => Enumerable.Range(0, line.Points.Length - 1).Min(index => Segment(x, y, line.Points[index], line.Points[index + 1])) - line.Width / 2,
+        Line line => Polyline(line.Points, x, y) - line.Width / 2,
+        Cut cut => Polyline(cut.Points, x, y) - cut.Width / 2,
         Arc arc => ArcDistance(arc, x, y) - arc.Width / 2,
         LeftHalf half => Math.Max(Math.Sqrt(Math.Pow(x - half.X, 2) + Math.Pow(y - half.Y, 2)) - half.R, x - half.X),
         _ => double.MaxValue,
@@ -111,12 +122,13 @@ public static class AppIconArt
                 var tileCoverage = Math.Clamp(0.5 - RoundBox(px, py, origin, origin, tile, tile, radius), 0, 1);
                 if (tileCoverage <= 0) continue;
                 var gray = top + (bottom - top) * Math.Clamp((py - origin) / tile, 0, 1);
+                var paper = gray;
                 var gx = (px - glyphOrigin) * gridPerPixel;
                 var gy = (py - glyphOrigin) * gridPerPixel;
                 foreach (var shape in shapes)
                 {
                     var coverage = Math.Clamp(0.5 - Distance(shape, gx, gy) / gridPerPixel, 0, 1) * shape.Alpha;
-                    gray += (ink - gray) * coverage;
+                    gray += ((shape is Cut ? paper : ink) - gray) * coverage;
                 }
                 var value = (byte)Math.Round(Math.Clamp(gray, 0, 1) * 255);
                 var index = (row * size + column) * 4;
