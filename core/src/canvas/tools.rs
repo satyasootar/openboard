@@ -11,14 +11,14 @@ use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
 
 use super::layout::Direction;
-use super::{Applied, Canvas, Document, Edit, Node, images};
+use super::{Applied, Canvas, Document, Edit, Node, comments, images};
 use crate::agent::Tool;
 use crate::db;
 use crate::error::CoreError;
 use crate::model::Project;
 use crate::store::ProjectStore;
 
-type Args = Map<String, Value>;
+pub(super) type Args = Map<String, Value>;
 
 const NODE_HELP: &str = "A node is {type, text or label, …}: text {text: Markdown}; shape {text, shape: rectangle|rounded|ellipse|diamond}; table {label, rows: [[cell, …] or {cells: […], key: true}]}; image {file: absolute path, label}; group {label}; task {task: WEB-12}. Any node takes id (one is made when left out), color (indigo, blue, teal, green, yellow, orange, red, pink, purple, gray, or #rrggbb), group (the id of the group node it is in), and x, y, width, height: leave x and y out and the canvas places the node by its arrows; leave the size out and it fits the content.";
 const EDGE_HELP: &str = "An arrow is {from, to} (node ids) with optional id, label, fromSide and toSide (top, right, bottom, left), fromEnd and toEnd (none, arrow; an arrow at the end unless said), line (straight, elbow), color.";
@@ -110,6 +110,21 @@ pub const TOOLS: &[Tool] = &[
         schema: || json!({"type":"object", "properties":{"canvas":{"type":"string"}}, "required":["canvas"]}),
     },
     Tool {
+        name: "list_canvas_comments",
+        description: "The open comments of a canvas, oldest first: what a person asks to change. Each has its id, text, author, and what it is on: 'on' is the id of a node or arrow, with that node or arrow as the canvas has it now ('gone' when it was removed), or x and y for a spot; a comment with neither is about the whole canvas. Change the canvas with update_canvas, then resolve_canvas_comment. resolved: true adds the resolved ones with their replies.",
+        schema: || json!({"type":"object", "properties":{"canvas":{"type":"string"}, "resolved":{"type":"boolean", "description":"Also the resolved comments"}}, "required":["canvas"]}),
+    },
+    Tool {
+        name: "add_canvas_comment",
+        description: "Leave a comment on a canvas for a person or another agent: on a node or an arrow (on: its id), on a spot (x and y), or on the canvas as a whole.",
+        schema: || json!({"type":"object", "properties":{"canvas":{"type":"string"}, "text":{"type":"string", "description":"Markdown"}, "on":{"type":"string", "description":"The id of the node or arrow it is about"}, "x":{"type":"number"}, "y":{"type":"number"}}, "required":["canvas", "text"]}),
+    },
+    Tool {
+        name: "resolve_canvas_comment",
+        description: "Resolve a comment once the canvas has what it asked for, with a one-line reply that says what changed. reopen: true opens a resolved comment again.",
+        schema: || json!({"type":"object", "properties":{"canvas":{"type":"string"}, "comment":{"type":"integer", "description":"The comment's id from list_canvas_comments"}, "reply":{"type":"string"}, "reopen":{"type":"boolean"}}, "required":["canvas", "comment"]}),
+    },
+    Tool {
         name: "get_canvas_image",
         description: "Return the picture of one image node of a canvas, to look at it. node can be left out when the canvas has one image.",
         schema: || json!({"type":"object", "properties":{"canvas":{"type":"string"}, "node":{"type":"string", "description":"The image node's id"}}, "required":["canvas"]}),
@@ -138,6 +153,9 @@ pub(crate) fn call(store: &ProjectStore, tool: &str, args: &Args) -> Result<Valu
         "archive_canvas" => set_archived(store, args, true),
         "restore_canvas" => set_archived(store, args, false),
         "get_canvas_image" => image(store, args).map(|(about, _)| about),
+        "list_canvas_comments" => comments::list(store, args),
+        "add_canvas_comment" => comments::add(store, args),
+        "resolve_canvas_comment" => comments::resolve(store, args),
         "delete_canvas" => delete(store, args),
         "canvas_counts" => counts(store),
         "search_canvases" => search(store, args),
@@ -147,7 +165,7 @@ pub(crate) fn call(store: &ProjectStore, tool: &str, args: &Args) -> Result<Valu
 
 // MARK: Arguments
 
-fn text(args: &Args, key: &str) -> Option<String> {
+pub(super) fn text(args: &Args, key: &str) -> Option<String> {
     match args.get(key)? {
         Value::String(text) => Some(text.clone()),
         Value::Null => None,
@@ -155,13 +173,13 @@ fn text(args: &Args, key: &str) -> Option<String> {
     }
 }
 
-fn required(args: &Args, key: &str) -> Result<String, CoreError> {
+pub(super) fn required(args: &Args, key: &str) -> Result<String, CoreError> {
     text(args, key)
         .filter(|text| !text.trim().is_empty())
         .ok_or_else(|| CoreError::invalid(format!("'{key}' is required.")))
 }
 
-fn flag(args: &Args, key: &str) -> bool {
+pub(super) fn flag(args: &Args, key: &str) -> bool {
     args.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
@@ -232,12 +250,12 @@ fn project_for(conn: &Connection, wanted: &str) -> Result<Project, CoreError> {
         })
 }
 
-fn canvas_key(project: &Project, canvas: &Canvas) -> String {
+pub(super) fn canvas_key(project: &Project, canvas: &Canvas) -> String {
     format!("{}-C{}", project.key, canvas.number)
 }
 
 /// `WEB-C1`, or a canvas's id in the store, to the canvas and its project.
-fn find(conn: &Connection, wanted: &str) -> Result<(Canvas, Project), CoreError> {
+pub(super) fn find(conn: &Connection, wanted: &str) -> Result<(Canvas, Project), CoreError> {
     let wanted = wanted.trim();
     if let Some(canvas) = super::by_id(conn, wanted)? {
         let project = db::project(conn, &canvas.project_id)?;
@@ -294,7 +312,7 @@ fn canvas_json(project: &Project, canvas: &Canvas) -> Value {
 
 /// A node as callers get it: a task node names its work item as people do, with its title and
 /// status as they are now.
-fn node_json(conn: &Connection, node: &Node) -> Value {
+pub(super) fn node_json(conn: &Connection, node: &Node) -> Value {
     let mut value = serde_json::to_value(node).unwrap_or_default();
     if node.kind == "task" {
         match db::task(conn, &node.task).ok().and_then(|task| Some((db::project(conn, &task.project_id).ok()?, task))) {
@@ -636,7 +654,7 @@ fn create(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     })
 }
 
-fn open(conn: &Connection, args: &Args) -> Result<(Canvas, Project), CoreError> {
+pub(super) fn open(conn: &Connection, args: &Args) -> Result<(Canvas, Project), CoreError> {
     let (canvas, project) = find(conn, &required(args, "canvas")?)?;
     if canvas.archived_at.is_some() {
         let key = canvas_key(&project, &canvas);
@@ -796,6 +814,30 @@ pub(crate) fn parse(
                 "canvas-archive" => "archive_canvas",
                 _ => "restore_canvas",
             }
+        }
+        "canvas-comments" => {
+            exactly(1, "canvas-comments <ID> [--all]")?;
+            options.insert("canvas".into(), json!(positional[0]));
+            if let Some(all) = options.remove("all") {
+                options.insert("resolved".into(), all);
+            }
+            "list_canvas_comments"
+        }
+        "canvas-comment" => {
+            if positional.len() < 2 {
+                return Err(CoreError::invalid(
+                    "Usage: openboard canvas-comment <ID> <TEXT> [--on NODE | --x N --y N]",
+                ));
+            }
+            options.insert("canvas".into(), json!(positional[0]));
+            options.insert("text".into(), json!(positional[1..].join(" ")));
+            "add_canvas_comment"
+        }
+        "canvas-resolve" => {
+            exactly(2, "canvas-resolve <ID> <COMMENT> [--reply …] [--reopen]")?;
+            options.insert("canvas".into(), json!(positional[0]));
+            options.insert("comment".into(), json!(positional[1]));
+            "resolve_canvas_comment"
         }
         "canvas-delete" => {
             exactly(1, "canvas-delete <ID> --yes")?;
@@ -1286,5 +1328,121 @@ mod tests {
         assert_eq!(answer["result"]["content"][0]["text"], "'name' is required.");
         let error = command(&store, &["canvas-edit", "WEB-C1", "--colour", "x"]).unwrap_err().to_string();
         assert!(error.contains("has no --colour"), "{error}");
+    }
+
+    #[test]
+    fn comments_come_with_what_they_are_on_are_resolved_with_a_reply_and_counted() {
+        let store = store();
+        flow(&store);
+        let web = store.projects(false).unwrap().into_iter().find(|project| project.key == "WEB").unwrap();
+        // The person writes in the app (no actor), on a node, on an arrow, on a spot, and on the canvas.
+        store.set_actor("");
+        let first = run(
+            &store,
+            "add_canvas_comment",
+            json!({ "canvas": "WEB-C1", "text": " Ask for the address first ", "on": "pay" }),
+        )
+        .unwrap();
+        assert_eq!(
+            (&first["id"], &first["text"], &first["author"]),
+            (&json!(1), &json!("Ask for the address first"), &json!(""))
+        );
+        assert_eq!(first["node"]["text"], "Paid?");
+        run(&store, "add_canvas_comment", json!({ "canvas": "WEB-C1", "text": "Say what 'yes' means", "on": "e2" }))
+            .unwrap();
+        command(
+            &store,
+            &["canvas-comment", "WEB-C1", "Something", "is", "missing", "here", "--x", "400", "--y", "-20.4"],
+        )
+        .unwrap();
+        run(&store, "add_canvas_comment", json!({ "canvas": "WEB-C1", "text": "Too wide" })).unwrap();
+        for (args, says) in [
+            (json!({ "canvas": "WEB-C1", "text": "x", "on": "nowhere" }), "WEB-C1 has no node or arrow 'nowhere'"),
+            (json!({ "canvas": "WEB-C1", "text": "x", "x": 5 }), "takes both 'x' and 'y'"),
+            (json!({ "canvas": "WEB-C1", "text": "  " }), "'text' is required"),
+            (json!({ "canvas": "WEB-C1", "text": "x".repeat(4_001) }), "4000 characters at most"),
+            (json!({ "canvas": "WEB-C9", "text": "x" }), "No canvas WEB-C9"),
+        ] {
+            let error = run(&store, "add_canvas_comment", args).unwrap_err().to_string();
+            assert!(error.contains(says), "{error}");
+        }
+
+        // The agent reads the open ones in one call, each with what it is on.
+        store.set_actor("codex");
+        let open = command(&store, &["canvas-comments", "WEB-C1"]).unwrap();
+        assert_eq!((&open["canvas"], &open["name"]), (&json!("WEB-C1"), &json!("Checkout flow")));
+        let comments = open["comments"].as_array().unwrap();
+        assert_eq!(comments.len(), 4);
+        assert_eq!((&comments[0]["on"], &comments[0]["node"]["shape"]), (&json!("pay"), &json!("diamond")));
+        assert_eq!((&comments[1]["arrow"]["fromNode"], &comments[1]["arrow"]["label"]), (&json!("pay"), &json!("yes")));
+        assert_eq!(
+            (&comments[2]["x"], &comments[2]["y"], &comments[2]["text"]),
+            (&json!(400), &json!(-20), &json!("Something is missing here"))
+        );
+        assert!(comments[3].get("on").is_none() && comments[3].get("x").is_none());
+        assert_eq!(run(&store, "list_canvases", json!({ "project": "WEB" })).unwrap()[0]["open_comments"], 4);
+        assert_eq!(run(&store, "canvas_counts", json!({})).unwrap()[&web.id]["open_comments"], 4);
+
+        // It changes the canvas and resolves the comment with a line of reply. The canvas's History
+        // has the change, not the comments.
+        run(&store, "update_canvas", json!({ "canvas": "WEB-C1", "remove_nodes": ["pay"] })).unwrap();
+        let resolved = command(&store, &["canvas-resolve", "WEB-C1", "1", "--reply", "Took the step out"]).unwrap();
+        assert_eq!(
+            (&resolved["resolved"], &resolved["resolved_by"], &resolved["reply"], &resolved["gone"]),
+            (&json!(true), &json!("codex"), &json!("Took the step out"), &json!(true))
+        );
+        let open = run(&store, "list_canvas_comments", json!({ "canvas": "WEB-C1" })).unwrap();
+        assert_eq!(open["comments"].as_array().unwrap().len(), 3);
+        // The arrow went with its node: its comment says so.
+        assert_eq!(open["comments"][0]["gone"], true);
+        let all = command(&store, &["canvas-comments", "WEB-C1", "--all"]).unwrap();
+        assert_eq!(all["comments"].as_array().unwrap().len(), 4);
+        assert_eq!(run(&store, "canvas_counts", json!({})).unwrap()[&web.id]["open_comments"], 3);
+        let history = run(&store, "get_canvas", json!({ "canvas": "WEB-C1", "view": "history" })).unwrap();
+        assert_eq!(history["history"].as_array().unwrap().len(), 2);
+
+        // Reopened, the reply stays; resolving again without one keeps it.
+        let reopened =
+            run(&store, "resolve_canvas_comment", json!({ "canvas": "WEB-C1", "comment": 1, "reopen": true })).unwrap();
+        assert!(reopened.get("resolved").is_none());
+        assert_eq!(reopened["reply"], "Took the step out");
+        let again = run(&store, "resolve_canvas_comment", json!({ "canvas": "WEB-C1", "comment": "1" })).unwrap();
+        assert_eq!((&again["resolved"], &again["reply"]), (&json!(true), &json!("Took the step out")));
+        let error = run(&store, "resolve_canvas_comment", json!({ "canvas": "WEB-C1", "comment": 99 })).unwrap_err();
+        assert!(error.to_string().contains("WEB-C1 has no comment 99"), "{error}");
+        let error = run(&store, "resolve_canvas_comment", json!({ "canvas": "WEB-C1" })).unwrap_err();
+        assert!(error.to_string().contains("'comment' is required"), "{error}");
+
+        // Comments travel in the export file, resolved or not, and go with their canvas.
+        let copy = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        copy.import_json(store.export_json().unwrap(), crate::ImportMode::Replace).unwrap();
+        let there = run(&copy, "list_canvas_comments", json!({ "canvas": "WEB-C1", "resolved": true })).unwrap();
+        let texts = |answer: &Value| -> Vec<Value> {
+            answer["comments"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|comment| json!([comment["text"], comment["resolved_by"], comment["reply"], comment["on"]]))
+                .collect()
+        };
+        assert_eq!(
+            texts(&there),
+            texts(&all)
+                .iter()
+                .enumerate()
+                .map(|(index, comment)| {
+                    // Only the first is resolved now; `all` was read before it was reopened and resolved again.
+                    if index == 0 {
+                        json!(["Ask for the address first", "codex", "Took the step out", "pay"])
+                    } else {
+                        comment.clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+        );
+        run(&store, "delete_canvas", json!({ "canvas": "WEB-C1" })).unwrap();
+        let left: i64 =
+            store.connection().query_row("SELECT COUNT(*) FROM canvas_comment", [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0);
     }
 }

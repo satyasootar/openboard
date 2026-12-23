@@ -15,12 +15,15 @@ namespace OpenBoard.App;
 
 // The Canvas tab (OB-44): the project's canvases as cards, and one canvas drawn with pan and zoom.
 // `CanvasPlan` and `CanvasView` in Core decide the geometry (what is in view, where an arrow runs,
-// what is under the pointer); this file only draws. Read-only so far.
+// what is under the pointer, where a comment's marker sits); this file only draws. Nodes are
+// read-only so far; comments are written here.
 public sealed partial class ProjectView
 {
     // The open canvas's page is kept between renders, so pan and zoom survive a reload, and a
     // reload builds again only the nodes that changed.
-    private ContentControl? canvasRoot;
+    private Grid? canvasRoot;
+    /// What takes the keyboard for the canvas itself: the surface's host, beside the comments panel.
+    private ContentControl canvasFocus = null!;
     private Grid canvasSurface = null!;
     private Canvas canvasWorld = null!;
     private Canvas canvasEdgeLayer = null!;
@@ -39,6 +42,18 @@ public sealed partial class ProjectView
     private string? canvasSelectedId;
     private TextBlock? canvasZoomText;
     private (Point Start, CanvasView View, bool Moved)? canvasDrag;
+    // Comments: markers on the canvas, and a panel beside it whose text box is kept, so a reload
+    // while typing changes the list under it and not the box.
+    private Canvas canvasMarkerLayer = null!;
+    private Border canvasCommentsPanel = null!;
+    private StackPanel canvasCommentsList = null!;
+    private TextBox canvasCommentBox = null!;
+    private TextBlock canvasCommentsTitle = null!;
+    private TextBlock canvasCommentTarget = null!;
+    private bool canvasCommentsShown;
+    private bool canvasShowResolved;
+    /// A spot picked with a right-click, for the next comment; null is the selected node, or the whole canvas.
+    private CanvasPoint? canvasCommentSpot;
 
     private void RenderCanvas(Project project, bool keepScroll)
     {
@@ -77,6 +92,10 @@ public sealed partial class ProjectView
             var card = Ui.Card(Ui.Column(10,
                 Ui.Columns("auto,*,auto", Icons.Of(LineIcon.Canvas, Ui.TextSecondary).Margin(0, 0, 8, 0), name, Ui.Caption(canvas.Id).Margin(8, 0, 0, 0)),
                 Ui.Caption(CanvasPlan.Counts(canvas)),
+                canvas.OpenComments > 0
+                    ? Ui.Text($"{canvas.OpenComments} open {(canvas.OpenComments == 1 ? "comment" : "comments")}", 13, FontWeights.SemiBold, Ui.AccentText)
+                        .Id($"canvas-card-comments-{canvas.Id}")
+                    : null,
                 made,
                 open));
             card.Id($"canvas-card-{canvas.Id}", canvas.Name);
@@ -108,6 +127,12 @@ public sealed partial class ProjectView
             ? Ui.IconButton("\uE72B", "All canvases", () => Model.OpenCanvasId = null, 14)
             : Ui.Button("All canvases", () => Model.OpenCanvasId = null, glyph: "\uE72B");
         actions.Children.Add(back.Id("canvas-back", "All canvases"));
+        var waiting = canvasBoard?.OpenComments ?? 0;
+        var comments = compact
+            ? Ui.IconButton("\uE90A", "Comments", CanvasToggleComments, 14)
+            : Ui.Button(waiting > 0 ? $"Comments ({waiting})" : "Comments", CanvasToggleComments, glyph: "\uE90A");
+        actions.Children.Add(comments.Tip(waiting > 0 ? $"{waiting} open {(waiting == 1 ? "comment" : "comments")}" : "Comments on this canvas")
+            .Id("canvas-comments-toggle", waiting > 0 ? $"Comments, {waiting} open" : "Comments"));
         actions.Children.Add(Ui.IconButton("\uE71F", "Zoom out (-)", () => CanvasZoom(1 / CanvasView.Step), 14).Id("canvas-zoom-out", "Zoom out"));
         canvasZoomText = Ui.Text(CanvasZoomLabel(), 12.5, FontWeights.SemiBold).Id("canvas-zoom-text");
         var level = Ui.Subtle(canvasZoomText, () => CanvasZoom(1 / canvasView.Scale));
@@ -133,9 +158,12 @@ public sealed partial class ProjectView
             Visibility = Visibility.Collapsed,
         };
         Canvas.SetZIndex(canvasSelection, 300);
+        canvasMarkerLayer = new Canvas { IsHitTestVisible = false };
+        Canvas.SetZIndex(canvasMarkerLayer, 400);
         canvasWorld = new Canvas { RenderTransform = canvasTransform, IsHitTestVisible = false };
         canvasWorld.Children.Add(canvasEdgeLayer);
         canvasWorld.Children.Add(canvasSelection);
+        canvasWorld.Children.Add(canvasMarkerLayer);
         // A background, or the pointer passes through where no node is.
         canvasSurface = new Grid { Background = Ui.Transparent };
         canvasSurface.Children.Add(canvasWorld);
@@ -158,8 +186,29 @@ public sealed partial class ProjectView
             if (CanvasNodeAt(at) is { Kind: "task", Missing: false } node && Model.Tasks.FirstOrDefault(task => task.Id == node.TaskId) is { } task)
                 Model.Open(task);
         };
+        // A right-click picks what the next comment is on: the node under it, or that spot.
+        canvasSurface.RightTapped += (_, e) =>
+        {
+            var at = e.GetPosition(canvasSurface);
+            if (CanvasNodeAt(at) is { } node)
+            {
+                canvasSelectedId = node.Id;
+                canvasCommentSpot = null;
+            }
+            else
+            {
+                canvasSelectedId = null;
+                var spot = canvasView.ToCanvas(at.X, at.Y);
+                canvasCommentSpot = new CanvasPoint(Math.Round(spot.X), Math.Round(spot.Y));
+            }
+            CanvasShowSelection();
+            if (!canvasCommentsShown) CanvasToggleComments();
+            else CanvasRenderComments();
+            canvasCommentBox.Focus(FocusState.Programmatic);
+            e.Handled = true;
+        };
         // The page itself takes the keyboard: arrows pan, plus and minus zoom, Home fits.
-        canvasRoot = new ContentControl
+        canvasFocus = new ContentControl
         {
             Content = canvasSurface,
             IsTabStop = true,
@@ -167,7 +216,54 @@ public sealed partial class ProjectView
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
         };
-        canvasRoot.KeyDown += CanvasKey;
+        canvasFocus.KeyDown += CanvasKey;
+
+        canvasCommentsTitle = Ui.BodyStrong("Comments");
+        canvasCommentTarget = Ui.Caption("");
+        canvasCommentTarget.TextTrimming = TextTrimming.CharacterEllipsis;
+        canvasCommentBox = new TextBox
+        {
+            PlaceholderText = "What should change?",
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MaxHeight = 140,
+        }.Id("canvas-comment-input", "New comment");
+        // Ctrl+Enter sends it; Enter alone is a new line.
+        canvasCommentBox.KeyDown += (_, e) =>
+        {
+            if (e.Key != VirtualKey.Enter || !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+            CanvasAddComment();
+            e.Handled = true;
+        };
+        var add = Ui.Button("Comment", CanvasAddComment, accent: true).Tip("Add the comment (Ctrl+Enter)").Id("canvas-comment-add", "Add comment");
+        var resolved = new CheckBox { Content = "Show resolved", MinWidth = 0 }.Id("canvas-comments-resolved");
+        resolved.Checked += (_, _) => { canvasShowResolved = true; CanvasRenderComments(); };
+        resolved.Unchecked += (_, _) => { canvasShowResolved = false; CanvasRenderComments(); };
+        canvasCommentsList = new StackPanel { Spacing = 8 };
+        var list = Ui.Scroll(canvasCommentsList);
+        list.Margin = new Thickness(0, 10, 0, 0);
+        var panel = Ui.Rows("auto,auto,auto,auto,*",
+            canvasCommentsTitle,
+            canvasCommentTarget.Margin(0, 8, 0, 4),
+            canvasCommentBox,
+            Ui.Columns("*,auto", resolved, add).Margin(0, 8, 0, 0),
+            list);
+        canvasCommentsPanel = new Border
+        {
+            Width = 300,
+            BorderThickness = new Thickness(1, 0, 0, 0),
+            Padding = new Thickness(14, 12, 14, 12),
+            Visibility = Visibility.Collapsed,
+            Child = panel,
+        }.Id("canvas-comments", "Comments");
+        Cursors.Watch(canvasCommentsPanel);
+
+        canvasRoot = new Grid();
+        canvasRoot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        canvasRoot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        canvasRoot.Children.Add(canvasFocus);
+        Grid.SetColumn(canvasCommentsPanel, 1);
+        canvasRoot.Children.Add(canvasCommentsPanel);
     }
 
     private void CanvasShow(CanvasBoard board)
@@ -180,6 +276,8 @@ public sealed partial class ProjectView
         {
             CanvasForget();
             canvasSelectedId = null;
+            canvasCommentSpot = null;
+            canvasCommentBox.Text = "";
             canvasFitPending = true;
         }
         if (canvasDark != Ui.IsDark)
@@ -190,7 +288,8 @@ public sealed partial class ProjectView
         }
         if (canvasFitPending) CanvasFit();
         else if (reread || canvasRealized is null) CanvasApplyView(again: true);
-        // The header was drawn before the canvas was read: its name and zoom are known now.
+        CanvasRenderComments();
+        // The header was drawn before the canvas was read: its name, zoom, and comments are known now.
         if (other && Model.SelectedProject is { } project) RenderHeader(project);
     }
 
@@ -571,7 +670,7 @@ public sealed partial class ProjectView
     {
         var point = e.GetCurrentPoint(canvasSurface);
         if (!point.Properties.IsLeftButtonPressed && !point.Properties.IsMiddleButtonPressed) return;
-        canvasRoot?.Focus(FocusState.Pointer);
+        canvasFocus.Focus(FocusState.Pointer);
         if (!canvasSurface.CapturePointer(e.Pointer)) return;
         canvasDrag = (point.Position, canvasView, false);
         e.Handled = true;
@@ -597,7 +696,9 @@ public sealed partial class ProjectView
         canvasSurface.ReleasePointerCapture(e.Pointer);
         if (drag.Moved) return;
         canvasSelectedId = CanvasNodeAt(e.GetCurrentPoint(canvasSurface).Position)?.Id;
+        canvasCommentSpot = null;
         CanvasShowSelection();
+        CanvasShowCommentTarget();
     }
 
     /// The wheel pans (Shift, or a tilted wheel, sideways); with Ctrl it zooms on the pointer, which
@@ -664,5 +765,125 @@ public sealed partial class ProjectView
         Canvas.SetLeft(canvasSelection, node.X - 4);
         Canvas.SetTop(canvasSelection, node.Y - 4);
         canvasSelection.Visibility = Visibility.Visible;
+    }
+
+    // MARK: Comments
+
+    private void CanvasToggleComments()
+    {
+        if (canvasRoot is null) return;
+        canvasCommentsShown = !canvasCommentsShown;
+        canvasCommentsPanel.Visibility = canvasCommentsShown ? Visibility.Visible : Visibility.Collapsed;
+        CanvasRenderComments();
+    }
+
+    /// What the next comment is on, in words, and as the core takes it.
+    private (string On, CanvasPoint? Spot, string Says) CanvasCommentOn()
+    {
+        if (canvasCommentSpot is { } spot) return ("", spot, "On the spot you picked");
+        if (canvasSelectedId is { } id && canvasById.TryGetValue(id, out var node)) return (id, null, $"On {node.Spoken}");
+        return ("", null, "On the whole canvas. Select a node, or right-click a spot, to pin it.");
+    }
+
+    private void CanvasShowCommentTarget()
+    {
+        canvasCommentTarget.Text = CanvasCommentOn().Says;
+        canvasCommentTarget.Foreground = Ui.TextSecondary;
+    }
+
+    private void CanvasAddComment()
+    {
+        var (on, spot, _) = CanvasCommentOn();
+        if (!Model.Canvases.AddComment(canvasCommentBox.Text, on, spot)) return;
+        canvasCommentBox.Text = "";
+        canvasCommentSpot = null;
+    }
+
+    /// The markers on the canvas and the panel's list, from one read of the comments. They are read
+    /// only when there is something to show: open comments, or the open panel.
+    private void CanvasRenderComments()
+    {
+        if (canvasBoard is not { } board) return;
+        canvasCommentsPanel.BorderBrush = Ui.Divider;
+        canvasCommentsTitle.Foreground = Ui.TextPrimary;
+        CanvasShowCommentTarget();
+        var all = canvasCommentsShown || board.OpenComments > 0 ? Model.Canvases.Comments : Array.Empty<CanvasComment>();
+
+        canvasMarkerLayer.Children.Clear();
+        var open = all.Where(comment => !comment.Resolved).ToList();
+        foreach (var group in open.Select(comment => (Comment: comment, At: CanvasPlan.Marker(comment, board, canvasById)))
+            .Where(pinned => pinned.At is not null).GroupBy(pinned => pinned.At!.Value))
+        {
+            var count = group.Count();
+            var marker = new Border
+            {
+                Width = 22,
+                Height = 22,
+                CornerRadius = new CornerRadius(11),
+                Background = Ui.Accent,
+                BorderBrush = Ui.Solid(CanvasBase()),
+                BorderThickness = new Thickness(1.5),
+                Child = Ui.Text(count.ToString(), 11, FontWeights.SemiBold, Ui.OnAccent).Center(),
+            }.Id($"canvas-comment-marker-{group.First().Comment.Id}", $"{count} open {(count == 1 ? "comment" : "comments")}: {group.First().Comment.Text}");
+            Canvas.SetLeft(marker, group.Key.X - 11);
+            Canvas.SetTop(marker, group.Key.Y - 11);
+            canvasMarkerLayer.Children.Add(marker);
+        }
+
+        if (!canvasCommentsShown) return;
+        canvasCommentsTitle.Text = open.Count > 0 ? $"Comments ({open.Count} open)" : "Comments";
+        canvasCommentsList.Children.Clear();
+        var shown = canvasShowResolved ? open.Concat(all.Where(comment => comment.Resolved)).ToList() : open;
+        if (shown.Count == 0)
+        {
+            canvasCommentsList.Children.Add(Ui.Text(all.Count > 0 ? "No open comments." : "No comments yet. A comment tells an agent what to change here; it answers by changing the canvas and resolving the comment.",
+                13, null, Ui.TextSecondary, wrap: true).Id("canvas-comments-empty"));
+            return;
+        }
+        foreach (var comment in shown) canvasCommentsList.Children.Add(CanvasCommentCard(comment, board));
+    }
+
+    private FrameworkElement CanvasCommentCard(CanvasComment comment, CanvasBoard board)
+    {
+        static string Who(string actor) => actor.Length > 0 ? actor : "You";
+        var head = Ui.Columns("auto,*,auto",
+            AgentMarks.Mark(Model, comment.Author, 14, quiet: true).Margin(0, 0, 6, 0),
+            Ui.Text(Who(comment.Author), 12.5, FontWeights.SemiBold),
+            Ui.Caption(Day.Relative(comment.CreatedAt)).Margin(8, 0, 0, 0));
+        var about = Ui.Caption(CanvasPlan.About(comment, board, canvasById));
+        about.TextTrimming = TextTrimming.CharacterEllipsis;
+        var text = Ui.Text(comment.Text, 13.5, null, null, wrap: true);
+        text.IsTextSelectionEnabled = true;
+        Border? reply = null;
+        if (comment.Reply.Length > 0)
+        {
+            reply = new Border
+            {
+                BorderBrush = Ui.Accent,
+                BorderThickness = new Thickness(2, 0, 0, 0),
+                Padding = new Thickness(8, 0, 0, 0),
+                Child = Ui.Text($"{Who(comment.ResolvedBy)}: {comment.Reply}", 13, null, Ui.TextSecondary, wrap: true),
+            };
+        }
+        var buttons = Ui.Row(6);
+        buttons.Children.Add(comment.Resolved
+            ? Ui.Button("Reopen", () => Model.Canvases.Resolve(comment.Id, reopen: true)).Id($"canvas-comment-reopen-{comment.Id}", "Reopen comment")
+            : Ui.Button("Resolve", () => Model.Canvases.Resolve(comment.Id)).Id($"canvas-comment-resolve-{comment.Id}", "Resolve comment"));
+        if (CanvasPlan.Marker(comment, board, canvasById) is { } at)
+        {
+            buttons.Children.Add(Ui.Button("Show", () =>
+            {
+                // Bring what it is on to the middle of the page, and select the node.
+                canvasSelectedId = canvasById.ContainsKey(comment.On) ? comment.On : null;
+                canvasCommentSpot = null;
+                canvasView = canvasView.CenteredOn(new CanvasBox(at.X, at.Y, 0, 0), canvasSurface.ActualWidth, canvasSurface.ActualHeight);
+                CanvasApplyView();
+                CanvasShowSelection();
+                CanvasShowCommentTarget();
+            }).Id($"canvas-comment-show-{comment.Id}", "Show on the canvas"));
+        }
+        var card = Ui.Card(Ui.Column(6, head, about, text, reply, buttons), 10, 6);
+        if (comment.Resolved) card.Opacity = 0.72;
+        return card.Id($"canvas-comment-{comment.Id}", $"{(comment.Resolved ? "Resolved comment" : "Comment")} by {Who(comment.Author)}: {comment.Text}");
     }
 }

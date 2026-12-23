@@ -2053,7 +2053,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             let key = name.replace('-', "_");
             match key.as_str() {
                 "all" | "top" | "yes" | "archived" | "force" | "replace" | "follow" | "blocked" | "clear"
-                | "history" | "outline" | "reopen" => {
+                | "history" | "outline" | "reopen" | "resolved" => {
                     options.insert(key, json!(true));
                 }
                 "no_due" => {
@@ -3281,6 +3281,9 @@ mod tests {
                 "duplicate_canvas",
                 "archive_canvas",
                 "restore_canvas",
+                "list_canvas_comments",
+                "add_canvas_comment",
+                "resolve_canvas_comment",
                 "get_canvas_image"
             ]
         );

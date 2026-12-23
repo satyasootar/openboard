@@ -298,6 +298,77 @@ public sealed class CanvasTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal("ER diagram", model.Canvases.Open?.Name);
     }
 
+    [Fact]
+    public void CommentsAreCountedListedWithWhatTheyAreOnAndResolved()
+    {
+        using var temp = new TempStore();
+        var web = temp.Store.CreateProject("Website");
+        var flow = Make(temp.Store, web, "Checkout flow", 3);
+        var model = temp.Model();
+        model.Destination = Destination.Project(web.Id);
+        model.ProjectTab = ProjectTab.Canvas;
+        Assert.Empty(model.Canvases.Comments);
+        Assert.False(model.Canvases.AddComment("No canvas is open"));
+        model.OpenCanvasId = flow.Id;
+        var board = model.Canvases.Open!;
+        var arrow = board.Edges[1];
+
+        Assert.False(model.Canvases.AddComment("   "));
+        Assert.True(model.Canvases.AddComment("Ask for the address first", on: "n1"));
+        Assert.True(model.Canvases.AddComment("Say when this happens", on: arrow.Id));
+        Assert.True(model.Canvases.AddComment("Something is missing here", spot: new CanvasPoint(400.4, -20)));
+        Assert.True(model.Canvases.AddComment("Too wide"));
+        // A node that isn't there is refused by the core, and the app says why.
+        Assert.False(model.Canvases.AddComment("Lost", on: "nowhere"));
+        Assert.Contains("no node or arrow 'nowhere'", model.ErrorMessage);
+        model.ErrorMessage = null;
+
+        var comments = model.Canvases.Comments;
+        Assert.Equal(new[] { "Ask for the address first", "Say when this happens", "Something is missing here", "Too wide" }, comments.Select(comment => comment.Text));
+        Assert.All(comments, comment => Assert.Equal("", comment.Author));
+        Assert.Equal(4, model.Canvases.Counts(web.Id).OpenComments);
+        Assert.Equal(4, model.Canvases.List(web)[0].OpenComments);
+        Assert.Equal(4, model.Canvases.Open!.OpenComments);
+
+        board = model.Canvases.Open!;
+        var byId = CanvasPlan.ById(board.Nodes);
+        var n1 = byId["n1"];
+        Assert.Equal(new CanvasPoint(n1.Box.Right, n1.Y), CanvasPlan.Marker(comments[0], board, byId));
+        Assert.Equal(CanvasPlan.Middle(CanvasPlan.Route(arrow, byId[arrow.From].Box, byId[arrow.To].Box)), CanvasPlan.Marker(comments[1], board, byId));
+        Assert.Equal(new CanvasPoint(400, -20), CanvasPlan.Marker(comments[2], board, byId));
+        Assert.Null(CanvasPlan.Marker(comments[3], board, byId));
+        Assert.Equal("On Box: Step 1 of Checkout flow", CanvasPlan.About(comments[0], board, byId));
+        Assert.Equal("On the arrow from Step 1 of Checkout flow to Step 2 of Checkout flow", CanvasPlan.About(comments[1], board, byId));
+        Assert.Equal("On a spot", CanvasPlan.About(comments[2], board, byId));
+        Assert.Equal("On the whole canvas", CanvasPlan.About(comments[3], board, byId));
+
+        // An agent takes the node out and resolves the comment with a reply: the app shows both.
+        using (var agent = ProjectStore.Open(temp.Path))
+        {
+            agent.Canvas<CanvasInfo>("update_canvas", new { canvas = flow.Id, remove_nodes = new[] { "n1" } });
+            agent.Canvas<CanvasComment>("resolve_canvas_comment", new { canvas = flow.Id, comment = comments[0].Id, reply = "Took the step out" });
+        }
+        Assert.True(model.PollOutsideChanges());
+        comments = model.Canvases.Comments;
+        Assert.True(comments[0].Resolved && comments[0].Gone);
+        Assert.Equal("Took the step out", comments[0].Reply);
+        // The arrow went with the node.
+        Assert.True(comments[1].Gone && !comments[1].Resolved);
+        board = model.Canvases.Open!;
+        Assert.Equal("On something removed since", CanvasPlan.About(comments[1], board, CanvasPlan.ById(board.Nodes)));
+        Assert.Null(CanvasPlan.Marker(comments[1], board, CanvasPlan.ById(board.Nodes)));
+        Assert.Equal(3, model.Canvases.Counts(web.Id).OpenComments);
+
+        // Resolve and reopen from the app.
+        Assert.True(model.Canvases.Resolve(comments[3].Id));
+        Assert.Equal(2, model.Canvases.Counts(web.Id).OpenComments);
+        Assert.True(model.Canvases.Comments[3].Resolved);
+        Assert.True(model.Canvases.Resolve(comments[0].Id, reopen: true));
+        Assert.False(model.Canvases.Comments[0].Resolved);
+        Assert.Equal("Took the step out", model.Canvases.Comments[0].Reply);
+        Assert.Equal(3, model.Canvases.Open!.OpenComments);
+    }
+
     /// The data side of the ticket's speed numbers (the drawing needs the app on screen): what the
     /// Canvas tab reads for 100 canvases, and what opening a 200-node canvas reads and plans.
     [Fact]

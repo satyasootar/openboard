@@ -21,6 +21,7 @@ use serde_json::{Map, Value, json};
 use crate::db;
 use crate::error::CoreError;
 
+pub(crate) mod comments;
 pub(crate) mod images;
 pub(crate) mod layout;
 pub(crate) mod tools;

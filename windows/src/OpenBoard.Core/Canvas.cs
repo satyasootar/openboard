@@ -123,6 +123,31 @@ public sealed record CanvasBoard
     public string ImageFolder { get; set; } = "";
 }
 
+/// A comment on a canvas: what a person asks an agent to change, open until resolved.
+public sealed record CanvasComment
+{
+    public long Id { get; set; }
+    public string Text { get; set; } = "";
+    /// Who wrote it: an agent's name, or "" for the app.
+    public string Author { get; set; } = "";
+    public long CreatedAt { get; set; }
+    /// The id of the node or arrow it is pinned to; "" for a spot or the whole canvas.
+    public string On { get; set; } = "";
+    public double? X { get; set; }
+    public double? Y { get; set; }
+    /// What it was pinned to has been removed since.
+    public bool Gone { get; set; }
+    public bool Resolved { get; set; }
+    public string ResolvedBy { get; set; } = "";
+    public string Reply { get; set; } = "";
+}
+
+/// The core's `list_canvas_comments`.
+public sealed record CanvasCommentList
+{
+    public List<CanvasComment> Comments { get; set; } = new();
+}
+
 public readonly record struct CanvasPoint(double X, double Y);
 
 public readonly record struct CanvasBox(double X, double Y, double Width, double Height)
@@ -363,6 +388,32 @@ public static class CanvasPlan
         return box.Grown(12);
     }
 
+    /// Where a comment's marker sits: the top right corner of its node, the middle of its arrow, or
+    /// its spot. Null for a comment on the whole canvas and for one whose node or arrow is gone:
+    /// those are in the list only.
+    public static CanvasPoint? Marker(CanvasComment comment, CanvasBoard board, IReadOnlyDictionary<string, CanvasNode> byId)
+    {
+        if (comment.On.Length == 0) return comment is { X: { } x, Y: { } y } ? new CanvasPoint(x, y) : null;
+        if (byId.TryGetValue(comment.On, out var node)) return new CanvasPoint(node.Box.Right, node.Y);
+        if (board.Edges.FirstOrDefault(edge => edge.Id == comment.On) is { } arrow
+            && byId.TryGetValue(arrow.From, out var from) && byId.TryGetValue(arrow.To, out var to))
+            return Middle(Route(arrow, from.Box, to.Box));
+        return null;
+    }
+
+    /// What a comment is on, in words.
+    public static string About(CanvasComment comment, CanvasBoard board, IReadOnlyDictionary<string, CanvasNode> byId)
+    {
+        if (comment.On.Length == 0) return comment.X is not null && comment.Y is not null ? "On a spot" : "On the whole canvas";
+        if (byId.TryGetValue(comment.On, out var node)) return $"On {node.Spoken}";
+        if (board.Edges.FirstOrDefault(edge => edge.Id == comment.On) is { } arrow)
+        {
+            string End(string id) => byId.TryGetValue(id, out var end) && end.Says.Trim().Length > 0 ? end.Says.Trim() : id;
+            return $"On the arrow from {End(arrow.From)} to {End(arrow.To)}";
+        }
+        return "On something removed since";
+    }
+
     /// A table node's rows: the cells of each and whether it is a key row.
     public static List<(IReadOnlyList<string> Cells, bool Key)> Rows(CanvasNode node)
     {
@@ -407,6 +458,7 @@ public sealed class CanvasModel
     private (string ProjectId, List<CanvasInfo> List)? listed;
     private CanvasBoard? board;
     private bool stale;
+    private (string CanvasId, List<CanvasComment> List)? comments;
 
     /// How many documents were read: a list or a count reads none.
     public int DocumentReads { get; private set; }
@@ -418,6 +470,7 @@ public sealed class CanvasModel
         {
             counts = null;
             listed = null;
+            comments = null;
             stale = true;
         };
         // Another project has other canvases: its tab opens on the list.
@@ -456,6 +509,40 @@ public sealed class CanvasModel
             if (board is null || board.Archived) model.OpenCanvasId = null;
             return board is { Archived: false } ? board : board = null;
         }
+    }
+
+    /// The open canvas's comments, open and resolved, oldest first: one read, kept until the store changes.
+    public IReadOnlyList<CanvasComment> Comments
+    {
+        get
+        {
+            if (model.OpenCanvasId is not { } id) return Array.Empty<CanvasComment>();
+            if (comments is { } kept && kept.CanvasId == id) return kept.List;
+            var list = Read(() => model.Store.Canvas<CanvasCommentList>("list_canvas_comments", new { canvas = id, resolved = true }))?.Comments ?? new();
+            comments = (id, list);
+            return list;
+        }
+    }
+
+    /// Adds a comment to the open canvas: on a node or an arrow, on a spot, or on the canvas as a whole.
+    public bool AddComment(string text, string on = "", CanvasPoint? spot = null)
+    {
+        if (model.OpenCanvasId is not { } id || text.Trim().Length == 0) return false;
+        object args = spot is { } at ? new { canvas = id, text, x = at.X, y = at.Y }
+            : on.Length > 0 ? new { canvas = id, text, on }
+            : new { canvas = id, text };
+        return Write(() => model.Store.Canvas<CanvasComment>("add_canvas_comment", args));
+    }
+
+    public bool Resolve(long comment, bool reopen = false) =>
+        model.OpenCanvasId is { } id && Write(() => model.Store.Canvas<CanvasComment>("resolve_canvas_comment", new { canvas = id, comment, reopen }));
+
+    // The app's own write: a refusal is shown, and the lists and counts are read again.
+    private bool Write<T>(Func<T> write) where T : class
+    {
+        if (model.Attempt(write) is null) return false;
+        model.ReloadTasks();
+        return true;
     }
 
     public List<CanvasInfo> Search(string query, int limit = 8) =>

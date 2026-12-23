@@ -1008,7 +1008,7 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'labels'
     }
 
-    Step 'canvas: the list, one canvas with zoom, an agent''s change, and search' {
+    Step 'canvas: the list, one canvas with zoom, an agent''s change, comments, and search' {
         # No canvases yet: the tab says so, and the sidebar counts none.
         Keys 'ctrl+5'
         Wait 'canvas-empty'
@@ -1050,6 +1050,36 @@ foreach ($theme in @('light', 'dark')) {
         if ((NameOf 'canvas-node-pay') -ne 'Diamond: Pay by card') { throw "After the agent's change the diamond says: $(NameOf 'canvas-node-pay')" }
         Shot 'canvas-changed'
 
+        # Comments: one written here on the whole canvas, one from an agent on a node; both are
+        # counted on the sidebar's row, and the agent's answer shows without opening anything again.
+        Invoke-Ui 'canvas-comments-toggle'
+        Wait 'canvas-comments'
+        Wait 'canvas-comments-empty'
+        Set-UiValue 'canvas-comment-input' 'Ask for the address before the payment'
+        Invoke-Ui 'canvas-comment-add'
+        Wait 'canvas-comment-1' 5000
+        $noted = Agent canvas-comment $made.id 'Is this step needed?' --on pay
+        Wait "canvas-comment-$($noted.id)" 5000
+        Wait "canvas-comment-marker-$($noted.id)"
+        if ((NameOf 'canvas-comments-toggle') -ne 'Comments, 2 open') { throw "The comments button says: $(NameOf 'canvas-comments-toggle')" }
+        if ((NameOf 'sidebar-tab-canvas') -ne 'Canvas, 1, 2 open comments') { throw "Canvas says: $(NameOf 'sidebar-tab-canvas')" }
+        $open = (Agent canvas-comments $made.id).comments
+        if ($open.Count -ne 2 -or $open[0].text -ne 'Ask for the address before the payment' -or $open[1].node.text -ne 'Pay by card') { throw "The agent reads: $($open | ConvertTo-Json -Depth 5)" }
+        Shot 'canvas-comments'
+        Agent canvas-resolve $made.id 1 --reply 'Added an address step' | Out-Null
+        Gone 'canvas-comment-1' 5000
+        Invoke-Ui "canvas-comment-resolve-$($noted.id)"
+        Wait 'canvas-comments-empty' 5000
+        Gone "canvas-comment-marker-$($noted.id)"
+        Invoke-Ui 'canvas-comments-resolved'
+        Wait 'canvas-comment-reopen-1'
+        if ((NameOf 'canvas-comment-1') -notmatch '^Resolved comment by You') { throw "The resolved comment says: $(NameOf 'canvas-comment-1')" }
+        Invoke-Ui 'canvas-comment-reopen-1'
+        Wait 'canvas-comment-resolve-1' 5000
+        Shot 'canvas-comments-resolved'
+        Invoke-Ui 'canvas-comments-toggle'
+        Gone 'canvas-comments'
+
         # Ctrl K finds it by the text of a node, from another tab.
         Keys 'ctrl+2'
         Keys 'ctrl+k'
@@ -1064,6 +1094,7 @@ foreach ($theme in @('light', 'dark')) {
         # Back to the list; a canvas the agent deletes leaves it.
         Invoke-Ui 'canvas-back'
         Wait "canvas-card-$($made.id)"
+        Wait "canvas-card-comments-$($made.id)"
         Agent canvas-delete $made.id --yes | Out-Null
         Gone "canvas-card-$($made.id)" 5000
         Wait 'canvas-empty'
