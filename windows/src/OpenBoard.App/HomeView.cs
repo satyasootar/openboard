@@ -241,19 +241,34 @@ public sealed class HomeView
 
     /// A row of any list: the project's icon in its color, the id, the title, and what the list adds
     /// (a short chip at the end, or a second line under the title). The title takes the room that is left.
-    private Border Row(string prefix, TaskItem task, FrameworkElement? below, FrameworkElement? trailing)
+    /// The row is a button, as the List's is: Tab stops on it, Return and Space open the item, and a
+    /// screen reader can press it (OB-35). It looks like the plain row it was.
+    private Button Row(string prefix, TaskItem task, FrameworkElement? below, FrameworkElement? trailing)
     {
         var project = Model.ProjectOf(task);
+        var id = Model.Identifier(task);
         var title = Ui.Text(task.Title, 14, null, task.Status == TaskStatus.Done ? Ui.TextSecondary : Ui.TextPrimary);
         var grid = Ui.Columns("auto,auto,*,auto",
-            ProjectIcon(project, 14).Tip(project?.Name ?? "").Margin(0, 0, 10, 0),
-            Ui.Text(Model.Identifier(task), 12, FontWeights.Medium, Ui.TextSecondary).Width(64),
+            // One box for every kind of icon: an emoji is wider than a drawn icon, and set the id and title 4 px further right.
+            new Border { Width = 20, Child = ProjectIcon(project, 14) }.Tip(project?.Name ?? "").Margin(0, 0, 8, 0),
+            Ui.Text(id, 12, FontWeights.Medium, Ui.TextSecondary).Width(64),
             below is null ? title : Ui.Column(1, title, below),
             trailing?.Margin(8, 0, 0, 0));
-        var row = new Border { Child = grid, Padding = new Thickness(8, 6, 8, 6), CornerRadius = new CornerRadius(4), Background = Ui.Transparent }
-            .Id($"{prefix}-{Model.Identifier(task)}", task.Title);
-        SidebarView.Hover(row, false);
-        row.Tapped += (_, _) => Model.Open(task);
+        var row = new Button
+        {
+            Content = grid,
+            Padding = new Thickness(8, 6, 8, 6),
+            MinWidth = 0,
+            MinHeight = 0,
+            CornerRadius = new CornerRadius(4),
+            Background = Ui.Transparent,
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        }.Id($"{prefix}-{id}", $"{id} {task.Title}");
+        row.Resources["ButtonBackgroundPointerOver"] = Ui.SubtleSecondary;
+        row.Resources["ButtonBackgroundPressed"] = Ui.SubtleTertiary;
+        row.Click += (_, _) => Model.Open(task);
         row.ContextFlyout = Parts.TaskMenu(shell, task);
         return row;
     }

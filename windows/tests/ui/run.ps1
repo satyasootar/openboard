@@ -188,11 +188,14 @@ foreach ($theme in @('light', 'dark')) {
         }
         Gone "home-recent-$($made.id)"
         Shot 'home-dashboard'
-        # A row opens its item in its project with the task panel showing; Ctrl 0 comes back.
-        Click 'home-task-WEB-4'
+        # A row is a button: invoking it opens its item in its project with the task panel showing.
+        # The panel is closed by its button (Esc only deselects from the board, and under 1100 px an
+        # open panel hides the sidebar that Ctrl shortcuts are sent to); then Ctrl 0 comes back.
+        Invoke-Ui 'home-next-WEB-4'
         Wait 'task-panel'
         Ui wait-for 'panel-id' --value 'WEB-4' --timeout 10000 | Out-Null
-        Keys 'esc'
+        Invoke-Ui 'panel-close'
+        Gone 'task-panel'
         Keys 'ctrl+0'
         Wait 'home-greeting'
         # A project tile opens the project's Work Items.
@@ -923,7 +926,8 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'analytics-table-copy'
         Shot 'analytics-table' -Screen
         Invoke-Ui 'analytics-table-toggle'
-        Gone 'analytics-table'
+        # A cell, not 'analytics-table': that also matches the toggle's id, which stays.
+        Gone "analytics-table-created-$thisMonth"
         Invoke-Ui 'analytics-span'
         Invoke-Ui 'analytics-span-week'
         # The breakdown by each property; by label it says an item can count twice.
