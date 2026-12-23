@@ -65,7 +65,7 @@ public static class DataTransfer
             shell.ShowError(error.Message);
             return;
         }
-        shell.Activate();
+        shell.BringUp(shell);
         var question = new ContentDialog
         {
             Title = $"Import “{Path.GetFileName(path)}”?",

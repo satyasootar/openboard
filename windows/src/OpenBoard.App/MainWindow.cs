@@ -832,7 +832,17 @@ public sealed class MainWindow : Window
             settingsWindow = new SettingsWindow(this);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
-        settingsWindow.Activate();
+        BringUp(settingsWindow);
+    }
+
+    /// Brings a window of the app to the front. A test run that said where its main window goes
+    /// (APP_WINDOW) only shows a window that isn't shown yet, and doesn't activate it: the run
+    /// takes neither the front nor the keyboard from what the person at the PC is working in.
+    /// (A window that is already shown is left alone: showing it again would undo a maximize.)
+    public void BringUp(Window window)
+    {
+        if (Launch.Window is null) window.Activate();
+        else if (!window.AppWindow.IsVisible) window.AppWindow.Show(false);
     }
 
     public void OpenSettings(SettingsTab tab, string? settingId = null)
@@ -1085,6 +1095,15 @@ public sealed class MainWindow : Window
 
     private void RestoreBounds()
     {
+        // A test run that says where its window goes (APP_WINDOW): there, as given. Asked for twice,
+        // because a move onto a display with another scale resizes the window by that scale; the
+        // second time it is on that display already and takes the size as it is given.
+        if (Launch.Window is { } asked)
+        {
+            AppWindow.MoveAndResize(asked);
+            AppWindow.MoveAndResize(asked);
+            return;
+        }
         var parts = Settings.String(SettingKey.WindowBounds).Split(',');
         var display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         if (parts.Length >= 4 && parts.Take(4).All(part => int.TryParse(part, out _)))

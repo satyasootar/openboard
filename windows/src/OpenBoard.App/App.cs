@@ -59,7 +59,8 @@ public sealed class App : Application, IXamlMetadataProvider
         }
         var model = new AppModel(store, launch.StorePath, settings);
         window = new MainWindow(model, launch);
-        window.Activate();
-        Program.Log("window shown");
+        window.BringUp(window);
+        var (at, size) = (window.AppWindow.Position, window.AppWindow.Size);
+        Program.Log($"window shown at {at.X},{at.Y} {size.Width}x{size.Height}{(launch.Window is null ? "" : ", not activated")}");
     }
 }

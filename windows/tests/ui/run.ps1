@@ -4,7 +4,10 @@ param(
     [string] $WinApp,
     # Keep the app's windows on a display other than the primary one, so a run doesn't cover the screen in use.
     # The run still takes the keyboard focus and the mouse pointer while it clicks, drags, and types.
-    [switch] $OffPrimary
+    [switch] $OffPrimary,
+    # Where the app's main window opens, as "x,y,width,height" in pixels of the whole desktop (APP_WINDOW):
+    # it is there from the start and not activated, where -OffPrimary moves it after it has shown.
+    [string] $Window
 )
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
@@ -139,6 +142,7 @@ foreach ($theme in @('light', 'dark')) {
     $env:APP_STORE = $script:store
     $env:APP_SEED = '1'
     $env:APP_SET = "appearance=$theme,launchPage=home"
+    if ($Window) { $env:APP_WINDOW = $Window }
     $env:APP_PICK_FILE = Join-Path $folder 'export.json'
     # What the update check reads in a test run, in place of GitHub's newest release.
     $env:APP_UPDATE_FEED = Join-Path $folder 'release.json'
