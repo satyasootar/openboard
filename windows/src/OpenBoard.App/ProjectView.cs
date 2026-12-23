@@ -819,28 +819,67 @@ public sealed partial class ProjectView
     private FrameworkElement WorkItemRow(TaskItem task)
     {
         var selected = Model.SelectedTaskId == task.Id;
+        var done = task.Status == TaskStatus.Done;
+        var id = Model.Identifier(task);
+        // The properties, in one order on every row: status, priority, dates, module, labels. Each
+        // chip changes its value in place (`TaskChips`); the Display menu decides which ones show.
+        // A chip for a value the item doesn't have stays out of sight until the row is hovered or focused.
         var chips = Ui.Row(6);
-        if (Model.ModuleOf(task) is { } module) chips.Children.Add(Parts.ModuleChip(module));
-        foreach (var label in Model.LabelsOf(task)) chips.Children.Add(Parts.LabelChip(label));
+        var quiet = new List<Button>();
+        void Add(Button? chip, bool empty = false)
+        {
+            if (chip is null) return;
+            chips.Children.Add(chip);
+            if (empty) quiet.Add(chip);
+        }
+        Add(TaskChips.Status(shell, task));
+        if (Settings.Bool(SettingKey.ShowPriority)) Add(TaskChips.Priority(shell, task), task.Priority == Priority.None);
+        if (Settings.Bool(SettingKey.ShowDueDate)) Add(TaskChips.Dates(shell, task), task.StartDate is null && task.DueDate is null);
+        if (Settings.Bool(SettingKey.ShowModule)) Add(TaskChips.Module(shell, task), task.ModuleId is null);
+        if (Settings.Bool(SettingKey.ShowLabels)) Add(TaskChips.Labels(shell, task, named: 2), task.LabelIds.Count == 0);
         if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
-        // The title has the one column that stretches and ends in an ellipsis; the chips give way
-        // before it does, so a narrow page (or an open task panel) still shows what each row is.
-        var title = Ui.Text(task.Title, 14, null, task.Status == TaskStatus.Done ? Ui.TextSecondary : Ui.TextPrimary);
+
+        void Select()
+        {
+            if (Model.ProjectTab == ProjectTab.WorkItems) Model.SelectedTaskId = task.Id;
+            else Model.Open(task);
+        }
+        // The id and the title are one button, so Tab stops on the row and Return opens it. The title
+        // has the one column that stretches and ends in an ellipsis; the chips give way before it does.
+        var title = Ui.Text(task.Title, 14, null, done ? Ui.TextSecondary : Ui.TextPrimary);
         title.TextTrimming = TextTrimming.CharacterEllipsis;
-        var grid = Ui.Columns("auto,auto,auto,auto,*,auto,auto",
-            Parts.PriorityIcon(task.Priority, 14, task.Status == TaskStatus.Done).Width(18).Margin(0, 0, 8, 0),
-            Parts.KindIcon(task.Kind, 14).Margin(0, 0, 10, 0),
-            Ui.Text(Model.Identifier(task), 12, FontWeights.Medium, Ui.TextSecondary).Width(64),
-            Parts.StatusIcon(task.Status).Margin(0, 0, 8, 0),
-            title,
-            chips.Margin(8, 0, 0, 0),
-            task.DueDate is { } due ? Parts.DueChip(due, task.Status == TaskStatus.Done).Margin(8, 0, 0, 0) : null);
-        const double besidesTitle = 240, titleRoom = 200;
+        var showsId = Settings.Bool(SettingKey.ShowTaskId);
+        var open = new Button
+        {
+            Content = Ui.Columns("auto,auto,*",
+                showsId ? Parts.KindIcon(task.Kind, 14).Margin(0, 0, 8, 0) : null,
+                showsId ? Ui.Text(id, 12, FontWeights.Medium, Ui.TextSecondary).Margin(0, 0, 12, 0) : null,
+                title),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(0, 6, 0, 6),
+            Background = Ui.Transparent,
+            BorderThickness = new Thickness(0),
+        }.Id($"row-open-{id}", $"{id} {task.Title}");
+        // The row shows the hover, not the button inside it.
+        open.Resources["ButtonBackgroundPointerOver"] = Ui.Transparent;
+        open.Resources["ButtonBackgroundPressed"] = Ui.Transparent;
+        open.Click += (_, _) => Select();
+        open.DoubleTapped += (_, e) =>
+        {
+            e.Handled = true;
+            Model.OpenInSheet(task);
+        };
+        var more = Ui.IconButton("\uE712", "More", () => { }, 14).Id($"row-menu-{id}", $"More for {id}");
+        more.Flyout = Parts.TaskMenu(shell, task);
+
+        var grid = Ui.Columns("*,auto,auto", open, chips.Margin(8, 0, 0, 0), more.Margin(2, 0, 0, 0));
+        const double besidesChips = 44, titleRoom = 260;
         var widths = new double[chips.Children.Count];
         grid.SizeChanged += (_, args) =>
         {
             // Whole chips only: the ones that don't fit beside the title are left out, not cut.
-            var room = args.NewSize.Width - besidesTitle - titleRoom;
+            var room = args.NewSize.Width - besidesChips - titleRoom;
             double used = 0;
             for (var index = 0; index < widths.Length; index++)
             {
@@ -854,19 +893,179 @@ public sealed partial class ProjectView
         var row = new Border
         {
             Child = grid,
-            Padding = new Thickness(10, 7, 10, 7),
-            CornerRadius = new CornerRadius(4),
+            MinHeight = 44,
+            Padding = new Thickness(10, 3, 4, 3),
+            BorderBrush = Ui.Divider,
+            BorderThickness = new Thickness(0, 0, 0, 1),
             Background = selected ? Ui.SubtleSecondary : Ui.Transparent,
-        }.Id($"row-{Model.Identifier(task)}", task.Title);
+        }.Id($"row-{id}", task.Title);
         SidebarView.Hover(row, selected);
-        row.Tapped += (_, _) =>
+        TaskChips.RevealOnHover(row, quiet);
+        // A tap on a chip or the menu is that button's own; anywhere else on the row selects the item.
+        row.Tapped += (_, e) =>
         {
-            if (Model.ProjectTab == ProjectTab.WorkItems) Model.SelectedTaskId = task.Id;
-            else Model.Open(task);
+            if (ButtonAt(e.OriginalSource, row) is null) Select();
         };
-        row.DoubleTapped += (_, _) => Model.OpenInSheet(task);
+        row.DoubleTapped += (_, e) =>
+        {
+            if (ButtonAt(e.OriginalSource, row) is null) Model.OpenInSheet(task);
+        };
         row.ContextFlyout = Parts.TaskMenu(shell, task);
         return row;
+    }
+
+    private static ButtonBase? ButtonAt(object source, DependencyObject row)
+    {
+        for (var at = source as DependencyObject; at is not null && !ReferenceEquals(at, row); at = VisualTreeHelper.GetParent(at))
+        {
+            if (at is ButtonBase button) return button;
+        }
+        return null;
+    }
+
+    private const int ListPage = 50;
+    /// How many rows a lane's group shows beyond the first 50, for this run of the app.
+    private readonly Dictionary<string, int> listShown = new();
+    // The List's quick-add field is kept while it is open and moved into each rebuilt page, so a
+    // render under it (another program wrote, a setting changed) keeps what was typed.
+    private TextBox? listDraft;
+    private string? listDraftLaneId;
+    private long listDraftMovedAt;
+
+    // ponytail: a selected item past the first 50 of its lane isn't brought into the rows; raise the limit to its index if that is missed.
+    private int ListShown(Lane lane) => Math.Max(ListPage, listShown.GetValueOrDefault(lane.Id));
+
+    /// A group's header band: the fold toggle (status icon, name, count) and `+` at the far right.
+    private static FrameworkElement ListBand(Lane lane, FrameworkElement toggle, FrameworkElement add) => new Border
+    {
+        Child = Ui.Columns("*,auto", toggle, add),
+        Background = Ui.SubtleSecondary,
+        CornerRadius = new CornerRadius(6),
+        Margin = new Thickness(0, 12, 0, 2),
+        Padding = new Thickness(0, 0, 4, 0),
+    }.Id($"list-lane-{lane.Name}");
+
+    private Button ListFoldButton(Lane lane, int count, bool folded)
+    {
+        var chevron = Ui.Icon("\uE76C", 10, Ui.TextSecondary);
+        chevron.Width = 12;
+        chevron.Height = 12;
+        chevron.RenderTransformOrigin = new Point(0.5, 0.5);
+        chevron.RenderTransform = new RotateTransform { Angle = folded ? 0 : 90 };
+        var toggle = new Button
+        {
+            Content = Ui.Row(8, chevron, Parts.StatusIcon(lane.Status),
+                Ui.Text(lane.Name, 14, FontWeights.SemiBold, folded ? Ui.TextSecondary : Ui.TextPrimary),
+                Ui.Caption(count.ToString(CultureInfo.InvariantCulture))),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Background = Ui.Transparent,
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12, 8, 10, 8),
+        }.Tip(folded ? $"Unfold {lane.Name} ({count})" : $"Fold {lane.Name}")
+         .Id(folded ? $"list-lane-collapsed-{lane.Name}" : $"list-collapse-{lane.Name}",
+             folded ? $"{lane.Name} (folded, {count})" : $"Fold {lane.Name} ({count})");
+        toggle.Click += (_, _) => Model.SetLaneFolded(lane, !folded);
+        return toggle;
+    }
+
+    /// `+` on a band and New work item under a group: the quick-add field in that lane, or the full form with Shift held.
+    private void StartListAdd(Lane lane)
+    {
+        if (lane.Status != TaskStatus.Done) Model.SetLaneFolded(lane, false);
+        else if (Settings.Choice(SettingKey.DoneDisplay, DoneDisplay.Expanded) != DoneDisplay.Expanded) Settings.Set(SettingKey.DoneDisplay, DoneDisplay.Expanded);
+        Model.BeginTaskFromLane(lane, MainWindow.ShiftIsDown());
+    }
+
+    private void ListRows(StackPanel column, Lane lane, IReadOnlyList<TaskItem> tasks)
+    {
+        foreach (var task in tasks.Take(ListShown(lane))) column.Children.Add(WorkItemRow(task));
+        ListFooter(column, lane, tasks.Count);
+    }
+
+    /// Under a group's rows: Load more while the lane has more than it shows, then the quick add.
+    private void ListFooter(StackPanel column, Lane lane, int total)
+    {
+        Button Quiet(string glyph, string text, string id, Action click)
+        {
+            var button = new Button
+            {
+                Content = Ui.Row(8, Ui.Icon(glyph, 12, Ui.TextSecondary), Ui.Text(text, 13, FontWeights.Medium, Ui.TextSecondary)),
+                Background = Ui.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(10, 7, 10, 7),
+                HorizontalAlignment = HorizontalAlignment.Left,
+            }.Id(id, text);
+            button.Click += (_, _) => click();
+            return button;
+        }
+        var shown = ListShown(lane);
+        if (total > shown)
+        {
+            column.Children.Add(Quiet("\uE70D", $"Load more ({total - shown} more)", $"list-more-{lane.Name}", () =>
+            {
+                listShown[lane.Id] = shown + ListPage;
+                Render();
+            }));
+        }
+        if (Model.AddingTaskInLaneId == lane.Id) column.Children.Add(ListQuickAdd(lane));
+        else column.Children.Add(Quiet("\uE710", "New work item", $"list-new-{lane.Name}", () => StartListAdd(lane)).Tip("Type a title and press Return; Shift-click for the full form"));
+    }
+
+    private FrameworkElement ListQuickAdd(Lane lane)
+    {
+        if (listDraft is { } kept && listDraftLaneId == lane.Id)
+        {
+            // The focus it loses on the way to the new page comes back as it loads there.
+            listDraftMovedAt = Environment.TickCount64;
+            (kept.Parent as Panel)?.Children.Remove(kept);
+            return kept;
+        }
+        var box = new TextBox
+        {
+            PlaceholderText = "Title, then Return. Shift+Return opens the full form.",
+            Margin = new Thickness(10, 4, 10, 4),
+        }.Id($"list-new-field-{lane.Name}", $"New work item in {lane.Name}");
+        listDraft = box;
+        listDraftLaneId = lane.Id;
+        void Close()
+        {
+            if (ReferenceEquals(listDraft, box)) (listDraft, listDraftLaneId) = (null, null);
+            Model.AddingTaskInLaneId = null;
+        }
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == VirtualKey.Escape)
+            {
+                e.Handled = true;
+                box.Text = "";
+                Close();
+            }
+            if (e.Key != VirtualKey.Enter) return;
+            e.Handled = true;
+            var title = box.Text.Trim();
+            box.Text = "";
+            if (MainWindow.ShiftIsDown())
+            {
+                // The full form, with what was typed as its title.
+                Close();
+                Model.BeginNewTask(lane);
+                if (Model.TaskDraft is { EditingTaskId: null } draft) draft.Title = title;
+            }
+            else if (title.Length == 0) Close();
+            else Model.AddTask(title, lane);
+        };
+        box.LostFocus += (_, _) =>
+        {
+            if (!ReferenceEquals(listDraft, box) || Environment.TickCount64 - listDraftMovedAt < 400) return;
+            var title = box.Text.Trim();
+            box.Text = "";
+            if (title.Length > 0) Model.AddTask(title, lane);
+            Close();
+        };
+        box.Loaded += (_, _) => box.Focus(FocusState.Programmatic);
+        return box;
     }
 
 
@@ -884,8 +1083,15 @@ public sealed partial class ProjectView
         lastListDoneDisplay = doneDisplay;
         lastListProjectId = projectId;
 
-        var column = Ui.Column(4);
-        column.Padding = new Thickness(16, 12, 16, 24);
+        var column = Ui.Column(0);
+        column.Padding = new Thickness(16, 4, 16, 24);
+        if (Model.AddingTaskInLaneId is null) (listDraft, listDraftLaneId) = (null, null);
+        if (!Model.Tasks.Any(Model.MatchesFilters))
+        {
+            column.Children.Add((Model.HasActiveFilters
+                ? Ui.Unavailable("\uE71C", "No Matching Work Items", "No work item passes the filters. Clear all shows every item again.")
+                : Ui.Unavailable("\uE8FD", "No Work Items Yet", "Add one with New work item under a lane, or with Ctrl+N.")).Margin(0, 24, 0, 8).Id("list-empty"));
+        }
         var hiddenDoneCount = 0;
         var hasHiddenDoneLane = false;
         var animatedPanels = new List<(Border Wrapper, StackPanel Rows, TranslateTransform Shift, RectangleGeometry Clip, double StartH, double EndH, bool RemoveOnEnd, List<(FrameworkElement Row, TranslateTransform Shift)> CascadeRows)>();
@@ -905,7 +1111,7 @@ public sealed partial class ProjectView
                     continue;
                 }
                 var collapsed = doneDisplay == DoneDisplay.Collapsed;
-                var addDone = Ui.IconButton("", $"Add a work item to {lane.Name}", () => Model.BeginNewTask(lane), 12).Id($"list-add-{lane.Name}");
+                var addDone = Ui.IconButton("", $"Add a work item to {lane.Name}", () => StartListAdd(lane), 12).Id($"list-add-{lane.Name}");
                 var badge = new Border
                 {
                     MinWidth = 22,
@@ -942,7 +1148,7 @@ public sealed partial class ProjectView
                  .Id(collapsed ? $"list-lane-collapsed-{lane.Name}" : $"list-collapse-{lane.Name}",
                      collapsed ? $"{lane.Name} (collapsed, {tasks.Count})" : $"Collapse {lane.Name} ({tasks.Count})");
                 toggle.Click += (_, _) => Settings.Set(SettingKey.DoneDisplay, collapsed ? DoneDisplay.Expanded : DoneDisplay.Collapsed);
-                column.Children.Add(Ui.Columns("*,auto", toggle, addDone).Margin(0, 14, 4, 4).Id($"list-lane-{lane.Name}"));
+                column.Children.Add(ListBand(lane, toggle, addDone));
 
                 if (collapsed)
                 {
@@ -972,7 +1178,7 @@ public sealed partial class ProjectView
                     var doneRows = Ui.Column(4);
                     var cascadeRows = new List<(FrameworkElement Row, TranslateTransform Shift)>();
                     var idx = 0;
-                    foreach (var task in tasks)
+                    foreach (var task in tasks.Take(ListShown(lane)))
                     {
                         var rowEl = WorkItemRow(task);
                         if (idx < 7)
@@ -998,21 +1204,19 @@ public sealed partial class ProjectView
                     };
                     column.Children.Add(wrapper);
                     animatedPanels.Add((wrapper, doneRows, shift, clip, 0, endH, false, cascadeRows));
+                    ListFooter(column, lane, tasks.Count);
                 }
                 else
                 {
-                    foreach (var task in tasks) column.Children.Add(WorkItemRow(task));
+                    ListRows(column, lane, tasks);
                 }
                 continue;
             }
-            var add = Ui.IconButton("", $"Add a work item to {lane.Name}", () => Model.BeginNewTask(lane), 12).Id($"list-add-{lane.Name}");
-            column.Children.Add(Ui.Columns("auto,auto,auto,*,auto",
-                Parts.StatusIcon(lane.Status).Margin(0, 0, 8, 0),
-                Ui.Text(lane.Name, 14, FontWeights.SemiBold).Margin(0, 0, 8, 0),
-                Ui.Caption(tasks.Count.ToString(CultureInfo.InvariantCulture)),
-                null,
-                add).Margin(10, 14, 4, 4).Id($"list-lane-{lane.Name}"));
-            foreach (var task in tasks) column.Children.Add(WorkItemRow(task));
+            var add = Ui.IconButton("", $"Add a work item to {lane.Name}", () => StartListAdd(lane), 12).Id($"list-add-{lane.Name}");
+            // Every lane's group folds from its band; which ones are folded is kept per project.
+            var folded = Model.IsLaneFolded(lane);
+            column.Children.Add(ListBand(lane, ListFoldButton(lane, tasks.Count, folded), add));
+            if (!folded) ListRows(column, lane, tasks);
         }
         if (animatedPanels.Count > 0 || chevronRotations.Count > 0)
         {

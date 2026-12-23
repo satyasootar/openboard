@@ -404,6 +404,22 @@ public class ModuleProgressTests
     }
 }
 
+public class DateRangeTests
+{
+    [Theory]
+    [InlineData("2026-12-20", "2026-12-26", "Dec 20 - 26, 2026")]
+    [InlineData("2026-11-28", "2026-12-02", "Nov 28 - Dec 2, 2026")]
+    [InlineData("2026-12-28", "2027-01-02", "Dec 28, 2026 - Jan 2, 2027")]
+    [InlineData("2026-12-20", "2026-12-20", "Dec 20, 2026")]
+    [InlineData(null, "2026-12-26", "Dec 26, 2026")]
+    [InlineData("2026-12-20", null, "From Dec 20, 2026")]
+    [InlineData(null, null, "")]
+    public void StartAndDueReadAsOneRange(string? start, string? due, string expected)
+    {
+        Assert.Equal(expected, Day.Range(start, due, System.Globalization.CultureInfo.InvariantCulture));
+    }
+}
+
 public class GanttTests
 {
     [Theory]

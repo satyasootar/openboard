@@ -20,6 +20,7 @@ public static class SettingKey
     public const string DoneDisplay = "doneDisplay";
     public const string WorkLayout = "workLayout";
     public const string GanttScale = "ganttScale";
+    public const string FoldedLanes = "foldedLanes";
     public const string DoneWindow = "doneWindow";
     public const string Swimlanes = "swimlanes";
     public const string LaunchPage = "launchPage";
@@ -76,6 +77,7 @@ public static class BoardSettings
         SettingKey.DoneDisplay,
         SettingKey.WorkLayout,
         SettingKey.GanttScale,
+        SettingKey.FoldedLanes,
         SettingKey.DoneWindow,
         SettingKey.Swimlanes,
         SettingKey.CardStyle,

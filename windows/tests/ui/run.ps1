@@ -412,7 +412,37 @@ foreach ($theme in @('light', 'dark')) {
     Step 'list layout' {
         Invoke-Ui 'view-list'
         Wait 'list-layout'
+        Wait 'row-WEB-4'
         Shot 'list'
+        # A chip changes its value in place, and the store has it.
+        Invoke-Ui 'chip-priority-WEB-5'
+        Invoke-Ui 'High' --type MenuItem
+        Start-Sleep -Milliseconds 500
+        if ((Agent show WEB-5).priority -ne 'high') { throw "the priority chip left WEB-5 at $((Agent show WEB-5).priority)" }
+        Invoke-Ui 'chip-priority-WEB-5'
+        Invoke-Ui 'Medium' --type MenuItem
+        Invoke-Ui 'chip-status-WEB-6'
+        Invoke-Ui 'In Progress' --type MenuItem
+        Start-Sleep -Milliseconds 500
+        if ((Agent show WEB-6).lane -ne 'In Progress') { throw "the status chip left WEB-6 in $((Agent show WEB-6).lane)" }
+        Invoke-Ui 'chip-status-WEB-6'
+        Invoke-Ui 'To Do' --type MenuItem
+        # Every group folds from its band.
+        Invoke-Ui 'list-collapse-To Do'
+        Wait 'list-lane-collapsed-To Do'
+        Gone 'row-WEB-4'
+        Invoke-Ui 'list-lane-collapsed-To Do'
+        Wait 'row-WEB-4'
+        # New work item under a group: Return adds it to that lane.
+        Invoke-Ui 'list-new-To Do'
+        Wait 'list-new-field-To Do'
+        Set-UiValue 'list-new-field-To Do' 'Added from the list'
+        Keys 'enter'
+        $added = @(@(Agent tasks WEB --status 'To Do') | Where-Object { $_.title -eq 'Added from the list' })
+        if ($added.Count -ne 1) { throw "expected 1 work item added from the list, found $($added.Count)" }
+        Keys 'esc'
+        Gone 'list-new-field-To Do'
+        Shot 'list-after-edits'
         Invoke-Ui 'view-kanban'
         Wait 'board'
         # Each view has a shortcut too, in the switcher's order.

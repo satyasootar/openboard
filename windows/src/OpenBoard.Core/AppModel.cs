@@ -510,6 +510,22 @@ public sealed class AppModel : INotifyPropertyChanged
 
     public bool HasActiveFilters => PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || ModuleFilter is not null;
 
+    /// The lanes folded in the List and Kanban views, kept per project (`foldedLanes`, lane ids
+    /// with commas between). Done lanes fold by the Done lanes setting, not by this.
+    public bool IsLaneFolded(Lane lane) => FoldedLaneIds().Contains(lane.Id);
+
+    public void SetLaneFolded(Lane lane, bool folded)
+    {
+        var ids = FoldedLaneIds();
+        if (!(folded ? ids.Add(lane.Id) : ids.Remove(lane.Id))) return;
+        // Lanes that were deleted drop out here, so the setting doesn't grow.
+        if (lane.ProjectId == SelectedProject?.Id) ids.IntersectWith(Lanes.Select(item => item.Id));
+        Settings.Set(SettingKey.FoldedLanes, string.Join(",", ids.Order(StringComparer.Ordinal)));
+    }
+
+    private HashSet<string> FoldedLaneIds() =>
+        Settings.String(SettingKey.FoldedLanes).Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+
     /// What the Work Items count chip shows: the project's open items that pass the filters.
     /// Archived items are never loaded, so they are never counted.
     public int OpenTaskCount => Tasks.Count(task => task.Status != TaskStatus.Done && MatchesFilters(task));

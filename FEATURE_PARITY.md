@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (130 feature rows; a cell's first
+Counts generated mechanically from the tables below (131 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 14 | 130 |
-| Windows | 84 | 27 | 19 | 130 |
-| Linux | 32 | 51 | 47 | 130 |
+| macOS | 102 | 14 | 15 | 131 |
+| Windows | 85 | 27 | 19 | 131 |
+| Linux | 32 | 51 | 48 | 131 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -111,7 +111,8 @@ Headline gaps:
 | Empty-lane hints | ✅ "Drop tasks here" / "No matching tasks"; "Empty" in swimlane cells | ◐ plain lanes only; swimlane cells are an empty bordered box | ❌ no empty-lane hint (cards + New task row only) |
 | Gantt view (bars from start to due date by module, three scales, today mark) | ◐ read-only: click selects the item into the panel; no dragging, no dependency arrows; zoom not remembered | ◐ read-only: click opens the item, dates change in the panel or by command; bars in the status color with the title inside when it fits; no dragging, no dependency arrows | ◐ read-only, one scale (weeks): no zoom, no title beside a bar (tooltip); no dragging, no dependency arrows |
 | Gantt scales Week/Month/Quarter kept per project, ISO week numbers in the header, Duration column, today column, arrows to bars out of view, row count | ❌ Days/Weeks/Months zoom, not remembered; no week numbers, no duration | ✅ | ❌ one scale (weeks); no week numbers, no duration |
-| List layout grouped by lane | ◐ no drag; always shows backlog, ignores swimlanes | ◐ no drag; always shows backlog, ignores swimlanes; all labels shown | ◐ no drag; always shows backlog; opening a row clears active filters |
+| List view grouped by lane | ◐ no drag; always shows backlog, ignores swimlanes | ◐ no drag; always shows backlog, ignores swimlanes | ◐ no drag; always shows backlog; opening a row clears active filters |
+| List rows: chips that change the value in place (status, priority, start and due date as one range, module, labels), every group folds (kept per project), quick add and Load more under each group | ❌ read-only chips; no folding, no quick add in the list | ✅ empty values show as quiet chips on hover or focus; Done groups fold by the Done lanes setting | ❌ read-only chips; no folding, no quick add in the list |
 | Task context menu (card and row) | ✅ rename, pin, status/priority/type/labels, copy ID, release, archive, delete | ✅ same + Open…, Add Link… | ◐ Move to lane (lands at its end), pin, release, archive, delete; no rename, copy ID, or field pickers |
 | Delete key deletes selected task, Esc deselects | ✅ ⌫ on board and List (honours confirm setting); Esc on board and in panel | ◐ board: Delete (honours confirm setting) and Esc; no Esc in List or panel | ◐ Esc closes the panel; no Delete key |
 | Keyboard move to prev/next lane, mark done | ✅ `[` `]` and ⌘↩ | ✅ Ctrl+`[`/`]` and Ctrl+Enter | ◐ Ctrl+`[`/`]` puts the task at the end of the lane (top on macOS/Windows); Ctrl+Enter |

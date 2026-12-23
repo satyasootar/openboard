@@ -104,6 +104,49 @@ public class ModelTests
     }
 
     [Fact]
+    public void AStartAfterTheDueDateIsRefusedAndShown()
+    {
+        using var temp = new TempStore(seeded: true);
+        var model = temp.Model();
+        model.Destination = Destination.Project(model.Projects[0].Id);
+        var task = model.Tasks.First(item => item.Status == TaskStatus.Todo);
+        model.Save(task with { StartDate = "2026-12-20", DueDate = "2026-12-26" });
+        Assert.Null(model.ErrorMessage);
+        // What the date chip does when it closes with a start after the due date.
+        var saved = model.Tasks.First(item => item.Id == task.Id);
+        model.Save(saved with { StartDate = "2026-12-27" });
+        Assert.NotNull(model.ErrorMessage);
+        var after = temp.Store.Tasks(task.ProjectId).First(item => item.Id == task.Id);
+        Assert.Equal(("2026-12-20", "2026-12-26"), (after.StartDate, after.DueDate));
+    }
+
+    [Fact]
+    public void FoldedLanesAreKeptPerProject()
+    {
+        using var temp = new TempStore(seeded: true);
+        var settingsPath = Path.Combine(temp.Folder, "settings.json");
+        var model = temp.Model(AppSettings.Load(settingsPath));
+        var (first, second) = (model.Projects[0], model.Projects[1]);
+        model.Destination = Destination.Project(first.Id);
+        var todo = model.BoardLanes.First(lane => lane.Status == TaskStatus.Todo);
+        var doing = model.BoardLanes.First(lane => lane.Status == TaskStatus.Doing);
+        Assert.False(model.IsLaneFolded(todo));
+        model.SetLaneFolded(todo, true);
+        model.SetLaneFolded(doing, true);
+        model.SetLaneFolded(doing, false);
+        Assert.True(model.IsLaneFolded(todo));
+        Assert.False(model.IsLaneFolded(doing));
+
+        model.Destination = Destination.Project(second.Id);
+        Assert.All(model.Lanes, lane => Assert.False(model.IsLaneFolded(lane)));
+
+        // Still folded after a restart, and only in its own project.
+        var again = temp.Model(AppSettings.Load(settingsPath));
+        again.Destination = Destination.Project(first.Id);
+        Assert.Equal(new[] { todo.Id }, again.Lanes.Where(again.IsLaneFolded).Select(lane => lane.Id));
+    }
+
+    [Fact]
     public void EveryViewIsInTheSwitcherWithAShortcut()
     {
         Assert.Equal(Enum.GetValues<WorkLayout>().Order(), WorkLayouts.All.Order());
