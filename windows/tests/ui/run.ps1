@@ -58,7 +58,7 @@ function Click([string] $selector) { Ui click $selector | Out-Null }
 function Invoke-Ui([string] $selector) { Ui invoke $selector @args | Out-Null }
 function Keys([string] $keys) {
     if ($keys.StartsWith('ctrl+') -and $keys -ne 'ctrl+enter') {
-        Ui send-keys $keys --target 'spacebar-list' --via send-input | Out-Null
+        Ui send-keys $keys --target 'spacebar-settings' --via send-input | Out-Null
     } else {
         Ui send-keys $keys --via send-input | Out-Null
     }
@@ -239,6 +239,46 @@ foreach ($theme in @('light', 'dark')) {
         # The ring is a drawing; its numbers are the row's help text.
         $progress = Ui get-property 'sidebar-module-Launch' --property HelpText
         if ($progress -notmatch '2 Done . 1 In Progress . 2 not started') { throw "Launch shows: $progress" }
+    }
+
+    Step 'sidebar: header, New work item, and pages with their counts' {
+        foreach ($id in 'sidebar-project-switch', 'sidebar-project-name', 'sidebar-project-menu', 'sidebar-search', 'sidebar-hide',
+                'sidebar-new-item', 'sidebar-home', 'sidebar-tab-overview', 'sidebar-tab-workItems', 'sidebar-tab-modules',
+                'sidebar-tab-labels', 'sidebar-section-modules', 'sidebar-section-labels', 'spacebar-settings', 'spacebar-new-project') {
+            Wait $id
+        }
+        # The counts are the command's: open items, modules, labels.
+        $web = Agent projects | ForEach-Object { $_ } | Where-Object key -eq 'WEB'
+        $says = Ui get-property 'sidebar-tab-workItems' --property Name
+        if ($says -notmatch "Work Items, $(@(Agent tasks WEB).Count) open") { throw "Work Items says: $says" }
+        $says = Ui get-property 'sidebar-tab-modules' --property Name
+        if ($says -notmatch "Modules, $(@($web.modules).Count)$") { throw "Modules says: $says" }
+        $says = Ui get-property 'sidebar-tab-labels' --property Name
+        if ($says -notmatch "Labels, $(@($web.labels).Count)$") { throw "Labels says: $says" }
+        # The project's name opens the list of all projects.
+        Invoke-Ui 'sidebar-project-switch'
+        Wait 'project-list-filter'
+        Keys 'esc'
+        Gone 'project-list-filter'
+        Invoke-Ui 'sidebar-search'
+        Wait 'search-palette'
+        Keys 'esc'
+        Gone 'search-palette'
+        # New work item opens the sheet; Cancel writes nothing.
+        $before = @(Agent tasks WEB --all).Count
+        Invoke-Ui 'sidebar-new-item'
+        Wait 'task-sheet'
+        Keys 'esc'
+        Gone 'task-sheet'
+        if (@(Agent tasks WEB --all).Count -ne $before) { throw 'closing the sheet wrote a work item' }
+        # A section folds, stays folded, and unfolds.
+        Invoke-Ui 'sidebar-section-modules'
+        Gone 'sidebar-module-Launch'
+        $says = Ui get-property 'sidebar-section-modules' --property Name
+        if ($says -notmatch 'collapsed') { throw "the folded section says: $says" }
+        Invoke-Ui 'sidebar-section-modules'
+        Wait 'sidebar-module-Launch'
+        Shot 'sidebar'
     }
 
     Step 'project tabs stay visible and switch projects' {

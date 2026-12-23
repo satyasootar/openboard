@@ -63,7 +63,7 @@ public static class SettingKey
 public static class Sidebar
 {
     public const double DefaultWidth = 250;
-    public const double MinWidth = 210;
+    public const double MinWidth = 240;
     public const double MaxWidth = 320;
 }
 
