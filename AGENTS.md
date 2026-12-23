@@ -75,6 +75,19 @@ openboard unlink WEB-12 <link-id>                   remove a link by its id from
 openboard attach WEB-12 shot.png [more.jpg]…        add images to an item (PNG, JPEG, WebP, GIF; 10 MB each)
 openboard attachments WEB-12                        its images: name, path, size, media type
 openboard detach WEB-12 <image-name>                delete one image, by its name from `attachments`
+openboard canvases WEB [--archived]                 the project's canvases: boards of nodes and arrows
+openboard canvas WEB-C1 [--outline | --history] [--group g1] [--kind table]
+                                                    one canvas: its nodes and arrows; --outline is ids,
+                                                    labels, and arrows without positions; --history its changes
+openboard canvas-add WEB "ER diagram" [--nodes JSON|@FILE] [--edges JSON|@FILE] [--direction right|down]
+                                                    a new canvas; nodes without x and y are placed for you
+openboard canvas-edit WEB-C1 [--name …] [--add-nodes JSON|@FILE] [--update-nodes …] [--remove-nodes n1,n2]
+              [--add-edges …] [--update-edges …] [--remove-edges e1] [--direction right|down]
+                                                    change it by operations; one call saves whole or not at all
+openboard canvas-image WEB-C1 [n4]                  where an image node's file is
+openboard canvas-duplicate WEB-C1 [--name …]        a copy beside it, to try an alternative
+openboard canvas-archive WEB-C1                     hide it, kept whole; canvas-restore brings it back
+openboard canvas-delete WEB-C1 --yes                delete for good, with its comments (no undo)
 openboard connect WEB-12 github "o/r#24" [--url …]  for connectors (command only): tie an item to one
                                                     outside item per connector (again moves it)
 openboard connections [WEB-12] [--connector github] [--outside-id "o/r#24"]
@@ -189,6 +202,46 @@ returns that one image for you to look at; ask only for the ones you need, each 
 `remove_attachment` deletes one. Adding and removing are in the item's History. Deleting an item deletes its
 images; archiving keeps them. Export, import, and sync leave images out.
 
+## Canvases
+
+A project has canvases: boards where boxes, tables, notes, images, and arrows lay out an ER diagram, a user flow,
+an architecture, or research. A canvas has an id, `WEB-C1`. Tools: `list_canvases`, `get_canvas`, `create_canvas`,
+`update_canvas`, `duplicate_canvas`, `archive_canvas`, `restore_canvas`, `get_canvas_image` (on the command:
+`canvases`, `canvas`, `canvas-add`, `canvas-edit`, and the rest above, where a JSON argument can be `@file`).
+
+The document is the open JSON Canvas shape: `nodes` (`id, type, x, y, width, height`) and `edges` (`fromNode, toNode,
+fromSide, toSide, label`; `from` and `to` are taken for the first two). Node types:
+
+- `text`: `text`, Markdown.
+- `shape`: `text`, and `shape`: `rectangle`, `rounded`, `ellipse`, or `diamond`.
+- `table`: `label` (its name) and `rows`, each a list of cells, or `{"cells": […], "key": true}` for a key row.
+- `image`: `file`, an absolute path (checked like work item images, kept once per project), and `label`.
+- `group`: `label`. Other nodes join it with `group: <its id>` and move with it.
+- `task`: `task: WEB-12`. It reads back with the item's title and status as they are now.
+
+Any node takes `color` (a label color's name, or `#rrggbb`). Leave `x` and `y` out and the canvas places the node by
+its arrows, left to right (`direction: "down"` for top to bottom) and never on another node; leave the size out and
+it fits the content. You can't see the board, so let it place things. Ids are made (`n1`, `e1`) when left out.
+
+```
+create_canvas {"project": "WEB", "name": "Checkout flow",
+  "nodes": [{"id": "cart", "type": "shape", "text": "Cart"},
+            {"id": "paid", "type": "shape", "shape": "diamond", "text": "Paid?"},
+            {"id": "orders", "type": "table", "label": "orders",
+             "rows": [{"cells": ["id", "uuid"], "key": true}, ["total", "int"]]}],
+  "edges": [{"from": "cart", "to": "paid"}, {"from": "paid", "to": "orders", "label": "yes"}]}
+```
+
+Change a canvas with `update_canvas` and operations, never by sending it back whole: `add_nodes`, `update_nodes`
+(each `{id, …}` with only the fields to change; `null` sets a field back to its default, and a size back to what
+the content needs), `remove_nodes`, `add_edges`, `update_edges`, `remove_edges`. One call is saved whole or not at
+all, with what to fix; an arrow to a node that isn't there, an unknown node type, and a canvas over 5,000 nodes or
+2 MB are refused. Read small: `get_canvas` with `view: "outline"` gives ids, labels, groups, and arrows as lines of
+text without positions (`id label` a node, `from>to: label` an arrow, `a>b>c` a chain of them), and `group` or `kind` give one group's or one kind's nodes; `view: "history"` lists the
+canvas's changes with their actors. `get_canvas_image` returns one image node's picture. Canvases go into the
+export file without their images, and are not in the change feed (`changes`): they stay on this device. There is
+no delete tool: archive.
+
 ## Claiming work
 
 When more than one agent works on a board, claim an item before you start, so no other agent takes
@@ -241,6 +294,7 @@ Rust core plus a SwiftUI app, local SQLite data, no server, no Xcode project.
   - `src/store.rs` the `ProjectStore` object exported to Swift; task edits record a `TaskChange` each (the task's history). `src/db.rs` schema migrations and queries. `src/transfer.rs` export and import. `src/search.rs` the ⌘K search: every word must match somewhere (title, notes, id, labels, module, cycle, project), ranked, any script.
   - `src/analytics.rs` counts a project for the Analytics panel in one function (`analytics`, behind `ProjectStore::project_analytics`): the six numbers (Overdue is open items past their due date), what was created and finished in each of the last twelve weeks (from Monday) and months, open and done items by priority, type, label (an item counts under each of its labels), module, and lane, and each module's ring parts by the rule of the apps' `ModuleProgress`. It takes the moment and the clock's offset from UTC, so days are the user's; the core has no date crate, so the calendar math is its own. Every app that shows these numbers reads them from here.
   - `src/attachments.rs` images on work items: files in `Screenshots/<project id>/<task id>/<32 hex>.<ext>` beside the store (the folder the Windows app always pasted into), no table. It checks what is added (PNG, JPEG, WebP, GIF by their first bytes, 10 MB; the source is not a link and no folder on the way to it is one, `linked_folder`; nothing is written through a linked folder), writes through a temporary file, and `ProjectStore::add_attachment` / `remove_attachment` record a History entry (`attachment`). Images added inside a transaction that spans several calls (`update_task`, `batch`) are deleted again if it is undone (`settle_attachments`). The Windows app reaches it through `ffi.rs` (`ScreenshotFiles.cs` is only its C# face); the Mac and Linux apps have no attachments UI.
+  - `src/canvas/` canvases (OB-44): boards of nodes and arrows in a project, one row a canvas in `canvas` with its document as compact JSON in the JSON Canvas shape (`nodes`, `edges`; `fromNode`, `toNode`) plus our node kinds (`text`, `shape`, `table`, `image`, `group`, `task`). `mod.rs` has the document's rules (`check`: kinds and their fields, sizes, limits of 5,000 nodes and 2 MB, arrows that end on a node, groups without a loop), the operations (`Edit`, `apply`: add, update, remove nodes and arrows, saved whole or refused), the rows (`list` reads no document: the counts and the search text are columns), History (`canvas_change` keeps the operations of each save, never a copy of the document, and `record` folds a move of the same nodes by the same actor within a minute into one entry), and export and import (`Exported`; images and History stay out). `layout.rs` sizes nodes to their content and places the ones a caller gave no position (layers along the arrows, a grid for the rest, groups around what is in them; nodes that had a place keep it). `images.rs` keeps a picture once per project by its content (`Screenshots/<project id>/canvas/<32 hex of its SHA-256>.<ext>`), checked as attachments are, and deletes it with the last canvas that shows it. `tools.rs` is what agents, the command, and the apps call (`list_canvases`, `get_canvas` with `view` `outline` or `history`, `create_canvas`, `update_canvas`, `duplicate_canvas`, `archive_canvas`, `restore_canvas`, `get_canvas_image`, and for the command and the apps `delete_canvas`, `canvas_counts`, `search_canvases`): `agent.rs` hands them over by name (`all_tools`), and the apps reach the same calls through `ffi.rs` (`"canvas"` with `tool` and `args`), so there is one set of rules. A canvas is named `WEB-C1`. Canvases are not in the change feed (`feed.rs`) and connectors can't call the tools (`connector/guard.rs` has no permission for them). A new canvas tool gets a `TOOLS` entry (or `COMMAND_ARGUMENTS`), a case in `call`, and its line in the guide above.
   - `src/provider.rs` the one table that turns an actor name from History into a provider (`claude`, `openai`, `gemini`, …, `agent` for a name it doesn't know, `you` for the app, `cli`), by how the name starts, and `matches` for the `created_by` and `completed_by` filters. A task's `created_by` and `completed_by` are History's answer (the actor of the `created` entry; the actor of its latest `status` or `created` entry, shown only while the task is done), kept in two columns by a trigger on `task_change` (`add_task_makers` in `db.rs`), so every path that writes History keeps them right and a list reads no History. No store method writes them, and `feed.rs` leaves them out of the change feed (`LOCAL_FIELDS`). The apps ask the table through `ffi.rs` (`agent_provider`).
   - `src/home.rs` is Home across all projects in one read (`ProjectStore::home(today, today_started)`, `"home"` on the C ABI; not exported to Swift yet): the five numbers, Deadlines with their group (overdue, today, tomorrow, this week, next week, later up to 30 days; weeks run Monday to Sunday), In progress with the lane's name, the 10 items changed last with their latest History entry in words (`describe`), the 10 finished last, and per project its counts by status, next due date, last change, and Up next (`next_key`, the same order `next_task` uses). The store has no time zone, so the app passes its date and when that day began. Archived projects and items are left out. The apps draw what it returns and decide nothing.
   - `src/update.rs` reads GitHub's answer for the newest release for the Mac and Linux apps' update check (`newer_release`: newer than the running version, published, with this platform's file, downloaded from this repository only). The Windows app has the same rules in C# (`Updater.cs`); change both together.

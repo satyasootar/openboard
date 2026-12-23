@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (148 feature rows; a cell's first
+Counts generated mechanically from the tables below (149 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 32 | 148 |
-| Windows | 102 | 27 | 19 | 148 |
-| Linux | 32 | 51 | 65 | 148 |
+| macOS | 102 | 14 | 33 | 149 |
+| Windows | 102 | 27 | 20 | 149 |
+| Linux | 32 | 51 | 66 | 149 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -266,6 +266,12 @@ Headline gaps:
 | App updates | ◐ OpenBoard › Check for Updates… and a daily check at launch (Settings › General); installs from `OpenBoard.dmg` after checking its SHA-256, but this repository's releases carry a DMG only when `MAC_RELEASE` is set; no progress or cancel | ✅ Help › Check for Updates…, a check at every launch and every hour while open (Settings › General); downloads the zip from GitHub releases, checks its SHA-256, replaces the app folder and restarts; progress and cancel | ✅ Settings › Updates and Ctrl K, a daily check at launch; downloads the archive, checks its SHA-256, replaces its own binary and restarts (release builds on x86-64; no progress or cancel) |
 | Toasts: an update is offered in a corner of the window, not a dialog (Install and Restart, Later for an hour, Don't show again until the next launch; progress and errors in the same toast) | ❌ alerts | ✅ `ToastHost`: bottom right, one at a time, 15 s (5 s for "up to date"), waits while a dialog is open, F6 and Esc, read by Narrator | ❌ a dialog |
 
+## 13. Canvas
+
+| Feature | macOS | Windows | Linux |
+|---|---|---|---|
+| Canvases: boards of nodes and arrows in a project (shapes, text, tables, images, groups, work items), listed, read, made, changed, archived, and restored | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI |
+
 ## Appendix A — Core capabilities with no (or CLI-only) GUI surface
 
 These live in `core/`; except where noted they work identically through the CLI/MCP
@@ -277,6 +283,11 @@ binary on all three platforms, and the GUIs above simply don't expose them.
   cycle pins are stored; cycle writes enter the change feed, round-trip through
   export/import/apply, and `e<seq>` changes can be restored. Cycle names are not indexed
   by `search.rs`.
+- **Canvases:** `core/src/canvas/` (tables `canvas`, `canvas_change`, `canvas_comment`): documents in the
+  JSON Canvas shape, checked and saved whole, nodes without a position placed by the core, History as
+  operations, images once per project by content. MCP tools and `openboard canvas…` commands on every
+  platform; the FFI dispatch has one `canvas` call for the apps. Canvases travel in the export file (v17,
+  without images and History) and are **not** in the sync feed; connectors cannot call the canvas tools.
 - **Sync feed:** `changes` (with `--follow`, `--connector`), `apply`, hybrid clocks and
   per-field last-writer-wins are `pub(crate)` in the core — CLI and connectors only. GUIs
   instead poll `data_version()` once a second.

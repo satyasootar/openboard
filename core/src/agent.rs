@@ -372,6 +372,11 @@ pub const TOOLS: &[Tool] = &[
     },
 ];
 
+/// Every tool MCP clients see: the work item tools above, then the canvas tools (`canvas/tools.rs`).
+fn all_tools() -> impl Iterator<Item = &'static Tool> {
+    TOOLS.iter().chain(crate::canvas::tools::TOOLS)
+}
+
 /// `openboard batch`: many tool calls in one process and one transaction, so a connector's 500
 /// changes are one write. Each call is `{"tool": "update_task", "args": {…}}`. A string argument
 /// `"$2.id"` is field `id` of call 2's answer (calls count from 1), so a call can use what an
@@ -535,6 +540,7 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "delete_task" => delete_task(store, &args),
         "export_data" => export_data(store, &args),
         "import_data" => import_data(store, &args),
+        canvas if crate::canvas::tools::handles(canvas) => crate::canvas::tools::call(store, canvas, &args.0),
         other => Err(CoreError::invalid(format!("Unknown tool '{other}'."))),
     }
 }
@@ -570,18 +576,20 @@ const ALSO_TAKEN: &[(&str, &[&str])] = &[
 
 /// The arguments a tool has, in the order its schema gives them. `None` for a tool that isn't one.
 fn tool_arguments(tool: &str) -> Option<Vec<String>> {
-    if let Some(found) = TOOLS.iter().find(|known| known.name == tool) {
+    if let Some(found) = all_tools().find(|known| known.name == tool) {
         let schema = (found.schema)();
         return Some(schema["properties"].as_object().map(|map| map.keys().cloned().collect()).unwrap_or_default());
     }
-    let (_, names) = COMMAND_ARGUMENTS.iter().find(|(name, _)| *name == tool)?;
+    let mut commands = COMMAND_ARGUMENTS.iter().chain(crate::canvas::tools::COMMAND_ARGUMENTS);
+    let (_, names) = commands.find(|(name, _)| *name == tool)?;
     Some(names.iter().map(|name| name.to_string()).collect())
 }
 
 /// The first argument given that the tool doesn't have, with the ones it has.
 fn unknown_argument(tool: &str, args: &Map<String, Value>) -> Option<(String, Vec<String>)> {
     let known = tool_arguments(tool)?;
-    let also = ALSO_TAKEN.iter().find(|(name, _)| *name == tool).map_or(&[][..], |(_, names)| names);
+    let mut also = ALSO_TAKEN.iter().chain(crate::canvas::tools::ALSO_TAKEN);
+    let also = also.find(|(name, _)| *name == tool).map_or(&[][..], |(_, names)| names);
     let unknown = args.keys().find(|key| !known.contains(key) && !also.contains(&key.as_str()))?;
     Some((unknown.clone(), known))
 }
@@ -1921,7 +1929,7 @@ pub fn handle_mcp(store: &Arc<ProjectStore>, message: &Value) -> Option<Value> {
         }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({
-            "tools": TOOLS.iter().map(|tool| json!({
+            "tools": all_tools().map(|tool| json!({
                 "name": tool.name,
                 "description": tool.description,
                 "inputSchema": (tool.schema)(),
@@ -1938,7 +1946,7 @@ pub fn handle_mcp(store: &Arc<ProjectStore>, message: &Value) -> Option<Value> {
             }
             // Tool errors are answers the agent can read and fix, not protocol errors. Answers are
             // compact: the reader is a model, and indenting made them two fifths larger.
-            let answered = match TOOLS.iter().find(|tool| tool.name == name) {
+            let answered = match all_tools().find(|tool| tool.name == name) {
                 Some(tool) => {
                     missing_argument(tool, &args).map_or(Ok(()), Err).and_then(|()| mcp_content(store, name, &args))
                 }
@@ -1966,6 +1974,15 @@ fn mcp_content(store: &Arc<ProjectStore>, name: &str, args: &Value) -> Result<Va
         let args = Args(args.as_object().cloned().unwrap_or_default());
         refuse_unknown_argument(name, &args.0)?;
         let (about, bytes) = get_attachment(store, &args)?;
+        return Ok(json!([
+            { "type": "image", "data": crate::attachments::base64(&bytes), "mimeType": about["media_type"] },
+            { "type": "text", "text": about.to_string() },
+        ]));
+    }
+    if name == "get_canvas_image" {
+        let args = args.as_object().cloned().unwrap_or_default();
+        refuse_unknown_argument(name, &args)?;
+        let (about, bytes) = crate::canvas::tools::image(store, &args)?;
         return Ok(json!([
             { "type": "image", "data": crate::attachments::base64(&bytes), "mimeType": about["media_type"] },
             { "type": "text", "text": about.to_string() },
@@ -2036,7 +2053,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             let key = name.replace('-', "_");
             match key.as_str() {
                 "all" | "top" | "yes" | "archived" | "force" | "replace" | "follow" | "blocked" | "clear"
-                | "history" => {
+                | "history" | "outline" | "reopen" => {
                     options.insert(key, json!(true));
                 }
                 "no_due" => {
@@ -2417,6 +2434,12 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             }
             options.insert("file".into(), json!(positional[0]));
             "import_data"
+        }
+        canvas if crate::canvas::tools::is_command(canvas) => {
+            match crate::canvas::tools::parse(canvas, &positional, &mut options)? {
+                Ok(tool) => tool,
+                Err(refusal) => return Ok(Command::Refused(refusal)),
+            }
         }
         other => return Err(CoreError::invalid(format!("Unknown command '{other}'. Run `openboard help`."))),
     };
@@ -3250,7 +3273,15 @@ mod tests {
                 "link_task",
                 "unlink_task",
                 "get_history",
-                "restore_change"
+                "restore_change",
+                "list_canvases",
+                "get_canvas",
+                "create_canvas",
+                "update_canvas",
+                "duplicate_canvas",
+                "archive_canvas",
+                "restore_canvas",
+                "get_canvas_image"
             ]
         );
 
