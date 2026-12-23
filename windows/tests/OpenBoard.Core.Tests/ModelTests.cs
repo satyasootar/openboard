@@ -150,7 +150,8 @@ public class ModelTests
     public void EveryViewIsInTheSwitcherWithAShortcut()
     {
         Assert.Equal(Enum.GetValues<WorkLayout>().Order(), WorkLayouts.All.Order());
-        Assert.Equal("Ctrl+Alt+1", WorkLayouts.All[0].Shortcut());
+        Assert.Equal("Ctrl+Shift+1", WorkLayouts.All[0].Shortcut());
+        Assert.Equal($"Ctrl+Shift+{WorkLayouts.All.Length}", WorkLayout.Gantt.Shortcut());
         using var temp = new TempStore(seeded: true);
         var model = temp.Model();
         model.Destination = Destination.Project(model.Projects[0].Id);
@@ -159,6 +160,8 @@ public class ModelTests
         {
             var command = commands.Single(command => command.Id == $"layout-{AppSettings.RawValue(layout)}");
             Assert.Equal(layout.Shortcut(), command.Shortcut);
+            // No other command of the palette is on a view's keys.
+            Assert.Single(commands, other => other.Shortcut == layout.Shortcut());
             model.ProjectTab = ProjectTab.Overview;
             command.Run(model);
             Assert.Equal(layout, model.Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban));

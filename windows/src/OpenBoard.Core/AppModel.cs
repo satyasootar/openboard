@@ -1251,13 +1251,14 @@ public sealed class AppModel : INotifyPropertyChanged
         return true;
     }
 
-    public bool AddTask(string title, Lane lane)
+    /// Adds a work item to a lane; `due` gives it that due date (the Calendar's `+` on a day).
+    public bool AddTask(string title, Lane lane, string? due = null)
     {
         var atTop = NewTasksGoOnTop;
         if (Attempt(() => Store.CreateTask(lane.Id, title, atTop)) is not { } task) return false;
-        if (ModuleFilter is { } module)
+        if (ModuleFilter is not null || due is not null)
         {
-            if (Attempt(() => Store.UpdateTask(task with { ModuleId = module })) is { } updated) task = updated;
+            if (Attempt(() => Store.UpdateTask(task with { ModuleId = ModuleFilter ?? task.ModuleId, DueDate = due ?? task.DueDate })) is { } updated) task = updated;
         }
         if (lane.ProjectId == SelectedProject?.Id) InsertLocally(task, atTop);
         else ReloadTasks();

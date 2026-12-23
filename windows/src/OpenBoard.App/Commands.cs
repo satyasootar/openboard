@@ -118,7 +118,7 @@ public static class Commands
         for (var index = 0; index < WorkLayouts.All.Length; index++)
         {
             var layout = WorkLayouts.All[index];
-            view.Add(C($"view-{AppSettings.RawValue(layout)}", $"Work Items as {layout.Title()}", layout.Glyph(), VirtualKey.Number1 + index, CtrlAlt, HasProject, () =>
+            view.Add(C($"view-{AppSettings.RawValue(layout)}", $"Work Items as {layout.Title()}", layout.Glyph(), VirtualKey.Number1 + index, CtrlShift, HasProject, () =>
             {
                 shell.Settings.Set(SettingKey.WorkLayout, layout);
                 model.ProjectTab = ProjectTab.WorkItems;

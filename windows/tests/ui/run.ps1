@@ -461,9 +461,9 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'view-kanban'
         Wait 'board'
         # Each view has a shortcut too, in the switcher's order.
-        Keys 'ctrl+alt+1'
+        Keys 'ctrl+shift+1'
         Wait 'list-layout'
-        Keys 'ctrl+alt+2'
+        Keys 'ctrl+shift+2'
         Wait 'board'
     }
 
@@ -492,6 +492,78 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'gantt-scale-week'
         Invoke-Ui 'gantt-today'
         Wait "gantt-row-$($dated.id)"
+        Invoke-Ui 'view-kanban'
+        Wait 'board'
+    }
+
+    Step 'calendar layout' {
+        Invoke-Ui 'view-calendar'
+        Wait 'calendar-grid'
+        Wait 'calendar-today-mark'
+        $month = (Get-Date).ToString('MMMM yyyy')
+        $title = Ui get-property 'calendar-title' --property Name
+        if ($title -notmatch [regex]::Escape($month)) { throw "expected the calendar to open on $month, got: $title" }
+        # An item is on its due date; one with a start date is a bar from there (two days of this month).
+        $first = Get-Date -Day 1
+        $due = $first.AddDays(14).ToString('yyyy-MM-dd')
+        $from = $first.AddDays(9).ToString('yyyy-MM-dd')
+        $single = Agent add WEB 'Due mid month' --due $due
+        $bar = Agent add WEB 'A bar on the calendar' --start $from --due $due
+        Wait "calendar-item-$($single.id)" 5000
+        Wait "calendar-item-$($bar.id)" 5000
+        Wait "calendar-day-$due"
+        # Items without a due date are listed under the grid.
+        Wait 'calendar-no-date'
+        Shot 'calendar'
+        # A click opens the item in the task panel.
+        Click "calendar-item-$($single.id)"
+        Wait 'task-panel'
+        Ui wait-for 'panel-id' --value $single.id --timeout 10000 | Out-Null
+        Invoke-Ui 'panel-close'
+        # + on a day adds a work item due that day.
+        Invoke-Ui "calendar-add-$due"
+        Wait 'calendar-add-field'
+        Set-UiValue 'calendar-add-field' 'Added from the calendar'
+        Keys 'enter'
+        $added = @(@(Agent tasks WEB) | Where-Object { $_.title -eq 'Added from the calendar' })
+        if ($added.Count -ne 1) { throw "expected 1 work item added from the calendar, found $($added.Count)" }
+        if ($added[0].due -ne $due) { throw "expected it due $due, got $($added[0].due)" }
+        Wait "calendar-item-$($added[0].id)" 5000
+        # The arrows change the month; Today comes back.
+        Invoke-Ui 'calendar-next'
+        Gone 'calendar-today-mark'
+        $next = Ui get-property 'calendar-title' --property Name
+        if ($next -notmatch [regex]::Escape((Get-Date -Day 1).AddMonths(1).ToString('MMMM yyyy'))) { throw "expected next month, got: $next" }
+        Invoke-Ui 'calendar-previous'
+        Invoke-Ui 'calendar-previous'
+        Gone 'calendar-today-mark'
+        Invoke-Ui 'calendar-today'
+        Wait 'calendar-today-mark'
+        # Options: the week layout shows one week, and the choice is kept for the project.
+        Invoke-Ui 'calendar-options'
+        Invoke-Ui 'calendar-layout-week'
+        Wait 'calendar-today-mark'
+        Gone "calendar-day-$((Get-Date).AddDays(14).ToString('yyyy-MM-dd'))"
+        Shot 'calendar-week'
+        Invoke-Ui 'calendar-options'
+        Invoke-Ui 'calendar-layout-month'
+        Wait "calendar-day-$due"
+        # A filter hides items here too.
+        Agent edit $single.id --priority urgent | Out-Null
+        Agent edit $bar.id --priority low | Out-Null
+        Invoke-Ui 'filters-button'
+        Wait 'filters-panel'
+        Invoke-Ui 'filter-priority-urgent'
+        Keys 'esc'
+        Wait "calendar-item-$($single.id)"
+        Gone "calendar-item-$($bar.id)"
+        Invoke-Ui 'filters-clear-all'
+        Wait "calendar-item-$($bar.id)"
+        # Its shortcut, in the switcher's order: List, Kanban, Calendar, Gantt.
+        Invoke-Ui 'view-kanban'
+        Wait 'board'
+        Keys 'ctrl+shift+3'
+        Wait 'calendar-grid'
         Invoke-Ui 'view-kanban'
         Wait 'board'
     }

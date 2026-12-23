@@ -121,6 +121,7 @@ public sealed partial class ProjectView
                 var workLayout = Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban);
                 if (workLayout == WorkLayout.List) Show(ListLayout(), keepScroll);
                 else if (workLayout == WorkLayout.Gantt) Show(GanttLayout(), keepScroll);
+                else if (workLayout == WorkLayout.Calendar) Show(CalendarPage(), keepScroll);
                 else
                 {
                     content.Content = board.Element;

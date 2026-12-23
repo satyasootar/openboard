@@ -21,6 +21,9 @@ public static class SettingKey
     public const string WorkLayout = "workLayout";
     public const string GanttScale = "ganttScale";
     public const string FoldedLanes = "foldedLanes";
+    public const string CalendarLayout = "calendarLayout";
+    public const string CalendarWeekends = "calendarWeekends";
+    public const string CalendarFirstDay = "calendarFirstDay";
     public const string DoneWindow = "doneWindow";
     public const string Swimlanes = "swimlanes";
     public const string LaunchPage = "launchPage";
@@ -78,6 +81,9 @@ public static class BoardSettings
         SettingKey.WorkLayout,
         SettingKey.GanttScale,
         SettingKey.FoldedLanes,
+        SettingKey.CalendarLayout,
+        SettingKey.CalendarWeekends,
+        SettingKey.CalendarFirstDay,
         SettingKey.DoneWindow,
         SettingKey.Swimlanes,
         SettingKey.CardStyle,
@@ -104,6 +110,7 @@ public sealed class AppSettings
         [SettingKey.ShowBacklogColumn] = true,
         [SettingKey.DoneDisplay] = "expanded",
         [SettingKey.WorkLayout] = "kanban",
+        [SettingKey.CalendarWeekends] = true,
         [SettingKey.DoneWindow] = "month",
         [SettingKey.Swimlanes] = "none",
         [SettingKey.LaunchPage] = "lastProject",
@@ -322,7 +329,7 @@ public enum LaunchPage { Home, LastProject }
 /// How the Modules tab shows a project's modules.
 public enum ModulesView { Cards, List }
 
-public enum WorkLayout { Kanban, List, Gantt }
+public enum WorkLayout { Kanban, List, Gantt, Calendar }
 
 public static class GanttScales
 {
@@ -336,10 +343,12 @@ public static class GanttScales
 
 public static class WorkLayouts
 {
-    /// The views of Work Items in the order the switcher shows them: Ctrl+Alt+1 is the first.
-    public static readonly WorkLayout[] All = { WorkLayout.List, WorkLayout.Kanban, WorkLayout.Gantt };
+    /// The views of Work Items in the order the switcher shows them: Ctrl+Shift+1 is the first.
+    /// Not Ctrl+Alt: that is AltGr, which types a character with a number key on many keyboard
+    /// layouts (German ² ³ { [ ] }, Turkish # $, Czech and Hungarian accents), and the shortcut would eat it.
+    public static readonly WorkLayout[] All = { WorkLayout.List, WorkLayout.Kanban, WorkLayout.Calendar, WorkLayout.Gantt };
 
-    public static string Shortcut(this WorkLayout layout) => $"Ctrl+Alt+{Array.IndexOf(All, layout) + 1}";
+    public static string Shortcut(this WorkLayout layout) => $"Ctrl+Shift+{Array.IndexOf(All, layout) + 1}";
 }
 
 public enum CardStyle { Solid, Glass }
@@ -393,8 +402,8 @@ public static class SettingTitles
     };
 
     public static string Title(this LaunchPage value) => value == LaunchPage.Home ? "Home" : "Last viewed project";
-    public static string Title(this WorkLayout value) => value switch { WorkLayout.List => "List", WorkLayout.Gantt => "Gantt", _ => "Kanban" };
-    public static string Glyph(this WorkLayout value) => value switch { WorkLayout.List => "", WorkLayout.Gantt => "\uE8BF", _ => "" };
+    public static string Title(this WorkLayout value) => value switch { WorkLayout.List => "List", WorkLayout.Gantt => "Gantt", WorkLayout.Calendar => "Calendar", _ => "Kanban" };
+    public static string Glyph(this WorkLayout value) => value switch { WorkLayout.List => "", WorkLayout.Gantt => "\uE8BF", WorkLayout.Calendar => "\uE787", _ => "" };
     public static string Title(this CardStyle value) => value == CardStyle.Solid ? "Solid" : "Acrylic";
     public static string Title(this FullScreenFrame value) => value == FullScreenFrame.Hide ? "Hide frame" : "Keep frame";
     public static string Title(this NewTaskPosition value) => value == NewTaskPosition.Top ? "Top of the lane" : "Bottom of the lane";
