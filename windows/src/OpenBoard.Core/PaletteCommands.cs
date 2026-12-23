@@ -67,7 +67,7 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
             for (var index = 0; index < ProjectTabs.All.Length; index++)
             {
                 var tab = ProjectTabs.All[index];
-                commands.Add(C($"tab-{tab}", $"Go to {tab.Title()}", tab.Glyph(), $"Ctrl+{index + 1}", name, m =>
+                commands.Add(C($"tab-{tab}", $"Go to {tab.Title()}", tab.Glyph(), $"Ctrl+{tab.ShortcutNumber()}", name, m =>
                 {
                     m.Destination = Destination.Project(project.Id);
                     m.ProjectTab = tab;

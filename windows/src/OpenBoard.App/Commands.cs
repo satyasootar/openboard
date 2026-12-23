@@ -111,7 +111,7 @@ public static class Commands
         for (var index = 0; index < ProjectTabs.All.Length; index++)
         {
             var tab = ProjectTabs.All[index];
-            view.Add(C($"tab-{AppSettings.RawValue(tab)}", tab.Title(), tab.Glyph(), VirtualKey.Number1 + index, Ctrl, HasProject,
+            view.Add(C($"tab-{AppSettings.RawValue(tab)}", tab.Title(), tab.Glyph(), VirtualKey.Number0 + tab.ShortcutNumber(), Ctrl, HasProject,
                 () => model.ProjectTab = tab));
         }
         view.Add(null);

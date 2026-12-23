@@ -160,6 +160,9 @@ public sealed partial class ProjectView
             case ProjectTab.Modules:
                 Show(Modules(project), keepScroll);
                 break;
+            case ProjectTab.Canvas:
+                RenderCanvas(project, keepScroll);
+                break;
             default:
                 Show(Labels(project), keepScroll);
                 break;
@@ -221,6 +224,7 @@ public sealed partial class ProjectView
             crumbs.Children.Add(Ui.Icon("\uE76C", 10, Ui.TextTertiary).Margin(0, 0, 8, 0));
             crumbs.Children.Add(Ui.Text(tab.Title(), 14, null, Ui.TextSecondary).Id("project-tab-title"));
         }
+        if (tab == ProjectTab.Canvas) CanvasCrumbs(crumbs);
         if (workItems)
         {
             countText = Ui.Text("", 11.5, FontWeights.SemiBold, Ui.AccentText).Id("work-item-count");
@@ -285,6 +289,9 @@ public sealed partial class ProjectView
                     return;
                 }
                 actions.Children.Add(addButton);
+                break;
+            case ProjectTab.Canvas:
+                CanvasActions(actions, compact);
                 break;
             case ProjectTab.Modules:
                 actions.Children.Add(ModulesViewMenu(compact));

@@ -11,9 +11,9 @@ namespace OpenBoard.App;
 
 public sealed class SearchPalette
 {
-    private enum Section { Projects, Tasks, Modules, Actions, Settings }
+    private enum Section { Projects, Tasks, Modules, Canvases, Actions, Settings }
 
-    private sealed record Item(string Id, Section Section, Project? Project = null, TaskItem? Task = null, Module? Module = null, PaletteCommand? Command = null, SettingEntry? Setting = null);
+    private sealed record Item(string Id, Section Section, Project? Project = null, TaskItem? Task = null, Module? Module = null, PaletteCommand? Command = null, SettingEntry? Setting = null, CanvasInfo? Canvas = null);
 
     private readonly MainWindow shell;
     private readonly Button titleBarButton;
@@ -204,6 +204,8 @@ public sealed class SearchPalette
             items.AddRange(found.Projects.Select(project => new Item("p-" + project.Id, Section.Projects, Project: project)));
             items.AddRange(found.Tasks.Select(task => new Item("t-" + task.Id, Section.Tasks, Task: task)));
             items.AddRange(found.Modules.Select(module => new Item("m-" + module.Id, Section.Modules, Module: module)));
+            // Canvases by their name and by the text in them (OB-44).
+            items.AddRange(Model.Canvases.Search(query).Select(canvas => new Item("c-" + canvas.Id, Section.Canvases, Canvas: canvas)));
         }
         var words = PaletteCommand.Words(query);
         var commands = PaletteCommand.Available(Model);
@@ -244,6 +246,7 @@ public sealed class SearchPalette
                     Section.Projects => "Projects",
                     Section.Tasks => "Work items",
                     Section.Modules => "Modules",
+                    Section.Canvases => "Canvases",
                     Section.Actions => "Actions",
                     _ => "Settings",
                 };
@@ -271,6 +274,11 @@ public sealed class SearchPalette
                 Ui.Icon("", 14, Ui.TextSecondary).Width(18).Margin(0, 0, 10, 0),
                 Ui.Text(module.Name, 14),
                 ProjectBadge(Model.ProjectWithId(module.ProjectId))),
+            { Canvas: { } canvas } => Ui.Columns("auto,auto,*,auto",
+                Icons.Of(LineIcon.Canvas, Ui.TextSecondary).Margin(0, 0, 10, 0),
+                Ui.Text(canvas.Id, 12, FontWeights.Medium, Ui.TextSecondary).Width(64),
+                Ui.Text(canvas.Name, 14),
+                ProjectBadge(Model.ProjectWithId(canvas.ProjectId))),
             { Command: { } command } => Ui.Columns("auto,*,auto",
                 Ui.Icon(command.Glyph, 14, Ui.TextSecondary).Width(18).Margin(0, 0, 10, 0),
                 Ui.Text(command.Title, 14),
@@ -349,6 +357,9 @@ public sealed class SearchPalette
             case { Module: { } module }:
                 Model.Destination = Destination.Project(module.ProjectId);
                 Model.ShowWorkItems(module);
+                break;
+            case { Canvas: { } canvas }:
+                Model.Canvases.Show(canvas);
                 break;
             case { Command: { } command }:
                 command.Run(Model);

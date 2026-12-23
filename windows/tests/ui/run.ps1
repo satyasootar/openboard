@@ -1008,6 +1008,68 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'labels'
     }
 
+    Step 'canvas: the list, one canvas with zoom, an agent''s change, and search' {
+        # No canvases yet: the tab says so, and the sidebar counts none.
+        Keys 'ctrl+5'
+        Wait 'canvas-empty'
+        $says = NameOf 'sidebar-tab-canvas'
+        if ($says -notmatch 'Canvas, 0$') { throw "Canvas says: $says" }
+        # An agent makes one and gives no positions; its card shows within a moment.
+        $folder = Split-Path $script:store
+        $nodes = Join-Path $folder 'canvas-nodes.json'
+        $edges = Join-Path $folder 'canvas-edges.json'
+        '[{"id":"cart","type":"shape","text":"Cart"},{"id":"pay","type":"shape","shape":"diamond","text":"Payment"},{"id":"done","type":"shape","shape":"ellipse","text":"Done"},{"id":"users","type":"table","label":"users","rows":[{"cells":["id","uuid"],"key":true},["email","text"]]}]' | Set-Content $nodes -Encoding ascii
+        '[{"from":"cart","to":"pay"},{"from":"pay","to":"done","label":"paid"}]' | Set-Content $edges -Encoding ascii
+        $made = Agent canvas-add WEB 'Checkout flow' --nodes "@$nodes" --edges "@$edges"
+        Wait "canvas-card-$($made.id)" 5000
+        $says = NameOf 'sidebar-tab-canvas'
+        if ($says -notmatch 'Canvas, 1$') { throw "Canvas says: $says" }
+        Shot 'canvas-list'
+
+        Invoke-Ui "canvas-open-$($made.id)"
+        Wait 'canvas-view'
+        foreach ($id in 'canvas-node-cart', 'canvas-node-pay', 'canvas-node-done', 'canvas-node-users', 'canvas-back', 'canvas-fit') { Wait $id }
+        if ((NameOf 'canvas-node-pay') -ne 'Diamond: Payment') { throw "The diamond says: $(NameOf 'canvas-node-pay')" }
+        if ((NameOf 'canvas-title') -ne 'Checkout flow') { throw "The breadcrumb says: $(NameOf 'canvas-title')" }
+        Shot 'canvas'
+        # Zoom: 100 %, in, out twice, and back to the whole canvas.
+        Invoke-Ui 'canvas-zoom-level'
+        if ((NameOf 'canvas-zoom-text') -ne '100 %') { throw "At 100 % it says: $(NameOf 'canvas-zoom-text')" }
+        Invoke-Ui 'canvas-zoom-in'
+        if ((NameOf 'canvas-zoom-text') -ne '120 %') { throw "Zoomed in it says: $(NameOf 'canvas-zoom-text')" }
+        Invoke-Ui 'canvas-zoom-out'
+        Invoke-Ui 'canvas-zoom-out'
+        if ((NameOf 'canvas-zoom-text') -ne '83 %') { throw "Zoomed out it says: $(NameOf 'canvas-zoom-text')" }
+        Invoke-Ui 'canvas-fit'
+
+        # An agent's change shows in the open canvas without opening it again.
+        '[{"id":"pay","text":"Pay by card"}]' | Set-Content $nodes -Encoding ascii
+        '[{"id":"mail","type":"shape","text":"Send receipt"}]' | Set-Content $edges -Encoding ascii
+        Agent canvas-edit $made.id --update-nodes "@$nodes" --add-nodes "@$edges" | Out-Null
+        Wait 'canvas-node-mail' 5000
+        if ((NameOf 'canvas-node-pay') -ne 'Diamond: Pay by card') { throw "After the agent's change the diamond says: $(NameOf 'canvas-node-pay')" }
+        Shot 'canvas-changed'
+
+        # Ctrl K finds it by the text of a node, from another tab.
+        Keys 'ctrl+2'
+        Keys 'ctrl+k'
+        Wait 'search-palette'
+        Ui focus 'search-field' | Out-Null
+        Ui send-keys 'send receipt' --target 'search-field' --via send-input | Out-Null
+        Wait "search-c-$($made.id)" 5000
+        Invoke-Ui "search-c-$($made.id)"
+        Gone 'search-palette'
+        Wait 'canvas-node-mail'
+
+        # Back to the list; a canvas the agent deletes leaves it.
+        Invoke-Ui 'canvas-back'
+        Wait "canvas-card-$($made.id)"
+        Agent canvas-delete $made.id --yes | Out-Null
+        Gone "canvas-card-$($made.id)" 5000
+        Wait 'canvas-empty'
+        Keys 'ctrl+2'
+    }
+
     Step 'search palette' {
         Keys 'ctrl+k'
         Wait 'search-palette'

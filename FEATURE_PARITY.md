@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (149 feature rows; a cell's first
+Counts generated mechanically from the tables below (151 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 33 | 149 |
-| Windows | 102 | 27 | 20 | 149 |
-| Linux | 32 | 51 | 66 | 149 |
+| macOS | 102 | 14 | 35 | 151 |
+| Windows | 104 | 28 | 19 | 151 |
+| Linux | 32 | 51 | 68 | 151 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -270,7 +270,9 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Canvases: boards of nodes and arrows in a project (shapes, text, tables, images, groups, work items), listed, read, made, changed, archived, and restored | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI |
+| Canvases: boards of nodes and arrows in a project (shapes, text, tables, images, groups, work items), listed, read, made, changed, archived, and restored | ❌ GUI · ✅ CLI | ◐ a Canvas tab after Work Items (Ctrl+5) lists the project's canvases as cards with their counts, when they changed, and who made them; the sidebar's row counts them; read-only: agents and the command make and change them, and the app shows a change within a second | ❌ GUI · ✅ CLI |
+| A canvas drawn in the page: shapes, text, tables, images, groups, work items, and arrows with labels; pan (drag, wheel, arrow keys), zoom (Ctrl+wheel, +, -, 1), Fit (Home) | ❌ | ✅ drawn with the app's own elements, no web view; only what is in view has elements, text gives way to one line and then to boxes as it gets small; a double-click on a work item node opens the item | ❌ |
+| Search finds canvases by their name and by the text in them | ❌ | ✅ Ctrl K, a Canvases section; opens the canvas in its project | ❌ |
 
 ## Appendix A — Core capabilities with no (or CLI-only) GUI surface
 

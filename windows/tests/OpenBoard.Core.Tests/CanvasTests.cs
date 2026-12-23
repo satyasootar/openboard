@@ -1,0 +1,344 @@
+using System.Text.Json;
+using OpenBoard.Core;
+using Xunit;
+
+namespace OpenBoard.Core.Tests;
+
+public sealed class CanvasTests(Xunit.Abstractions.ITestOutputHelper output)
+{
+    private static CanvasNode Node(string id, double x, double y, double width = 100, double height = 50, string kind = "shape", string shape = "", string group = "") =>
+        new() { Id = id, Kind = kind, X = x, Y = y, Width = width, Height = height, Shape = shape, Group = group, Text = id };
+
+    [Fact]
+    public void FitShowsEverythingCenteredAndNeverLargerThanLife()
+    {
+        var content = new CanvasBox(100, 200, 2000, 1000);
+        var view = CanvasView.Fit(content, 1000, 800);
+        // 904 px of room for 2000 units.
+        Assert.Equal(0.452, view.Scale, 3);
+        var shown = view.Shown(1000, 800);
+        Assert.True(shown.X <= content.X && shown.Right >= content.Right && shown.Y <= content.Y && shown.Bottom >= content.Bottom);
+        Assert.Equal(content.MidX, shown.MidX, 6);
+        Assert.Equal(content.MidY, shown.MidY, 6);
+
+        // A small canvas is shown at 100 %, in the middle.
+        var small = CanvasView.Fit(new CanvasBox(0, 0, 200, 100), 1000, 800);
+        Assert.Equal(1, small.Scale);
+        Assert.Equal(new CanvasPoint(500, 400), small.ToScreen(100, 50));
+
+        // An empty canvas, and a page without a size yet.
+        Assert.Equal(new CanvasView(1, 0, 0), CanvasView.Fit(null, 1000, 800));
+        Assert.Equal(new CanvasView(1, 0, 0), CanvasView.Fit(content, 0, 0));
+    }
+
+    [Fact]
+    public void ZoomKeepsThePointUnderThePointerAndStopsAtItsLimits()
+    {
+        var view = new CanvasView(1, 50, 80);
+        var held = view.ToCanvas(300, 200);
+        var closer = view.ZoomedAt(300, 200, CanvasView.Step);
+        Assert.Equal(1.2, closer.Scale, 6);
+        var still = closer.ToScreen(held.X, held.Y);
+        Assert.Equal(300, still.X, 6);
+        Assert.Equal(200, still.Y, 6);
+
+        Assert.Equal(CanvasView.Largest, view.ZoomedAt(0, 0, 100).Scale);
+        Assert.Equal(CanvasView.Smallest, view.ZoomedAt(0, 0, 0.0001).Scale);
+
+        // A drag of 30 px at 200 % moves the view 15 units: the content follows the pointer.
+        var dragged = new CanvasView(2, 0, 0).Moved(30, -10);
+        Assert.Equal(new CanvasView(2, -15, 5), dragged);
+        Assert.Equal(new CanvasPoint(30, -10), dragged.ToScreen(0, 0));
+    }
+
+    [Fact]
+    public void OnlyTheNodesThatTouchTheViewAreDrawn()
+    {
+        var nodes = new List<CanvasNode>();
+        for (var index = 0; index < 2000; index++) nodes.Add(Node($"n{index}", index % 50 * 200, index / 50 * 120));
+        var view = new CanvasView(1, 0, 0);
+        var seen = CanvasPlan.InView(nodes, view.Shown(1000, 600));
+        // Five columns and five rows of the grid, and the sixth row's top edge is not in.
+        Assert.Equal(25, seen.Count);
+        Assert.Contains(seen, node => node.Id == "n0");
+        Assert.DoesNotContain(seen, node => node.Id == "n5");
+        Assert.Empty(CanvasPlan.InView(nodes, new CanvasBox(-500, -500, 400, 400)));
+        Assert.Equal(new CanvasBox(0, 0, 9900, 4730), CanvasPlan.Bounds(nodes));
+        Assert.Null(CanvasPlan.Bounds(new List<CanvasNode>()));
+
+        Assert.Equal(CanvasDetail.Full, CanvasPlan.Detail(1));
+        Assert.Equal(CanvasDetail.Titles, CanvasPlan.Detail(0.3));
+        Assert.Equal(CanvasDetail.Boxes, CanvasPlan.Detail(0.1));
+    }
+
+    [Fact]
+    public void TheNodeUnderThePointerIsTheOneDrawnLast()
+    {
+        var nodes = new List<CanvasNode>
+        {
+            Node("inner", 60, 60, 300, 200, kind: "group", group: "outer"),
+            Node("outer", 0, 0, 600, 400, kind: "group"),
+            Node("a", 100, 100, group: "inner"),
+            Node("b", 150, 120),
+            Node("round", 400, 100, 100, 100, shape: "ellipse"),
+            Node("turn", 400, 250, 100, 100, shape: "diamond"),
+        };
+        // Groups are drawn first, the outer under the inner, whatever the document's order.
+        Assert.Equal(new[] { "outer", "inner", "a", "b", "round", "turn" }, CanvasPlan.DrawOrder(nodes).Select(node => node.Id));
+        Assert.Equal(1, CanvasPlan.Depth(nodes[0], CanvasPlan.ById(nodes)));
+
+        Assert.Equal("a", CanvasPlan.Hit(nodes, 110, 110)?.Id);
+        Assert.Equal("b", CanvasPlan.Hit(nodes, 160, 130)?.Id);
+        Assert.Equal("inner", CanvasPlan.Hit(nodes, 70, 70)?.Id);
+        Assert.Equal("outer", CanvasPlan.Hit(nodes, 10, 10)?.Id);
+        Assert.Null(CanvasPlan.Hit(nodes, 700, 700));
+
+        // Tab walks the nodes in the document's order and leaves past either end.
+        Assert.Equal("inner", CanvasPlan.Next(nodes, null, 1)?.Id);
+        Assert.Equal("outer", CanvasPlan.Next(nodes, "inner", 1)?.Id);
+        Assert.Equal("turn", CanvasPlan.Next(nodes, null, -1)?.Id);
+        Assert.Null(CanvasPlan.Next(nodes, "turn", 1));
+        Assert.Null(CanvasPlan.Next(nodes, "inner", -1));
+        // A node out of view is brought to the middle at the same scale.
+        var centered = new CanvasView(2, 0, 0).CenteredOn(nodes[5].Box, 800, 600);
+        Assert.Equal(new CanvasPoint(400, 300), centered.ToScreen(450, 300));
+        Assert.Equal(2, centered.Scale);
+        // An ellipse and a diamond leave the corners of their box to what is under them.
+        Assert.Equal("round", CanvasPlan.Hit(nodes, 450, 150)?.Id);
+        Assert.Equal("outer", CanvasPlan.Hit(nodes, 403, 103)?.Id);
+        Assert.Equal("turn", CanvasPlan.Hit(nodes, 450, 300)?.Id);
+        Assert.Equal("outer", CanvasPlan.Hit(nodes, 405, 255)?.Id);
+    }
+
+    [Fact]
+    public void ArrowsLeaveAndArriveAtTheSidesThatFaceEachOther()
+    {
+        var left = new CanvasBox(0, 0, 100, 50);
+        var right = new CanvasBox(300, 10, 100, 50);
+        var below = new CanvasBox(20, 300, 100, 50);
+        var straight = new CanvasEdge { From = "a", To = "b" };
+        Assert.Equal(new List<CanvasPoint> { new(100, 25), new(300, 35) }, CanvasPlan.Route(straight, left, right));
+        Assert.Equal(new List<CanvasPoint> { new(300, 35), new(100, 25) }, CanvasPlan.Route(straight, right, left));
+        Assert.Equal(new List<CanvasPoint> { new(50, 50), new(70, 300) }, CanvasPlan.Route(straight, left, below));
+        // Sides the arrow names win.
+        Assert.Equal(("top", "left"), CanvasPlan.Sides(new CanvasEdge { FromSide = "top", ToSide = "left" }, left, right));
+        // Beside each other with their centers far apart up and down: still joined across.
+        Assert.Equal(("right", "left"), CanvasPlan.Sides(straight, new CanvasBox(0, 0, 100, 600), new CanvasBox(150, 500, 100, 50)));
+
+        var elbow = new CanvasEdge { Line = "elbow" };
+        Assert.Equal(new List<CanvasPoint> { new(100, 25), new(200, 25), new(200, 35), new(300, 35) }, CanvasPlan.Route(elbow, left, right));
+        Assert.Equal(new List<CanvasPoint> { new(50, 50), new(50, 175), new(70, 175), new(70, 300) }, CanvasPlan.Route(elbow, left, below));
+        // One turn when it leaves sideways and arrives from above.
+        var turn = new CanvasEdge { Line = "elbow", FromSide = "right", ToSide = "top" };
+        Assert.Equal(new List<CanvasPoint> { new(100, 25), new(70, 25), new(70, 300) }, CanvasPlan.Route(turn, left, below));
+        // Every part of an elbow runs along an axis.
+        foreach (var route in new[] { CanvasPlan.Route(elbow, left, right), CanvasPlan.Route(elbow, right, below), CanvasPlan.Route(turn, left, below) })
+        {
+            for (var index = 1; index < route.Count; index++)
+                Assert.True(route[index].X == route[index - 1].X || route[index].Y == route[index - 1].Y);
+        }
+
+        // The head points along the last part, its tip on the node's edge.
+        var head = CanvasPlan.Head(new CanvasPoint(0, 0), new CanvasPoint(100, 0), 10);
+        Assert.Equal(new CanvasPoint(100, 0), head[0]);
+        Assert.Equal(new CanvasPoint(90, 4.5), head[1]);
+        Assert.Equal(new CanvasPoint(90, -4.5), head[2]);
+        // The label sits half way along the whole route, not at its middle point.
+        Assert.Equal(new CanvasPoint(150, 0), CanvasPlan.Middle(new List<CanvasPoint> { new(0, 0), new(200, 0), new(200, 100) }));
+        Assert.True(CanvasPlan.Around(new List<CanvasPoint> { new(0, 0), new(200, 100) }).Touches(new CanvasBox(205, 105, 10, 10)));
+    }
+
+    [Fact]
+    public void TableRowsAndTextLinesAreReadAsTheCoreKeepsThem()
+    {
+        var node = Json.Read<CanvasNode>("""{"id":"t","type":"table","label":"users","rows":[{"cells":["id","uuid"],"key":true},["name","text"]],"x":0,"y":0,"width":160,"height":92}""");
+        Assert.Equal("table", node.Kind);
+        var rows = CanvasPlan.Rows(node);
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(new[] { "id", "uuid" }, rows[0].Cells);
+        Assert.True(rows[0].Key);
+        Assert.Equal(new[] { "name", "text" }, rows[1].Cells);
+        Assert.False(rows[1].Key);
+        Assert.Equal("users", node.Says);
+        Assert.Equal("Table: users", node.Spoken);
+        Assert.Equal("Diamond: Pay by card", new CanvasNode { Kind = "shape", Shape = "diamond", Text = "Pay\nby  card" }.Spoken);
+        Assert.Equal("Work item: WEB-12 Fix the header", new CanvasNode { Kind = "task", Task = "WEB-12", Title = "Fix the header" }.Spoken);
+        Assert.Equal("Picture", new CanvasNode { Kind = "image" }.Spoken);
+
+        var edge = Json.Read<CanvasEdge>("""{"id":"e1","fromNode":"a","toNode":"b","toEnd":"none","label":"has many","line":"elbow"}""");
+        Assert.Equal(("a", "b", "none", "elbow"), (edge.From, edge.To, edge.ToEnd, edge.Line));
+
+        // The same node read twice draws the same; a changed cell does not.
+        var again = Json.Read<CanvasNode>(Json.Write(node));
+        Assert.True(CanvasPlan.Same(node, again));
+        var changed = Json.Read<CanvasNode>(Json.Write(node).Replace("uuid", "int"));
+        Assert.False(CanvasPlan.Same(node, changed));
+        Assert.False(CanvasPlan.Same(node, node with { X = 5 }));
+
+        var lines = CanvasPlan.Lines("# Pricing\r\nThree plans\n#hashtag");
+        Assert.Equal(new[] { ("Pricing", true), ("Three plans", false), ("#hashtag", false) }, lines);
+    }
+
+    [Fact]
+    public void TheCanvasTabComesAfterWorkItemsAndTakesTheNextFreeShortcut()
+    {
+        Assert.Equal(new[] { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Canvas, ProjectTab.Modules, ProjectTab.Labels }, ProjectTabs.All);
+        Assert.Equal("Canvas", ProjectTab.Canvas.Title());
+        // The tabs that were there keep their numbers.
+        Assert.Equal(new[] { 1, 2, 5, 3, 4 }, ProjectTabs.All.Select(tab => tab.ShortcutNumber()));
+    }
+
+    private static CanvasInfo Make(ProjectStore store, Project project, string name, int nodes = 2) =>
+        store.Canvas<CanvasInfo>("create_canvas", new
+        {
+            project = project.Id,
+            name,
+            nodes = Enumerable.Range(0, nodes).Select(index => new { id = $"n{index}", type = "shape", text = $"Step {index} of {name}" }).ToArray(),
+            edges = Enumerable.Range(1, nodes - 1).Select(index => new { @from = $"n{index - 1}", to = $"n{index}" }).ToArray(),
+        });
+
+    [Fact]
+    public void ListsAndCountsReadNoDocumentAndTheOpenCanvasIsReadOnce()
+    {
+        using var temp = new TempStore();
+        var web = temp.Store.CreateProject("Website");
+        var other = temp.Store.CreateProject("Reading");
+        var flow = Make(temp.Store, web, "Checkout flow", 3);
+        Make(temp.Store, web, "ER diagram");
+        var model = temp.Model();
+        model.Destination = Destination.Project(web.Id);
+
+        Assert.Equal(2, model.Canvases.Counts(web.Id).Canvases);
+        Assert.Equal(0, model.Canvases.Counts(other.Id).Canvases);
+        var list = model.Canvases.List(web);
+        Assert.Equal(new[] { "Checkout flow", "ER diagram" }, list.Select(canvas => canvas.Name));
+        Assert.Equal($"{web.Key}-C1", list[0].Id);
+        Assert.Equal((3, 2), (list[0].Nodes, list[0].Edges));
+        Assert.Equal("3 nodes, 2 arrows", CanvasPlan.Counts(list[0]));
+        Assert.Empty(model.Canvases.List(other));
+        Assert.Null(model.Canvases.Open);
+        Assert.Equal(0, model.Canvases.DocumentReads);
+
+        model.ProjectTab = ProjectTab.Canvas;
+        model.OpenCanvasId = flow.Id;
+        var board = model.Canvases.Open!;
+        Assert.Equal("Checkout flow", board.Name);
+        Assert.Equal(3, board.Nodes.Count);
+        Assert.Equal(2, board.Edges.Count);
+        Assert.Equal(("n0", "n1"), (board.Edges[0].From, board.Edges[0].To));
+        // The core placed them: sizes are set and no two share a place.
+        Assert.All(board.Nodes, node => Assert.True(node.Width > 0 && node.Height > 0));
+        Assert.False(board.Nodes[0].Box.Touches(board.Nodes[1].Box));
+        Assert.Same(board, model.Canvases.Open);
+        Assert.Equal(1, model.Canvases.DocumentReads);
+
+        // An agent changes it from its own connection: the next look reads it again, once.
+        using (var agent = ProjectStore.Open(temp.Path))
+        {
+            agent.Canvas<CanvasInfo>("update_canvas", new { canvas = flow.Id, update_nodes = new[] { new { id = "n1", text = "Pay by card" } } });
+        }
+        Assert.True(model.PollOutsideChanges());
+        var reread = model.Canvases.Open!;
+        Assert.Equal("Pay by card", reread.Nodes.Single(node => node.Id == "n1").Text);
+        Assert.True(CanvasPlan.Same(board.Nodes[0], reread.Nodes[0]));
+        Assert.False(CanvasPlan.Same(board.Nodes[1], reread.Nodes[1]));
+        Assert.Equal(2, model.Canvases.DocumentReads);
+
+        // Another project has other canvases: its tab opens on the list.
+        model.Destination = Destination.Project(other.Id);
+        Assert.Null(model.OpenCanvasId);
+        Assert.Null(model.Canvases.Open);
+    }
+
+    [Fact]
+    public void ACanvasThatIsGoneSendsTheTabBackToTheList()
+    {
+        using var temp = new TempStore();
+        var web = temp.Store.CreateProject("Website");
+        var flow = Make(temp.Store, web, "Checkout flow");
+        var model = temp.Model();
+        model.Destination = Destination.Project(web.Id);
+        model.OpenCanvasId = flow.Id;
+        Assert.NotNull(model.Canvases.Open);
+
+        using (var agent = ProjectStore.Open(temp.Path))
+        {
+            agent.Canvas<CanvasInfo>("archive_canvas", new { canvas = flow.Id });
+        }
+        model.PollOutsideChanges();
+        Assert.Null(model.Canvases.Open);
+        Assert.Null(model.OpenCanvasId);
+        Assert.Null(model.ErrorMessage);
+        Assert.Empty(model.Canvases.List(web));
+        Assert.Equal(0, model.Canvases.Counts(web.Id).Canvases);
+    }
+
+    [Fact]
+    public void SearchFindsACanvasByItsNameAndByTheTextInItAndOpensItInItsProject()
+    {
+        using var temp = new TempStore();
+        var web = temp.Store.CreateProject("Website");
+        var other = temp.Store.CreateProject("Reading");
+        Make(temp.Store, web, "Checkout flow");
+        var diagram = Make(temp.Store, other, "ER diagram");
+        var model = temp.Model();
+        model.Destination = Destination.Project(web.Id);
+
+        Assert.Equal(new[] { "Checkout flow" }, model.Canvases.Search("checkout").Select(canvas => canvas.Name));
+        // "Step 1 of ER diagram" is the text of a node.
+        var found = model.Canvases.Search("step diagram");
+        Assert.Equal(diagram.Id, Assert.Single(found).Id);
+        Assert.Equal(other.Id, found[0].ProjectId);
+        Assert.Empty(model.Canvases.Search("nothing like this"));
+        Assert.Empty(model.Canvases.Search("  "));
+
+        model.Canvases.Show(found[0]);
+        Assert.Equal(Destination.Project(other.Id), model.Destination);
+        Assert.Equal(ProjectTab.Canvas, model.ProjectTab);
+        Assert.Equal("ER diagram", model.Canvases.Open?.Name);
+    }
+
+    /// The data side of the ticket's speed numbers (the drawing needs the app on screen): what the
+    /// Canvas tab reads for 100 canvases, and what opening a 200-node canvas reads and plans.
+    [Fact]
+    public void TheListOfAHundredCanvasesAndATwoHundredNodeCanvasAreReadWellInsideTheirBudgets()
+    {
+        using var temp = new TempStore();
+        var web = temp.Store.CreateProject("Website");
+        for (var index = 0; index < 99; index++) Make(temp.Store, web, $"Canvas {index}", 20);
+        var big = Make(temp.Store, web, "Big", 200);
+        var model = temp.Model();
+        model.Destination = Destination.Project(web.Id);
+        model.Canvases.List(web);
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        const int rounds = 20;
+        for (var round = 0; round < rounds; round++)
+        {
+            model.Reload();
+            Assert.Equal(100, model.Canvases.Counts(web.Id).Canvases);
+            Assert.Equal(100, model.Canvases.List(web).Count);
+        }
+        var list = clock.Elapsed.TotalMilliseconds / rounds;
+        Assert.Equal(0, model.Canvases.DocumentReads);
+
+        model.OpenCanvasId = big.Id;
+        clock.Restart();
+        for (var round = 0; round < rounds; round++)
+        {
+            model.Reload();
+            var board = model.Canvases.Open!;
+            Assert.Equal(200, board.Nodes.Count);
+            var view = CanvasView.Fit(CanvasPlan.Bounds(board.Nodes), 1200, 800);
+            var seen = CanvasPlan.InView(board.Nodes, view.Shown(1200, 800));
+            Assert.NotEmpty(seen);
+            var byId = CanvasPlan.ById(board.Nodes);
+            foreach (var edge in board.Edges) CanvasPlan.Route(edge, byId[edge.From].Box, byId[edge.To].Box);
+        }
+        var open = clock.Elapsed.TotalMilliseconds / rounds;
+        output.WriteLine($"CANVAS list of 100 with the store reloaded: {list:0.00} ms; 200-node canvas read, fitted, and routed with the store reloaded: {open:0.00} ms");
+        // The budgets are for the whole page (50 ms, 150 ms); the reads must leave most of them to the drawing.
+        Assert.True(list < 25, $"{list} ms for the list");
+        Assert.True(open < 50, $"{open} ms to read a 200-node canvas");
+    }
+}

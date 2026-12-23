@@ -125,6 +125,9 @@ public sealed class ProjectStore : IDisposable
     public List<Pin> MovePin(string id, int index) => Call<List<Pin>>("move_pin", new { id, index = Index(index) });
 
 
+    /// One of the canvas calls agents have too (`core/src/canvas/tools.rs`): the same rules for the app.
+    public T Canvas<T>(string tool, object? args = null) => Call<T>("canvas", new { tool, args = args ?? new { } });
+
     public long DataVersion() => Call<long>("data_version", null);
     public string ExportJson() => Call<string>("export_json", null);
     public string ExportProjectJson(string projectId) => Call<string>("export_project_json", new { project_id = projectId });
