@@ -199,6 +199,17 @@ the code and its rules, for people and agents changing it.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Trademarks
+
+The Windows app shows who made or finished a work item with the provider's own logo where it has
+one, and a letter tile for the others. Each logo belongs to its owner and is used only to name the
+agent that did the work; OpenBoard is not affiliated with or endorsed by any of them.
+
+- Cursor: the Cursor cube, from [cursor.com/brand](https://cursor.com/brand)
+- Mistral AI: the Mistral AI mark, from [mistral.ai](https://mistral.ai/brand)
+
 ## License
 
 [MIT](LICENSE)
+
+The MIT license covers OpenBoard's own code and art, not the logos above.

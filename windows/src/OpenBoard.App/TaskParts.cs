@@ -79,7 +79,7 @@ public static class Parts
     public static FrameworkElement KindIcon(TaskKind kind, double size = 14) =>
         Ui.Icon(kind.Glyph(), size, SymbolColor(kind.Color())).Tip(kind.Title());
 
-    private static Brush SymbolColor(string hex) =>
+    internal static Brush SymbolColor(string hex) =>
         Ui.Solid(Ui.IsDark ? Ui.Lighten(Ui.Hex(hex), 0.28) : Ui.Darken(Ui.Hex(hex), 0.12));
 
     public static FrameworkElement PriorityIcon(Priority priority, double size = 14, bool done = false)
