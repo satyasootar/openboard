@@ -1164,6 +1164,44 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'prototype-card-1'
     }
 
+    Step 'prototypes: tweaks and variants' {
+        # Version 3 offers two knobs, and comes in two takes.
+        [IO.File]::WriteAllText((Join-Path $site 'tweaks.json'), '[{"name":"Spacing","kind":"number","var":"--space","min":8,"max":48,"step":4,"unit":"px","value":24},{"name":"Dense","kind":"switch","var":"--dense"}]', $utf8)
+        [IO.File]::WriteAllText((Join-Path $site 'css/site.css'), 'body { font: 16px system-ui; margin: var(--space, 24px); }', $utf8)
+        $saved = Agent prototype-save WEB-P1 --folder $site --note 'With knobs'
+        if ($saved.version -ne 3) { throw "prototype-save answered $($saved | ConvertTo-Json -Compress)" }
+        [IO.File]::WriteAllText((Join-Path $site 'css/site.css'), 'body { font: 16px Georgia; margin: var(--space, 24px); }', $utf8)
+        Agent prototype-save WEB-P1 --folder $site --variant B --note 'In a serif' | Out-Null
+        # A new version of an approved prototype is in review again.
+        if ((Agent prototype WEB-P1).state -ne 'review') { throw 'A new version left the prototype approved' }
+        Invoke-Ui 'prototype-card-1'
+        Wait 'prototype-viewer'
+        Wait 'prototype-variant-B'
+        Wait 'prototype-tweaks'
+        Invoke-Ui 'prototype-tweaks'
+        Wait 'prototype-tweaks-list'
+        Wait 'prototype-tweak-Spacing'
+        Shot 'prototype-tweaks' -Screen
+        Invoke-Ui 'prototype-tweak-Dense'
+        Keys 'esc'
+        Gone 'prototype-tweaks-list'
+        Start-Sleep -Milliseconds 600
+        # Where the knob was left is what the agent reads.
+        $read = Agent prototype WEB-P1
+        if ($read.tweaks.Dense -ne $true) { throw "The agent reads these tweaks: $($read.tweaks | ConvertTo-Json -Compress)" }
+        # The other take, and going on with it.
+        Invoke-Ui 'prototype-variant-B'
+        Start-Sleep -Milliseconds 800
+        $says = NameOf 'prototype-version'
+        if ($says -ne 'Version 3 B') { throw "The page shows: $says" }
+        Invoke-Ui 'prototype-variant-pick'
+        Start-Sleep -Milliseconds 600
+        if ((Agent prototype WEB-P1).picked_variant -ne 'B') { throw 'The picked variant is not in the store' }
+        Shot 'prototype-variant' -Screen
+        Invoke-Ui 'prototype-back'
+        Wait 'prototype-card-1'
+    }
+
     Step 'search palette' {
         Keys 'ctrl+k'
         Wait 'search-palette'

@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (156 feature rows; a cell's first
+Counts generated mechanically from the tables below (158 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 40 | 156 |
-| Windows | 108 | 29 | 19 | 156 |
-| Linux | 32 | 51 | 73 | 156 |
+| macOS | 102 | 14 | 42 | 158 |
+| Windows | 110 | 29 | 19 | 158 |
+| Linux | 32 | 51 | 75 | 158 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -280,6 +280,8 @@ built. The core keeps them (`core/src/prototype.rs`), so the command and MCP hav
 | Prototype comments: comment mode marks an element of the page for a comment, a list beside the page with resolve and reopen and the agent's reply | ❌ GUI · ✅ CLI and MCP (read, resolve with a reply) | ✅ | ❌ GUI · ✅ CLI and MCP (read, resolve with a reply) |
 | Prototype state (Draft, In review, Approved; only the app approves) and versions (the last 20, any of them shown again) | ❌ GUI · ✅ CLI and MCP (Draft and In review) | ✅ | ❌ GUI · ✅ CLI and MCP (Draft and In review) |
 | JavaScript errors of a prototype's last run: a marker on its page and card, and agents read them | ❌ | ✅ also files that did not load | ❌ |
+| Prototype tweaks: the knobs of its `tweaks.json` (number, color, switch, choice) move the running page; where they are left is saved and agents read it | ❌ GUI · ✅ CLI and MCP (read the values) | ✅ | ❌ GUI · ✅ CLI and MCP (read the values) |
+| Prototype variants: up to three takes (A, B, C) on a version, switched on the page, one picked to go on with | ❌ GUI · ✅ CLI and MCP (save a variant, read the pick) | ✅ | ❌ GUI · ✅ CLI and MCP (save a variant, read the pick) |
 | Prototype linked to a work item | ❌ GUI · ✅ CLI and MCP | ◐ from the prototype's page; the work item's panel doesn't show it | ❌ GUI · ✅ CLI and MCP |
 
 ## Appendix A — Core capabilities with no (or CLI-only) GUI surface

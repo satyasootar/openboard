@@ -125,6 +125,11 @@ public sealed class PrototypeWeb
               element.scrollIntoView({ block: "center" });
               mark(element);
               if (!commenting) setTimeout(unmark, 1600);
+            } else if (message.kind === "tweaks" && message.values && typeof message.values === "object") {
+              // The knobs' values: CSS variables on the page's root, and nothing else.
+              for (const [name, value] of Object.entries(message.values)) {
+                if (name.startsWith("--") && typeof value === "string") document.documentElement.style.setProperty(name, value);
+              }
             }
           });
         })();
@@ -196,9 +201,27 @@ public sealed class PrototypeWeb
     /// page's own answer once; the page looks it up and nothing else is done with it.
     public void Point(string selector) => Post(new { kind = "show", selector });
 
+    private IReadOnlyDictionary<string, string> variables = new Dictionary<string, string>();
+
+    /// The CSS variables the page's tweaks are at (<see cref="PrototypeTweaks.Variables"/>). The
+    /// page gets them when they change, and every new document gets them as it starts.
+    public void SetVariables(IReadOnlyDictionary<string, string> values)
+    {
+        if (values.Count == variables.Count && values.All(value => variables.TryGetValue(value.Key, out var now) && now == value.Value)) return;
+        variables = values;
+        if (values.Count > 0) Post(new { kind = "tweaks", values });
+    }
+
+    /// What every new document is told: it starts out of comment mode and at the file's own values.
+    private void Resend()
+    {
+        if (commenting) Post(new { kind = "mode", comment = true });
+        if (variables.Count > 0) Post(new { kind = "tweaks", values = variables });
+    }
+
     private void Post(object message)
     {
-        if (!IsLoaded || view?.CoreWebView2 is not { } core) return;
+        if (mappedHost is null || view?.CoreWebView2 is not { } core) return;
         try { core.PostWebMessageAsJson(JsonSerializer.Serialize(message)); }
         catch (Exception error) when (IsBrowserError(error)) { }
     }
@@ -380,8 +403,7 @@ public sealed class PrototypeWeb
                 return;
             }
             IsLoaded = true;
-            // Every document starts out of comment mode: it is told again.
-            if (commenting) Post(new { kind = "mode", comment = true });
+            Resend();
             errorsSettle.Stop();
             errorsSettle.Start();
             if (started is { } load)
@@ -391,6 +413,8 @@ public sealed class PrototypeWeb
             }
             Changed?.Invoke();
         };
+        // As soon as the page's own markup is there, so it isn't drawn at other values first.
+        core.DOMContentLoaded += (_, _) => Resend();
         core.ProcessFailed += (_, e) =>
         {
             // Without its browser the web view is gone; the next load makes a new one. Any other

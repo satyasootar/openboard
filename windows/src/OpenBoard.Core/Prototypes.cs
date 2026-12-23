@@ -194,6 +194,146 @@ public static class PrototypeSite
 /// What to do with the web view now.
 public enum WebViewStep { Nothing, Suspend, Close }
 
+/// One knob of a prototype's <c>tweaks.json</c>: a value the user can move while the page runs.
+public sealed record TweakKnob(string Name, string Kind, string Variable)
+{
+    public double Min { get; init; }
+    public double Max { get; init; } = 1;
+    public double Step { get; init; } = 1;
+    /// Written after a number: px, rem, %.
+    public string Unit { get; init; } = "";
+    /// What a switch sets the variable to.
+    public string On { get; init; } = "1";
+    public string Off { get; init; } = "0";
+    public IReadOnlyList<string> Options { get; init; } = Array.Empty<string>();
+    /// Where the file starts it: a number, a word, or true or false; null for the kind's own start.
+    public object? Start { get; init; }
+}
+
+/// <summary>
+/// Reads a prototype's knobs and turns their values into what the page is given. A value is a
+/// number (number), true or false (switch), or a word (color, choice); the page only ever gets a
+/// CSS variable's name and a short text for it, both checked here.
+/// </summary>
+public static class PrototypeTweaks
+{
+    /// The knobs of a <c>tweaks.json</c>. The core checked the file when it was saved; one that
+    /// doesn't read (or a knob that doesn't) is left out, not an error.
+    public static List<TweakKnob> Read(string json)
+    {
+        var knobs = new List<TweakKnob>();
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Array) return knobs;
+            foreach (var item in document.RootElement.EnumerateArray().Take(24))
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                string Word(string key) => item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()!.Trim() : "";
+                double? Number(string key) => item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) ? number : null;
+                var (name, kind, variable) = (Word("name"), Word("kind"), Word("var"));
+                if (name.Length is 0 or > 40 || !IsVariable(variable) || kind is not ("number" or "color" or "switch" or "choice")) continue;
+                if (knobs.Any(knob => string.Equals(knob.Name, name, StringComparison.OrdinalIgnoreCase))) continue;
+                var options = item.TryGetProperty("options", out var list) && list.ValueKind == JsonValueKind.Array
+                    ? list.EnumerateArray().Where(option => option.ValueKind == JsonValueKind.String).Select(option => option.GetString()!).Where(IsCssText).Take(12).ToList()
+                    : new List<string>();
+                var (min, max) = (Number("min") ?? 0, Number("max") ?? 1);
+                if (kind == "number" && !(min < max)) continue;
+                if (kind == "choice" && options.Count == 0) continue;
+                object? start = !item.TryGetProperty("value", out var given) ? null : given.ValueKind switch
+                {
+                    JsonValueKind.Number when given.TryGetDouble(out var number) => number,
+                    JsonValueKind.String => given.GetString(),
+                    JsonValueKind.True => true,
+                    JsonValueKind.False => false,
+                    _ => null,
+                };
+                var step = Number("step") is { } stride && stride > 0 ? stride : 1;
+                var unit = Word("unit");
+                knobs.Add(new TweakKnob(name, kind, variable)
+                {
+                    Min = min, Max = max, Step = step,
+                    Unit = unit.Length <= 8 && unit.All(character => char.IsAsciiLetter(character) || character == '%') ? unit : "",
+                    On = Word("on") is { Length: > 0 } on && IsCssText(on) ? on : "1",
+                    Off = Word("off") is { Length: > 0 } off && IsCssText(off) ? off : "0",
+                    Options = options,
+                    Start = start,
+                });
+            }
+        }
+        catch (JsonException)
+        {
+            knobs.Clear();
+        }
+        return knobs;
+    }
+
+    /// A knob's value: what the user left it at (<paramref name="saved"/>, by knob name), else where
+    /// the file starts it, else the kind's own start. Always one the knob allows.
+    public static object Value(TweakKnob knob, IReadOnlyDictionary<string, object> saved) =>
+        Allowed(knob, saved.GetValueOrDefault(knob.Name)) ?? Allowed(knob, knob.Start) ?? knob.Kind switch
+        {
+            "number" => knob.Min,
+            "switch" => false,
+            "choice" => knob.Options[0],
+            _ => "#000000",
+        };
+
+    /// The saved values of a prototype (<see cref="Prototype.Tweaks"/>) as knob name and value.
+    public static Dictionary<string, object> Saved(JsonElement tweaks)
+    {
+        var values = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (tweaks.ValueKind != JsonValueKind.Object) return values;
+        foreach (var value in tweaks.EnumerateObject())
+        {
+            switch (value.Value.ValueKind)
+            {
+                case JsonValueKind.Number when value.Value.TryGetDouble(out var number): values[value.Name] = number; break;
+                case JsonValueKind.String: values[value.Name] = value.Value.GetString()!; break;
+                case JsonValueKind.True: values[value.Name] = true; break;
+                case JsonValueKind.False: values[value.Name] = false; break;
+            }
+        }
+        return values;
+    }
+
+    /// What the page's CSS variable is set to for a value.
+    public static string Css(TweakKnob knob, object value) => Allowed(knob, value) switch
+    {
+        double number => number.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + knob.Unit,
+        bool on => on ? knob.On : knob.Off,
+        string word => word,
+        _ => "",
+    };
+
+    /// Every knob's CSS variable and its text, for the page.
+    public static Dictionary<string, string> Variables(IEnumerable<TweakKnob> knobs, IReadOnlyDictionary<string, object> values) =>
+        knobs.GroupBy(knob => knob.Variable).ToDictionary(group => group.Key, group => Css(group.Last(), Value(group.Last(), values)));
+
+    /// The value when the knob allows it (a number is brought into min to max, on a step), else null.
+    private static object? Allowed(TweakKnob knob, object? value) => (knob.Kind, value) switch
+    {
+        ("number", double number) when double.IsFinite(number) =>
+            Math.Clamp(Math.Round(knob.Min + Math.Round((number - knob.Min) / knob.Step) * knob.Step, 6), knob.Min, knob.Max),
+        ("switch", bool on) => on,
+        ("choice", string word) when knob.Options.Contains(word) => word,
+        ("color", string word) when IsColor(word) => word.ToLowerInvariant(),
+        _ => null,
+    };
+
+    /// #rgb or #rrggbb.
+    public static bool IsColor(string word) => word.Length is 4 or 7 && word[0] == '#' && word.Skip(1).All(Uri.IsHexDigit);
+
+    private static bool IsVariable(string name) =>
+        name.Length is > 2 and <= 64 && name.StartsWith("--", StringComparison.Ordinal)
+        && name.Skip(2).All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+
+    /// A short value for a CSS variable: letters, digits, and the few signs sizes, colors, and
+    /// font names use. Nothing that ends a declaration or opens a function or an address.
+    private static bool IsCssText(string text) =>
+        text.Length is > 0 and <= 60 && text.All(character => char.IsAsciiLetterOrDigit(character) || " .,#%-_/".Contains(character));
+}
+
 /// <summary>
 /// What a prototype's page told the app (<c>WebMessageReceived</c>). Anything that runs in the page
 /// can send these, so every one is a stranger's text: read here, cut to size, and never more than
@@ -372,10 +512,15 @@ public sealed partial class AppModel
             .Take(limit).ToList();
     }
 
+    /// Counts the opens: the view loads the newest version each time a prototype is opened, the
+    /// one that was open before included.
+    public int PrototypeOpens { get; private set; }
+
     public void ShowPrototype(Prototype prototype)
     {
         Destination = Destination.Project(prototype.ProjectId);
         ProjectTab = ProjectTab.Prototypes;
+        PrototypeOpens++;
         OpenPrototypeId = prototype.Id;
     }
 

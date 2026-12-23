@@ -201,9 +201,11 @@ public sealed class PrototypeTests(ITestOutputHelper output)
         // The list shows until one is opened; only then is a prototype's page what the window shows.
         model.ProjectTab = ProjectTab.Prototypes;
         Assert.False(model.ShowsPrototype);
+        var opens = model.PrototypeOpens;
         model.ShowPrototype(made);
         Assert.True(model.ShowsPrototype);
         Assert.Equal(made.Id, model.OpenPrototype?.Id);
+        Assert.Equal(opens + 1, model.PrototypeOpens);
         // Another tab, and back: the list again.
         model.ProjectTab = ProjectTab.WorkItems;
         Assert.False(model.ShowsPrototype);
@@ -258,6 +260,45 @@ public sealed class PrototypeTests(ITestOutputHelper output)
         foreach (var other in new[] { "{\"kind\":\"approve\"}", "{\"kind\":[\"escape\"]}", "[\"escape\"]", "\"escape\"", "null", "", "{", "{\"Kind\":\"escape\"}" })
             Assert.Null(PageMessage.Read(other));
         Assert.Null(PageMessage.Read("{\"kind\":\"escape\",\"pad\":\"" + new string('p', PageMessage.MaxLength) + "\"}"));
+    }
+
+    [Fact]
+    public void TweaksAreReadFromTheFileAndGivenToThePageAsCssVariables()
+    {
+        var knobs = PrototypeTweaks.Read("""
+            [{"name":"Spacing","kind":"number","var":"--space","min":4,"max":32,"step":2,"unit":"px","value":12},
+             {"name":"Accent","kind":"color","var":"--accent","value":"#2563EB"},
+             {"name":"Dense","kind":"switch","var":"--dense","on":"dense","off":"roomy"},
+             {"name":"Corner","kind":"choice","var":"--radius","options":["0px","6px","url(https://example.com/x)"],"value":"6px"},
+             {"name":"Bad variable","kind":"number","var":"space; background: url(x)","min":0,"max":1},
+             {"name":"Bad kind","kind":"script","var":"--x"},
+             {"name":"spacing","kind":"switch","var":"--again"},
+             {"name":"No room","kind":"number","var":"--none","min":5,"max":5},
+             "not a knob"]
+            """);
+        Assert.Equal(["Spacing", "Accent", "Dense", "Corner"], knobs.Select(knob => knob.Name));
+        // An option that is not a plain word is not offered.
+        Assert.Equal(["0px", "6px"], knobs[3].Options);
+
+        // Nothing saved yet: where the file starts each, or the kind's own start.
+        var none = new Dictionary<string, object>();
+        Assert.Equal(
+            new Dictionary<string, string> { ["--space"] = "12px", ["--accent"] = "#2563eb", ["--dense"] = "roomy", ["--radius"] = "6px" },
+            PrototypeTweaks.Variables(knobs, none));
+        // What the user left them at wins, brought to what the knob allows: on a step, inside min and max, one of the options, a color.
+        var saved = PrototypeTweaks.Saved(JsonDocument.Parse("{\"Spacing\":17.2,\"Accent\":\"red; x\",\"Dense\":true,\"Corner\":\"12px\",\"Gone\":3,\"List\":[1]}").RootElement);
+        Assert.Equal(["Spacing", "Accent", "Dense", "Corner", "Gone"], saved.Keys);
+        Assert.Equal(
+            new Dictionary<string, string> { ["--space"] = "18px", ["--accent"] = "#2563eb", ["--dense"] = "dense", ["--radius"] = "6px" },
+            PrototypeTweaks.Variables(knobs, saved));
+        Assert.Equal(32d, PrototypeTweaks.Value(knobs[0], new Dictionary<string, object> { ["Spacing"] = 400d }));
+        // A value that is no number at all falls back to where the file starts the knob.
+        Assert.Equal(12d, PrototypeTweaks.Value(knobs[0], new Dictionary<string, object> { ["Spacing"] = double.NaN }));
+        Assert.Equal("0.5rem", PrototypeTweaks.Css(new TweakKnob("Gap", "number", "--gap") { Step = 0.25, Unit = "rem" }, 0.5));
+        Assert.True(PrototypeTweaks.IsColor("#fff") && PrototypeTweaks.IsColor("#12ab9F") && !PrototypeTweaks.IsColor("#12345") && !PrototypeTweaks.IsColor("red"));
+
+        // A file that is not a list of knobs has none.
+        foreach (var other in new[] { "", "{", "{\"name\":\"x\"}", "null", "[[1]]" }) Assert.Empty(PrototypeTweaks.Read(other));
     }
 
     [Fact]

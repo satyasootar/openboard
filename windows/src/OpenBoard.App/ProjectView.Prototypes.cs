@@ -23,6 +23,8 @@ public sealed partial class ProjectView
     private string? prototypeCodeKey;
     private Button? prototypeReload;
     private Button? prototypeMore;
+    private int prototypeOpenSeen = -1;
+    private string? prototypeLastId;
     private PrototypeMode prototypeMode;
     private PrototypeWidth prototypeWidth;
     private string? prototypeCodeFile;
@@ -162,12 +164,19 @@ public sealed partial class ProjectView
         if (!ReferenceEquals(content.Content, prototypePage)) content.Content = prototypePage;
         // The newest version, in the variant that was picked of it.
         var variant = prototype.Variant.Length > 0 ? prototype.Variant : "A";
-        if (web.Shown?.Id != prototype.Id)
+        // Each open loads the newest version from its first screen; a redraw of the open page loads nothing.
+        if (prototypeOpenSeen != Model.PrototypeOpens || web.Shown?.Id != prototype.Id)
         {
+            prototypeOpenSeen = Model.PrototypeOpens;
             prototypeMode = PrototypeMode.Page;
             prototypeCodeFile = null;
-            commentPick = null;
-            commentBox.Text = "";
+            // A comment being written stays through a reopen of the same prototype.
+            if (prototypeLastId != prototype.Id)
+            {
+                prototypeLastId = prototype.Id;
+                commentPick = null;
+                commentBox.Text = "";
+            }
             web.Commenting = false;
             web.SetWidth(prototypeWidth.Pixels());
             _ = web.Show(prototype, prototype.Version, variant);
@@ -180,6 +189,9 @@ public sealed partial class ProjectView
     private void RenderPrototypeBar(Prototype prototype)
     {
         var web = prototypeWeb!;
+        // The page is at the saved values, unless the Tweaks flyout is moving them right now.
+        var knobs = KnobsOf(prototype);
+        if (tweakValues is null) web.SetVariables(PrototypeTweaks.Variables(knobs, PrototypeTweaks.Saved(prototype.Tweaks)));
         // Rebuilt under the keyboard: the button that had it gets it back.
         var focused = root.XamlRoot is { } window && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(window) is FrameworkElement element
             && IsIn(element, prototypeBar) ? AutomationProperties.GetAutomationId(element) : null;
@@ -229,7 +241,8 @@ public sealed partial class ProjectView
         var more = Ui.IconButton("\uE712", "More", () => { }, 14).Id("prototype-more", "More");
         more.Flyout = Ui.LazyMenu(() => PrototypeMenu(prototype));
         prototypeMore = more;
-        var actions = Ui.Row(8, ErrorsButton(prototype), prototypeReload, prototypeMode == PrototypeMode.Page ? widths : null, modes,
+        var actions = Ui.Row(8, ErrorsButton(prototype), VariantButtons(prototype, shown), prototypeReload, prototypeMode == PrototypeMode.Page ? widths : null, modes,
+            prototypeMode == PrototypeMode.Page ? TweaksButton(prototype, knobs) : null,
             prototypeMode == PrototypeMode.Page ? CommentModeButton() : null, CommentsButton(prototype), more);
         actions.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(actions, 1);
