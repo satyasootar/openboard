@@ -156,7 +156,7 @@ public sealed partial class ProjectView
                     Background = done ? Ui.Success : overdue ? Ui.Critical : task.Status == TaskStatus.Doing ? Ui.Accent : Ui.TextTertiary,
                     Opacity = done ? 0.6 : 1,
                 }.Tip($"{id} {task.Title}\n{GanttDates(task)}");
-                shape.Tapped += (_, _) => Model.Open(task);
+                shape.Hand().Tapped += (_, _) => Model.Open(task);
                 var left = chart.Offset(bar.Start) * dayWidth + 2;
                 Place(time, shape, left, y + (GanttRowHeight - 18) / 2);
                 Place(time, Ui.Text(task.Title, 12, null, Ui.TextSecondary), left + shape.Width + 8, y + 8);

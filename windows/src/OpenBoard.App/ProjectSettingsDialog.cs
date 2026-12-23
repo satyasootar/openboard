@@ -151,6 +151,7 @@ public static class ProjectSettingsDialog
                 button.Content = Ui.Dot(Ui.Token(token), 14);
                 flyout.Hide();
             });
+            Cursors.Watch(flyout.Content);
             flyout.ShowAt(button);
         };
         return button;

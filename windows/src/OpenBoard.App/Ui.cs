@@ -470,6 +470,7 @@ public static class Ui
     public static void Flyout(FrameworkElement anchor, UIElement content, FlyoutPlacementMode placement = FlyoutPlacementMode.Bottom, Action? closed = null)
     {
         var flyout = new Flyout { Content = content, Placement = placement };
+        Cursors.Watch(content);
         if (closed is not null) flyout.Closed += (_, _) => closed();
         flyout.ShowAt(anchor);
     }

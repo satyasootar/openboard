@@ -46,6 +46,7 @@ public static class Dialogs
             Ui.Text(title, 14, FontWeights.SemiBold, null, wrap: true),
             Ui.Text(message, 13, null, Ui.TextSecondary, wrap: true),
             button).Width(260);
+        Cursors.Watch(flyout.Content);
         flyout.ShowAt(anchor);
     }
 

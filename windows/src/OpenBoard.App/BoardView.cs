@@ -715,6 +715,7 @@ public sealed class BoardView
                 {
                     if (drag is null) collapsedHeader.BorderBrush = Ui.CardStroke;
                 };
+                collapsedHeader.Hand();
                 collapsedHeader.Tapped += (_, e) =>
                 {
                     if (drag is not null) return;
@@ -772,6 +773,7 @@ public sealed class BoardView
                             Child = Ui.Text(cellTasks.Count > 0 ? cellTasks.Count.ToString(CultureInfo.InvariantCulture) : "·",
                                 12, FontWeights.SemiBold, cellTasks.Count > 0 ? Ui.TextSecondary : Ui.TextTertiary).Center(),
                         }.Tip($"Expand {lane.Name} ({cellTasks.Count} in {row.Title}) — drop tasks here to mark done");
+                        cell.Hand();
                         cell.Tapped += (_, e) =>
                         {
                             if (drag is not null) return;
@@ -1236,6 +1238,7 @@ public sealed class BoardView
         {
             if (Model.SelectedTaskId != task.Id) card.BorderBrush = Ui.CardStroke;
         };
+        card.Hand();
         card.Tapped += (_, _) => card.Activate?.Invoke();
         card.DoubleTapped += (_, _) => Model.OpenInSheet(task);
         card.ContextFlyout = Parts.TaskMenu(shell, task);

@@ -59,7 +59,7 @@ public static class ProjectList
                         count > 0 ? Ui.Caption(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Tip($"{count} open work items").Margin(6, 0, 8, 0) : null,
                         Ui.Text(project.Key, 12, FontWeights.Medium, Ui.TextTertiary)),
                 }.Id($"project-list-{project.Key}", project.Name);
-                row.Tapped += (_, _) => Open(project.Id);
+                row.Hand().Tapped += (_, _) => Open(project.Id);
                 row.PointerEntered += (_, _) =>
                 {
                     if (highlighted == project.Id) return;

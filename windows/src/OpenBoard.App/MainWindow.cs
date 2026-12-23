@@ -332,6 +332,7 @@ public sealed class MainWindow : Window
         Root.Children.Add(body);
         Grid.SetRowSpan(Overlay, 2);
         Root.Children.Add(Overlay);
+        Cursors.Watch(Root);
         toasts = new ToastHost(this, () => presenter.IsOpen || Model.OpenPresentation is not null);
         Grid.SetRowSpan(toasts.Element, 2);
         Root.Children.Add(toasts.Element);

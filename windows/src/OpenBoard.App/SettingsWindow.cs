@@ -142,6 +142,7 @@ public sealed class SettingsWindow : Window
         Grid.SetRow(navigation, 1);
         root.Children.Add(navigation);
         root.Id("settings-window", "OpenBoard Settings");
+        Cursors.Watch(root);
         root.RequestedTheme = shell.Root.RequestedTheme;
         var find = new KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
         find.Invoked += (_, e) =>

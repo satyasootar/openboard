@@ -204,6 +204,7 @@ public sealed class SidebarView
 
     public static void Hover(Border row, bool selected)
     {
+        row.Hand();
         row.PointerEntered += (_, _) => row.Background = selected ? Ui.SubtleTertiary : Ui.SubtleSecondary;
         row.PointerExited += (_, _) => row.Background = selected ? Ui.SubtleSecondary : Ui.Transparent;
     }
@@ -428,6 +429,7 @@ public sealed class SidebarView
         }.Id($"sidebar-section-{key}", title);
         header.PointerEntered += (_, _) => header.Background = subtleFill;
         header.PointerExited += (_, _) => header.Background = Ui.Transparent;
+        header.Hand();
         header.Tapped += (_, _) =>
         {
             if (!folded.Remove(key)) folded.Add(key);
@@ -566,6 +568,7 @@ public sealed class SidebarView
             Content = content, Placement = placement, ShowMode = FlyoutShowMode.Standard,
             ShouldConstrainToRootBounds = false,
         };
+        Cursors.Watch(content);
         flyout.FlyoutPresenterStyle = FlyoutStyle();
         var flyoutKey = key;
         flyout.Closed += (_, _) =>

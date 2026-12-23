@@ -132,6 +132,7 @@ public sealed class Presenter
         dialog.XamlRoot = shell.Root.XamlRoot;
         dialog.RequestedTheme = shell.Root.ActualTheme;
         dialog.Style ??= (Style)Application.Current.Resources["DefaultContentDialogStyle"];
+        Cursors.Watch(dialog);
     }
 
     private static void AttachDismissHandlers(ContentDialog dialog, Func<bool>? canBackdropDismiss)
