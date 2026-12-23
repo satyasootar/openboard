@@ -19,7 +19,10 @@ public sealed partial class ProjectView
     private readonly Grid prototypeBar = new() { Padding = new Thickness(16, 8, 12, 8) };
     private readonly Border prototypeNotice = new();
     private readonly Grid prototypeBody = new();
+    private readonly Border prototypeCodeHost = new();
+    private string? prototypeCodeKey;
     private Button? prototypeReload;
+    private Button? prototypeMore;
     private PrototypeMode prototypeMode;
     private PrototypeWidth prototypeWidth;
     private string? prototypeCodeFile;
@@ -89,7 +92,7 @@ public sealed partial class ProjectView
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(7, 1, 7, 2),
             VerticalAlignment = VerticalAlignment.Center,
-        }.Id("prototype-state", prototype.StateTitle);
+        };
     }
 
     private MenuFlyout PrototypeMenu(Prototype prototype)
@@ -98,6 +101,11 @@ public sealed partial class ProjectView
         if (Model.OpenPrototypeId == prototype.Id && prototypeWeb is { } web)
         {
             menu.Items.Add(Ui.Item("Clear the page's stored data", () => _ = web.ClearStoredData(prototype), "\uE74D", "prototype-menu-clear-data"));
+            menu.Items.Add(Ui.Item("Link to a work item\u2026", () => LinkPrototype(prototype), "\uE71B", "prototype-menu-link"));
+            if (prototype.TaskId is { } linked && Model.FindTaskById(linked) is { } task)
+            {
+                menu.Items.Add(Ui.Item($"Unlink {Model.Identifier(task)}", () => SetPrototypeTask(prototype, null), "\uE711", "prototype-menu-unlink"));
+            }
         }
         menu.Items.Add(Ui.Separator());
         menu.Items.Add(Ui.Item("Archive", () => ArchivePrototype(prototype), "\uE7B8", "prototype-menu-archive"));
@@ -137,6 +145,15 @@ public sealed partial class ProjectView
             };
             // Esc in the page gives the keyboard back to the toolbar.
             prototypeWeb.Escaped += () => prototypeReload?.Focus(FocusState.Keyboard);
+            prototypeWeb.Picked += pick =>
+            {
+                // The box for the comment: the list opens with what was picked, and the keyboard is in its field.
+                commentPick = pick;
+                commentsShown = true;
+                RedrawPrototype();
+                commentBox.Focus(FocusState.Programmatic);
+            };
+            prototypeWeb.ErrorsSettled += SavePrototypeErrors;
             prototypeNotice.Id("prototype-notice", "About this page");
             prototypeBody.Id("prototype-body", "Prototype");
             prototypePage = Ui.Rows("auto,auto,*", prototypeBar, prototypeNotice, prototypeBody).Id("prototype-viewer", "Prototype");
@@ -149,6 +166,9 @@ public sealed partial class ProjectView
         {
             prototypeMode = PrototypeMode.Page;
             prototypeCodeFile = null;
+            commentPick = null;
+            commentBox.Text = "";
+            web.Commenting = false;
             web.SetWidth(prototypeWidth.Pixels());
             _ = web.Show(prototype, prototype.Version, variant);
         }
@@ -174,9 +194,15 @@ public sealed partial class ProjectView
         var crumbs = new CrumbPanel { Flexible = 1 };
         crumbs.Children.Add(Ui.IconButton("\uE72B", "Back to Prototypes", () => Model.OpenPrototypeId = null, 14).Id("prototype-back", "Back to Prototypes").Margin(0, 0, 6, 0));
         crumbs.Children.Add(name.Margin(0, 0, 8, 0));
-        crumbs.Children.Add(Ui.Caption($"{Model.Identifier(prototype)} \u00B7 Version {shown.Version}"
-            + (prototype.Variants.Count > 1 ? $" {shown.Variant}" : "")).Id("prototype-version").Margin(0, 0, 8, 0));
-        crumbs.Children.Add(StateChip(prototype));
+        crumbs.Children.Add(Ui.Caption(Model.Identifier(prototype)).Id("prototype-id").Margin(0, 0, 8, 0));
+        crumbs.Children.Add(VersionButton(prototype, shown).Margin(0, 0, 8, 0));
+        crumbs.Children.Add(StateButton(prototype, shown));
+        if (prototype.TaskId is { } linked && Model.FindTaskById(linked) is { } task)
+        {
+            var item = Ui.Subtle(Ui.Caption(Model.Identifier(task), Ui.AccentText), () => Model.Open(task)).Tip(task.Title)
+                .Id("prototype-task", $"Linked work item {Model.Identifier(task)} {task.Title}");
+            crumbs.Children.Add(item.Margin(8, 0, 0, 0));
+        }
         crumbs.VerticalAlignment = VerticalAlignment.Center;
         prototypeBar.Children.Add(crumbs);
 
@@ -189,19 +215,22 @@ public sealed partial class ProjectView
             {
                 prototypeWidth = width;
                 web.SetWidth(width.Pixels());
-                RenderPrototypeBar(prototype);
+                RedrawPrototype();
             })));
         var modes = Segments("prototype-mode", "Show", new[] { PrototypeMode.Page, PrototypeMode.Code }.Select(mode => new Segment(
             $"prototype-mode-{AppSettings.RawValue(mode)}", mode.ToString(), mode == PrototypeMode.Page ? "The running page" : "Its files",
             Ui.Text(mode.ToString(), 13, null, mode == prototypeMode ? Ui.TextPrimary : Ui.TextSecondary), mode == prototypeMode, () =>
             {
                 prototypeMode = mode;
-                RenderPrototypeBar(prototype);
-                RenderPrototypeBody(prototype);
+                // Code has nothing to point at.
+                if (mode == PrototypeMode.Code) web.Commenting = false;
+                RedrawPrototype();
             })));
         var more = Ui.IconButton("\uE712", "More", () => { }, 14).Id("prototype-more", "More");
         more.Flyout = Ui.LazyMenu(() => PrototypeMenu(prototype));
-        var actions = Ui.Row(8, prototypeReload, prototypeMode == PrototypeMode.Page ? widths : null, modes, more);
+        prototypeMore = more;
+        var actions = Ui.Row(8, ErrorsButton(prototype), prototypeReload, prototypeMode == PrototypeMode.Page ? widths : null, modes,
+            prototypeMode == PrototypeMode.Page ? CommentModeButton() : null, CommentsButton(prototype), more);
         actions.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(actions, 1);
         prototypeBar.Children.Add(actions);
@@ -233,8 +262,16 @@ public sealed partial class ProjectView
         var current = Model.OpenPrototype ?? prototype;
         _ = prototypeWeb!.Show(current, current.Version, current.Variant.Length > 0 ? current.Variant : "A");
         prototypeCodeFile = null;
-        RenderPrototypeBar(current);
-        RenderPrototypeBody(current);
+        RedrawPrototype();
+    }
+
+    /// The page's toolbar, notice, and body again, from the prototype as it is now.
+    private void RedrawPrototype()
+    {
+        if (Model.OpenPrototype is not { } open || prototypeWeb is null) return;
+        RenderPrototypeBar(open);
+        RenderPrototypeNotice(open);
+        RenderPrototypeBody(open);
     }
 
     /// One line under the toolbar when there is something to say: the page didn't load, a newer
@@ -281,12 +318,33 @@ public sealed partial class ProjectView
     {
         var web = prototypeWeb!;
         prototypeBody.Background = Ui.SubtleSecondary;
-        // The web view's panel stays in the page for good; Code is drawn over it and it is hidden,
-        // so the page keeps running where it was.
-        if (prototypeBody.Children.Count == 0) prototypeBody.Children.Add(web.Element);
-        while (prototypeBody.Children.Count > 1) prototypeBody.Children.RemoveAt(1);
-        web.Element.Visibility = prototypeMode == PrototypeMode.Page ? Visibility.Visible : Visibility.Collapsed;
-        if (prototypeMode == PrototypeMode.Code) prototypeBody.Children.Add(PrototypeCode(prototype));
+        // The three parts stay in the page for good: the web view's panel, Code laid over it (the
+        // page is hidden then and keeps running where it was), and the comments beside them.
+        if (prototypeBody.Children.Count == 0)
+        {
+            prototypeBody.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            prototypeBody.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            prototypeBody.Children.Add(web.Element);
+            prototypeBody.Children.Add(prototypeCodeHost);
+            prototypeBody.Children.Add(CommentsPane());
+        }
+        var code = prototypeMode == PrototypeMode.Code;
+        web.Element.Visibility = code ? Visibility.Collapsed : Visibility.Visible;
+        prototypeCodeHost.Visibility = code ? Visibility.Visible : Visibility.Collapsed;
+        if (!code)
+        {
+            prototypeCodeHost.Child = null;
+            prototypeCodeKey = null;
+        }
+        else
+        {
+            // Made again only when it would show something else, so its scroll place and selection stay.
+            var shown = ShownOf(prototype);
+            var key = $"{shown.Id}|{shown.Version}|{shown.Variant}|{prototypeCodeFile}|{Ui.IsDark}";
+            if (key != prototypeCodeKey || prototypeCodeHost.Child is null) prototypeCodeHost.Child = PrototypeCode(prototype);
+            prototypeCodeKey = key;
+        }
+        RenderComments(prototype);
     }
 
     /// The files of the version shown: their names on the left, the text of one on the right.
@@ -302,7 +360,7 @@ public sealed partial class ProjectView
             var row = Ui.Subtle(Ui.Columns("*,auto", Ui.Text(file.Path, 13), Ui.Caption(PrototypeSite.Size(file.Size), Ui.TextTertiary).Margin(8, 0, 0, 0)), () =>
             {
                 prototypeCodeFile = file.Path;
-                RenderPrototypeBody(prototype);
+                RedrawPrototype();
             }).Id($"prototype-file-{file.Path}", file.Path);
             if (file == current)
             {

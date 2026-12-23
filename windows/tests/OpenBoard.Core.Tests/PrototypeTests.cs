@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using OpenBoard.Core;
 using Xunit;
 using Xunit.Abstractions;
@@ -233,6 +234,30 @@ public sealed class PrototypeTests(ITestOutputHelper output)
         Assert.Empty(model.FindPrototypes("  "));
         model.ShowPrototype(far);
         Assert.Equal((other.Id, far.Id, true), (model.Destination.ProjectId, model.OpenPrototype?.Id, model.ShowsPrototype));
+    }
+
+    [Fact]
+    public void WhatAPageSendsIsReadAsAStrangersText()
+    {
+        Assert.Equal(new PageMessage(PageMessage.Escape), PageMessage.Read("{\"kind\":\"escape\",\"more\":[1,2]}"));
+        Assert.Equal(new PageMessage(PageMessage.Error, "x is not defined (app.js:3)"),
+            PageMessage.Read("{\"kind\":\"error\",\"message\":\"x is not defined\\n(app.js:3)\"}"));
+        // A long message is cut, a line break in it is a space, and one without text is nothing.
+        Assert.Equal(500, PageMessage.Read(JsonSerializer.Serialize(new { kind = "error", message = new string('e', 5000) }))!.Text.Length);
+        Assert.Null(PageMessage.Read("{\"kind\":\"error\",\"message\":\"  \"}"));
+        Assert.Null(PageMessage.Read("{\"kind\":\"error\",\"message\":7}"));
+
+        var picked = PageMessage.Read("{\"kind\":\"picked\",\"selector\":\"#pay\",\"text\":\" Pay now \",\"place\":{\"x\":12.4,\"y\":300,\"width\":96,\"height\":32,\"run\":\"this\"}}");
+        Assert.Equal(new PageMessage(PageMessage.Picked, "", "#pay", "Pay now", "{\"x\":12,\"y\":300,\"width\":96,\"height\":32}"), picked);
+        // A place that is not four numbers is left out; a pick without a selector is nothing.
+        Assert.Equal("", PageMessage.Read("{\"kind\":\"picked\",\"selector\":\"p\",\"place\":{\"x\":\"1\",\"y\":2,\"width\":3,\"height\":4}}")!.Place);
+        Assert.Equal("", PageMessage.Read("{\"kind\":\"picked\",\"selector\":\"p\",\"place\":{\"x\":1e300,\"y\":2,\"width\":3,\"height\":4}}")!.Place);
+        Assert.Null(PageMessage.Read("{\"kind\":\"picked\",\"text\":\"Pay\"}"));
+
+        // Anything else is dropped: other kinds, other shapes, text that is not JSON, and a message too long to be one of ours.
+        foreach (var other in new[] { "{\"kind\":\"approve\"}", "{\"kind\":[\"escape\"]}", "[\"escape\"]", "\"escape\"", "null", "", "{", "{\"Kind\":\"escape\"}" })
+            Assert.Null(PageMessage.Read(other));
+        Assert.Null(PageMessage.Read("{\"kind\":\"escape\",\"pad\":\"" + new string('p', PageMessage.MaxLength) + "\"}"));
     }
 
     [Fact]

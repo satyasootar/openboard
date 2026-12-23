@@ -49,9 +49,83 @@ public sealed class PrototypeWeb
           }
           if (!bridge || window.top !== window) return;
           const post = message => { try { bridge.postMessage(message); } catch (error) {} };
-          // Esc that the page did not use itself gives the keyboard back to the app's toolbar.
+
+          // Errors of this run, for the "1 error" marker and for the agent that cannot see the page:
+          // a script's error, a promise nobody caught, and a file that did not load.
+          let errors = 0;
+          const report = text => { if (errors++ < 20) post({ kind: "error", message: String(text).slice(0, 500) }); };
+          window.addEventListener("error", event => {
+            if (event.message) report(event.message + (event.filename ? " (" + event.filename.split("/").pop() + ":" + event.lineno + ")" : ""));
+            else if (event.target && event.target !== window) report("Could not load " + (event.target.src || event.target.href || event.target.localName));
+          }, true);
+          window.addEventListener("unhandledrejection", event =>
+            report("Unhandled promise rejection: " + (event.reason && event.reason.message || event.reason)));
+
+          // Comment mode: a click marks the element under it and tells the app, and presses nothing.
+          let commenting = false, marked = null, outline = "";
+          const unmark = () => { if (marked) { marked.style.outline = outline; marked = null; } };
+          const mark = element => {
+            unmark();
+            if (!(element instanceof Element) || !element.style) return;
+            marked = element;
+            outline = element.style.outline;
+            element.style.outline = "2px solid #2563eb";
+          };
+          const selectorOf = element => {
+            const parts = [];
+            for (let at = element; at && at.nodeType === 1 && at !== document.documentElement; at = at.parentElement) {
+              if (at.id) { parts.unshift("#" + CSS.escape(at.id)); break; }
+              let index = 1;
+              for (let before = at.previousElementSibling; before; before = before.previousElementSibling) if (before.localName === at.localName) index++;
+              parts.unshift(at.localName + ":nth-of-type(" + index + ")");
+            }
+            return parts.join(" > ").slice(0, 500) || "html";
+          };
+          const pick = element => {
+            mark(element);
+            const box = element.getBoundingClientRect();
+            const text = element.innerText || element.getAttribute("aria-label") || element.getAttribute("alt") || element.value || "";
+            post({
+              kind: "picked", selector: selectorOf(element), text: String(text).trim().replace(/\s+/g, " ").slice(0, 200),
+              place: { x: Math.round(box.left + window.scrollX), y: Math.round(box.top + window.scrollY), width: Math.round(box.width), height: Math.round(box.height) },
+            });
+          };
+          const stop = event => { if (commenting) { event.preventDefault(); event.stopImmediatePropagation(); } };
+          for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "dblclick", "auxclick", "contextmenu", "submit", "touchstart", "touchend"]) {
+            window.addEventListener(type, stop, true);
+          }
+          window.addEventListener("mouseover", event => { if (commenting) mark(event.target); }, true);
+          window.addEventListener("click", event => {
+            if (!commenting) return;
+            stop(event);
+            if (event.target instanceof Element) pick(event.target);
+          }, true);
           window.addEventListener("keydown", event => {
+            // Esc that the page did not use itself gives the keyboard back to the app's toolbar.
             if (event.key === "Escape" && !event.defaultPrevented) post({ kind: "escape" });
+            // With the keyboard: Tab to an element, then Return or Space marks it.
+            else if (commenting && (event.key === "Enter" || event.key === " ") && document.activeElement && document.activeElement !== document.body) {
+              stop(event);
+              pick(document.activeElement);
+            }
+          }, true);
+
+          // From the app: comment mode on or off, and "show me the element this comment is about".
+          bridge.addEventListener("message", event => {
+            const message = event.data;
+            if (!message || typeof message !== "object") return;
+            if (message.kind === "mode") {
+              commenting = message.comment === true;
+              document.documentElement.style.cursor = commenting ? "crosshair" : "";
+              if (!commenting) unmark();
+            } else if (message.kind === "show" && typeof message.selector === "string") {
+              let element = null;
+              try { element = document.querySelector(message.selector); } catch (error) {}
+              if (!element) return;
+              element.scrollIntoView({ block: "center" });
+              mark(element);
+              if (!commenting) setTimeout(unmark, 1600);
+            }
           });
         })();
         """;
@@ -74,6 +148,11 @@ public sealed class PrototypeWeb
         this.shell = shell;
         host.Id("prototype-web-host", "Prototype page");
         clock.Tick += (_, _) => Tick();
+        errorsSettle.Tick += (_, _) =>
+        {
+            errorsSettle.Stop();
+            if (IsLoaded) ErrorsSettled?.Invoke(errors.ToList());
+        };
     }
 
     /// The kept panel the web view sits in. The web view is added to it when it is made and taken
@@ -93,6 +172,36 @@ public sealed class PrototypeWeb
     public event Action? Changed;
     /// Esc in the page, not used by the page.
     public event Action? Escaped;
+    /// In comment mode an element of the page was picked.
+    public event Action<PageMessage>? Picked;
+    /// The errors of this run so far, a moment after the page loaded or the last of them came.
+    public event Action<IReadOnlyList<string>>? ErrorsSettled;
+
+    private readonly List<string> errors = new();
+    private readonly DispatcherTimer errorsSettle = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    private bool commenting;
+
+    /// Comment mode: a click in the page marks an element and presses nothing.
+    public bool Commenting
+    {
+        get => commenting;
+        set
+        {
+            commenting = value;
+            Post(new { kind = "mode", comment = value });
+        }
+    }
+
+    /// Scrolls the page to the element a comment is about and outlines it. The selector was the
+    /// page's own answer once; the page looks it up and nothing else is done with it.
+    public void Point(string selector) => Post(new { kind = "show", selector });
+
+    private void Post(object message)
+    {
+        if (!IsLoaded || view?.CoreWebView2 is not { } core) return;
+        try { core.PostWebMessageAsJson(JsonSerializer.Serialize(message)); }
+        catch (Exception error) when (IsBrowserError(error)) { }
+    }
 
     public void SetWidth(double? pixels)
     {
@@ -112,6 +221,8 @@ public sealed class PrototypeWeb
         Problem = null;
         Refused = 0;
         FirstRefused = null;
+        errors.Clear();
+        errorsSettle.Stop();
         Changed?.Invoke();
 
         string folder;
@@ -269,6 +380,10 @@ public sealed class PrototypeWeb
                 return;
             }
             IsLoaded = true;
+            // Every document starts out of comment mode: it is told again.
+            if (commenting) Post(new { kind = "mode", comment = true });
+            errorsSettle.Stop();
+            errorsSettle.Start();
             if (started is { } load)
             {
                 started = null;
@@ -288,21 +403,32 @@ public sealed class PrototypeWeb
             // Whatever runs in the page can send these. Each is read as a stranger's text, from the
             // prototype's own address only, and can do no more than the few things named here.
             if (mappedHost is not { } own || !PrototypeSite.Allows(e.Source, own)) return;
-            string kind;
+            PageMessage? message;
             try
             {
-                var json = e.WebMessageAsJson;
-                if (json.Length > 64 * 1024) return;
-                using var message = JsonDocument.Parse(json);
-                if (message.RootElement.ValueKind != JsonValueKind.Object
-                    || !message.RootElement.TryGetProperty("kind", out var named) || named.ValueKind != JsonValueKind.String) return;
-                kind = named.GetString()!;
+                message = PageMessage.Read(e.WebMessageAsJson);
             }
-            catch (Exception error) when (error is JsonException || IsBrowserError(error))
+            catch (Exception error) when (IsBrowserError(error))
             {
                 return;
             }
-            if (kind == "escape") Escaped?.Invoke();
+            switch (message?.Kind)
+            {
+                case PageMessage.Escape:
+                    Escaped?.Invoke();
+                    break;
+                case PageMessage.Error:
+                    // The core keeps 20; the same message twice says nothing more.
+                    if (errors.Count >= 20 || errors.Contains(message.Text)) break;
+                    errors.Add(message.Text);
+                    errorsSettle.Stop();
+                    errorsSettle.Start();
+                    break;
+                case PageMessage.Picked:
+                    // Only while the app itself is in comment mode: a page can't open the comment box.
+                    if (commenting) Picked?.Invoke(message);
+                    break;
+            }
         };
     }
 
@@ -368,6 +494,7 @@ public sealed class PrototypeWeb
         mappedHost = null;
         started = null;
         IsLoaded = false;
+        errorsSettle.Stop();
     }
 
     private static async Task Protocol(CoreWebView2 core, string method, string parameters)

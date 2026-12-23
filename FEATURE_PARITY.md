@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (152 feature rows; a cell's first
+Counts generated mechanically from the tables below (156 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 36 | 152 |
-| Windows | 105 | 28 | 19 | 152 |
-| Linux | 32 | 51 | 69 | 152 |
+| macOS | 102 | 14 | 40 | 156 |
+| Windows | 108 | 29 | 19 | 156 |
+| Linux | 32 | 51 | 73 | 156 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -277,6 +277,10 @@ built. The core keeps them (`core/src/prototype.rs`), so the command and MCP hav
 | A prototype runs inside the app, shut in: its own address and stored data, no network, no new windows, downloads, or permissions | ❌ | ✅ WebView2, made on the first open, one reused for all, suspended off the page and closed a minute after it is left | ❌ |
 | Prototype toolbar: Reload, Desktop / Tablet / Mobile width, Page and Code (the version's files, read-only, in the syntax colors) | ❌ | ✅ also says when a newer version was saved and what the page was refused | ❌ |
 | ⌘K / Ctrl+K finds prototypes of every project by name or id | ❌ | ✅ | ❌ |
+| Prototype comments: comment mode marks an element of the page for a comment, a list beside the page with resolve and reopen and the agent's reply | ❌ GUI · ✅ CLI and MCP (read, resolve with a reply) | ✅ | ❌ GUI · ✅ CLI and MCP (read, resolve with a reply) |
+| Prototype state (Draft, In review, Approved; only the app approves) and versions (the last 20, any of them shown again) | ❌ GUI · ✅ CLI and MCP (Draft and In review) | ✅ | ❌ GUI · ✅ CLI and MCP (Draft and In review) |
+| JavaScript errors of a prototype's last run: a marker on its page and card, and agents read them | ❌ | ✅ also files that did not load | ❌ |
+| Prototype linked to a work item | ❌ GUI · ✅ CLI and MCP | ◐ from the prototype's page; the work item's panel doesn't show it | ❌ GUI · ✅ CLI and MCP |
 
 ## Appendix A — Core capabilities with no (or CLI-only) GUI surface
 

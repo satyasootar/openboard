@@ -1092,6 +1092,78 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'prototype-card-1'
     }
 
+    Step 'prototypes: comments, state, versions, errors, and a work item' {
+        Invoke-Ui 'sidebar-tab-prototypes'
+        Wait 'prototype-card-1'
+        Invoke-Ui 'prototype-card-1'
+        Wait 'prototype-viewer'
+        # The picture the page asked the network for did not load: that is an error of the run, and the agent reads it.
+        Wait 'prototype-errors'
+        $read = Agent prototype WEB-P1
+        if ("$($read.errors.messages)" -notmatch 'Could not load') { throw "The agent reads these errors: $($read.errors | ConvertTo-Json -Compress)" }
+        Invoke-Ui 'prototype-errors'
+        Wait 'prototype-errors-list'
+        Shot 'prototype-errors' -Screen
+        Keys 'esc'
+
+        # A comment about the whole prototype, written in the list beside the page.
+        Invoke-Ui 'prototype-comments'
+        Wait 'prototype-comments-pane'
+        Wait 'prototype-comments-empty'
+        Set-UiValue 'prototype-comment-text' 'The title should say Checkout'
+        Invoke-Ui 'prototype-comment-add'
+        Wait 'prototype-comment-1'
+        $read = Agent prototype WEB-P1
+        if (@($read.comments).Count -ne 1 -or $read.comments[0].text -ne 'The title should say Checkout') { throw "The agent reads: $($read.comments | ConvertTo-Json -Compress)" }
+        # Comment mode: a click in the page presses nothing and names the element for the next comment.
+        Invoke-Ui 'prototype-comment-mode'
+        Shot 'prototype-comments' -Screen
+        Invoke-Ui 'prototype-comment-mode'
+        # The agent answers the comment; the app shows it resolved, with the reply.
+        Agent prototype-resolve WEB-P1 1 --reply 'Renamed in version 3' | Out-Null
+        Wait 'prototype-comments-resolved'
+        Gone 'prototype-comment-resolve-1'
+        Invoke-Ui 'prototype-comments-resolved'
+        Wait 'prototype-comment-reopen-1'
+        $says = NameOf 'prototype-comment-1'
+        if ($says -notmatch 'resolved') { throw "The comment says: $says" }
+        Invoke-Ui 'prototype-comments'
+        Gone 'prototype-comments-pane'
+
+        # Versions: the one before, and back to the newest.
+        Invoke-Ui 'prototype-version'
+        Invoke-Ui 'prototype-version-1'
+        Wait 'prototype-notice-newer'
+        $says = NameOf 'prototype-version'
+        if ($says -ne 'Version 1') { throw "The page shows: $says" }
+        Invoke-Ui 'prototype-notice-newer'
+        Gone 'prototype-notice-newer'
+
+        # State: an agent may ask for a review; only the app approves.
+        try { Agent prototype-edit WEB-P1 --state approved | Out-Null; $refused = $false } catch { $refused = $true }
+        if (-not $refused) { throw 'The command approved a prototype' }
+        Invoke-Ui 'prototype-state'
+        Invoke-Ui 'prototype-state-approved'
+        Start-Sleep -Milliseconds 600
+        $says = NameOf 'prototype-state'
+        if ($says -ne 'State: Approved') { throw "The state says: $says" }
+        if ((Agent prototype WEB-P1).state -ne 'approved') { throw 'The store does not say approved' }
+        Shot 'prototype-approved'
+
+        # Its work item, from More.
+        Invoke-Ui 'prototype-more'
+        Invoke-Ui 'prototype-menu-link'
+        Wait 'prototype-link-task'
+        Shot 'prototype-link' -Screen
+        Ui focus 'prototype-link-task' | Out-Null
+        Keys 'down'
+        Invoke-Ui 'prototype-link-save'
+        Wait 'prototype-task'
+        if (-not (Agent prototype WEB-P1).task) { throw 'The prototype has no work item in the store' }
+        Invoke-Ui 'prototype-back'
+        Wait 'prototype-card-1'
+    }
+
     Step 'search palette' {
         Keys 'ctrl+k'
         Wait 'search-palette'

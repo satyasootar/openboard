@@ -195,6 +195,76 @@ public static class PrototypeSite
 public enum WebViewStep { Nothing, Suspend, Close }
 
 /// <summary>
+/// What a prototype's page told the app (<c>WebMessageReceived</c>). Anything that runs in the page
+/// can send these, so every one is a stranger's text: read here, cut to size, and never more than
+/// the few kinds below. A message that is anything else is dropped.
+/// </summary>
+public sealed record PageMessage(string Kind, string Text = "", string Selector = "", string ElementText = "", string Place = "")
+{
+    public const int MaxLength = 16 * 1024;
+    /// Esc that the page did not use.
+    public const string Escape = "escape";
+    /// A JavaScript error, or a file that did not load: <see cref="Text"/>.
+    public const string Error = "error";
+    /// In comment mode an element was picked: its selector, its own text, and where it is (JSON).
+    public const string Picked = "picked";
+
+    public static PageMessage? Read(string json)
+    {
+        if (json.Length > MaxLength) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            string Field(string name, int most) =>
+                root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? Cut(value.GetString()!, most) : "";
+            switch (Field("kind", 16))
+            {
+                case Escape:
+                    return new PageMessage(Escape);
+                case Error:
+                    var message = Field("message", 500);
+                    return message.Length == 0 ? null : new PageMessage(Error, message);
+                case Picked:
+                    var selector = Field("selector", 500);
+                    return selector.Length == 0 ? null : new PageMessage(Picked, "", selector, Field("text", 200), PlaceOf(root));
+                default:
+                    return null;
+            }
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// Four whole numbers, written again by the app: nothing else of the page's object is kept.
+    private static string PlaceOf(JsonElement root)
+    {
+        if (!root.TryGetProperty("place", out var place) || place.ValueKind != JsonValueKind.Object) return "";
+        var numbers = new Dictionary<string, long>();
+        foreach (var name in new[] { "x", "y", "width", "height" })
+        {
+            if (!place.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Number
+                || !value.TryGetDouble(out var number) || !double.IsFinite(number) || Math.Abs(number) > 10_000_000) return "";
+            numbers[name] = (long)Math.Round(number);
+        }
+        return JsonSerializer.Serialize(numbers);
+    }
+
+    /// Without control characters (a message is shown and stored as one line) and at most so long.
+    private static string Cut(string text, int most)
+    {
+        var line = string.Concat(text.Select(character => char.IsControl(character) ? ' ' : character)).Trim();
+        if (line.Length <= most) return line;
+        // Not in the middle of a pair.
+        var end = char.IsHighSurrogate(line[most - 1]) ? most - 1 : most;
+        return line[..end];
+    }
+}
+
+/// <summary>
 /// When the one web view exists. It is made the first time a prototype is opened, never at launch
 /// or for the list, and reused for every prototype after that. While no prototype is on screen
 /// (another tab, another project, the window minimized) it is suspended, and once the prototype
@@ -307,6 +377,14 @@ public sealed partial class AppModel
         Destination = Destination.Project(prototype.ProjectId);
         ProjectTab = ProjectTab.Prototypes;
         OpenPrototypeId = prototype.Id;
+    }
+
+    /// After the app itself changed a prototype (a comment, its state, its errors): the list
+    /// again, without reading the work items.
+    public void PrototypesChanged()
+    {
+        ReloadPrototypes();
+        Changed(nameof(Prototypes));
     }
 
     private void ReloadPrototypes()
