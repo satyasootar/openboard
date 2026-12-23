@@ -22,8 +22,10 @@ use crate::db;
 use crate::error::CoreError;
 
 pub(crate) mod comments;
+pub(crate) mod handoff;
 pub(crate) mod images;
 pub(crate) mod layout;
+pub(crate) mod mermaid;
 pub(crate) mod tools;
 
 pub(crate) const KINDS: [&str; 6] = ["text", "shape", "table", "image", "group", "task"];
@@ -122,7 +124,6 @@ impl Row {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn is_key(&self) -> bool {
         matches!(self, Row::Marked { key: true, .. })
     }

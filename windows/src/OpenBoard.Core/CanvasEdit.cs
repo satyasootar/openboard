@@ -348,6 +348,18 @@ public sealed class CanvasEditor
     public string? AddImage(string file, double x, double y) =>
         Add("Add image", new Dictionary<string, object?> { ["type"] = "image", ["file"] = file, ["x"] = CanvasEdits.Whole(x), ["y"] = CanvasEdits.Whole(y) }).FirstOrDefault();
 
+    /// Whether text is Mermaid the core takes in (a flowchart or an erDiagram): the core's answer.
+    public bool IsMermaid(string text) => model.Attempt(() => model.Store.Canvas<bool>("is_mermaid", new { text }));
+
+    /// Mermaid text as nodes and arrows, placed by the core inside one group, which is selected.
+    public bool AddMermaid(string text)
+    {
+        var written = Do("Paste diagram", Call(("mermaid", text)), made => Call(("remove_nodes", made.AddedNodes)));
+        if (written is null) return false;
+        Select(written.AddedNodes.Take(1));
+        return true;
+    }
+
     /// Moves nodes to new places. The core folds moves of the same nodes within a minute into one History entry.
     public bool Move(IReadOnlyDictionary<string, CanvasPoint> to, string name = "Move")
     {

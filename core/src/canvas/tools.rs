@@ -11,7 +11,7 @@ use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
 
 use super::layout::Direction;
-use super::{Applied, Canvas, Document, Edit, Node, comments, images};
+use super::{Applied, Canvas, Document, Edit, Node, comments, handoff, images, mermaid};
 use crate::agent::Tool;
 use crate::db;
 use crate::error::CoreError;
@@ -21,6 +21,7 @@ use crate::store::ProjectStore;
 pub(super) type Args = Map<String, Value>;
 
 const NODE_HELP: &str = "A node is {type, text or label, …}: text {text: Markdown}; shape {text, shape: rectangle|rounded|ellipse|diamond}; table {label, rows: [[cell, …] or {cells: […], key: true}]}; image {file: absolute path, label}; group {label}; task {task: WEB-12}. Any node takes id (one is made when left out), color (indigo, blue, teal, green, yellow, orange, red, pink, purple, gray, or #rrggbb), group (the id of the group node it is in), and x, y, width, height: leave x and y out and the canvas places the node by its arrows; leave the size out and it fits the content.";
+const MERMAID_HELP: &str = "Mermaid text (flowchart or graph, and erDiagram) to add as real nodes and arrows, placed for you inside one group: a flowchart's nodes become shapes, its subgraphs groups; an erDiagram's entities become tables with their columns, its relations labeled lines. Other kinds of Mermaid are refused.";
 const EDGE_HELP: &str = "An arrow is {from, to} (node ids) with optional id, label, fromSide and toSide (top, right, bottom, left), fromEnd and toEnd (none, arrow; an arrow at the end unless said), line (straight, elbow), color.";
 
 /// The canvas tools MCP clients see. Deleting is on the command only, as for work items.
@@ -67,6 +68,7 @@ pub const TOOLS: &[Tool] = &[
                     "name": { "type": "string" },
                     "nodes": { "type": "array", "items": { "type": "object" }, "description": NODE_HELP },
                     "edges": { "type": "array", "items": { "type": "object" }, "description": EDGE_HELP },
+                    "mermaid": { "type": "string", "description": MERMAID_HELP },
                     "direction": { "type": "string", "enum": ["right", "down"], "description": "Which way the arrows run when the canvas places nodes; right unless given" }
                 },
                 "required": ["project", "name"]
@@ -88,6 +90,7 @@ pub const TOOLS: &[Tool] = &[
                     "add_edges": { "type": "array", "items": { "type": "object" }, "description": EDGE_HELP },
                     "update_edges": { "type": "array", "items": { "type": "object" }, "description": "Each {id, …fields to change}" },
                     "remove_edges": { "type": "array", "items": { "type": "string" }, "description": "Arrow ids" },
+                    "mermaid": { "type": "string", "description": MERMAID_HELP },
                     "direction": { "type": "string", "enum": ["right", "down"] }
                 },
                 "required": ["canvas"]
@@ -125,6 +128,11 @@ pub const TOOLS: &[Tool] = &[
         schema: || json!({"type":"object", "properties":{"canvas":{"type":"string"}, "comment":{"type":"integer", "description":"The comment's id from list_canvas_comments"}, "reply":{"type":"string"}, "reopen":{"type":"boolean"}}, "required":["canvas", "comment"]}),
     },
     Tool {
+        name: "canvas_handoff",
+        description: "One canvas as text to build from: its outline, the tables as Markdown tables with their relations, everything else as a Mermaid flowchart, the open comments, and the work items on it. Read this before writing code from a canvas.",
+        schema: || json!({"type":"object", "properties":{"canvas":{"type":"string"}}, "required":["canvas"]}),
+    },
+    Tool {
         name: "get_canvas_image",
         description: "Return the picture of one image node of a canvas, to look at it. node can be left out when the canvas has one image.",
         schema: || json!({"type":"object", "properties":{"canvas":{"type":"string"}, "node":{"type":"string", "description":"The image node's id"}}, "required":["canvas"]}),
@@ -132,8 +140,12 @@ pub const TOOLS: &[Tool] = &[
 ];
 
 /// What the canvas calls that aren't MCP tools take: the command's and the app's own.
-pub(crate) const COMMAND_ARGUMENTS: &[(&str, &[&str])] =
-    &[("delete_canvas", &["canvas"]), ("canvas_counts", &[]), ("search_canvases", &["query", "limit"])];
+pub(crate) const COMMAND_ARGUMENTS: &[(&str, &[&str])] = &[
+    ("delete_canvas", &["canvas"]),
+    ("canvas_counts", &[]),
+    ("search_canvases", &["query", "limit"]),
+    ("is_mermaid", &["text"]),
+];
 
 /// Arguments the command sends under its own names (`--outline`, `--history`).
 pub(crate) const ALSO_TAKEN: &[(&str, &[&str])] = &[("get_canvas", &["outline", "history"])];
@@ -147,6 +159,8 @@ pub(crate) fn call(store: &ProjectStore, tool: &str, args: &Args) -> Result<Valu
     match tool {
         "list_canvases" => list(store, args),
         "get_canvas" => read(store, args),
+        // For the app's paste: whether text is Mermaid that update_canvas takes.
+        "is_mermaid" => Ok(json!(mermaid::is_read(&text(args, "text").unwrap_or_default()))),
         "create_canvas" => create(store, args),
         "update_canvas" => update(store, args),
         "duplicate_canvas" => duplicate(store, args),
@@ -156,6 +170,7 @@ pub(crate) fn call(store: &ProjectStore, tool: &str, args: &Args) -> Result<Valu
         "list_canvas_comments" => comments::list(store, args),
         "add_canvas_comment" => comments::add(store, args),
         "resolve_canvas_comment" => comments::resolve(store, args),
+        "canvas_handoff" => handoff::handoff(store, args),
         "delete_canvas" => delete(store, args),
         "canvas_counts" => counts(store),
         "search_canvases" => search(store, args),
@@ -628,6 +643,24 @@ fn prepare(store_path: &str, conn: &Connection, project: &Project, edit: &mut Ed
     Ok(())
 }
 
+/// Mermaid text given with a call becomes nodes and arrows of its edit, before the call's own.
+/// `taken` is the ids the canvas has.
+fn add_mermaid(args: &Args, mut taken: HashSet<String>, edit: &mut Edit) -> Result<(), CoreError> {
+    let Some(given) = text(args, "mermaid").filter(|given| !given.trim().is_empty()) else {
+        return Ok(());
+    };
+    taken.extend(
+        edit.add_nodes.iter().chain(&edit.add_edges).filter_map(|own| own.get("id")?.as_str().map(String::from)),
+    );
+    let diagram = mermaid::read(&from_text(&given, "mermaid")?, &taken)?;
+    edit.add_nodes.splice(0..0, diagram.nodes);
+    edit.add_edges.splice(0..0, diagram.edges);
+    if text(args, "direction").is_none() {
+        edit.direction = diagram.direction;
+    }
+    Ok(())
+}
+
 fn edit_from(args: &Args, nodes: &str, edges: &str) -> Result<Edit, CoreError> {
     Ok(Edit {
         add_nodes: objects(args, nodes)?,
@@ -646,6 +679,7 @@ fn create(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     db::in_write(&conn, || {
         let project = project_for(&conn, &required(args, "project")?)?;
         let mut edit = edit_from(args, "nodes", "edges")?;
+        add_mermaid(args, HashSet::new(), &mut edit)?;
         prepare(store.path(), &conn, &project, &mut edit)?;
         let mut document = Document::default();
         let applied = super::apply(&mut document, &edit)?;
@@ -671,10 +705,15 @@ fn update(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     db::in_write(&conn, || {
         let (canvas, project) = open(&conn, args)?;
         let mut edit = edit_from(args, "add_nodes", "add_edges")?;
+        if args.contains_key("mermaid") {
+            let document = super::document(&conn, &canvas.id)?;
+            let taken = document.nodes.iter().map(|node| &node.id).chain(document.edges.iter().map(|edge| &edge.id));
+            add_mermaid(args, taken.cloned().collect(), &mut edit)?;
+        }
         let name = text(args, "name").map(|name| name.trim().to_string());
         if edit.is_empty() && name.is_none() {
             return Err(CoreError::invalid(
-                "Nothing to change: give name, add_nodes, update_nodes, remove_nodes, add_edges, update_edges, or remove_edges.",
+                "Nothing to change: give name, add_nodes, update_nodes, remove_nodes, add_edges, update_edges, remove_edges, or mermaid.",
             ));
         }
         if let Some(name) = name.filter(|name| *name != canvas.name) {
@@ -781,7 +820,7 @@ pub(crate) fn parse(
         "canvas-add" => {
             if positional.len() < 2 {
                 return Err(CoreError::invalid(
-                    "Usage: openboard canvas-add <PROJECT> <NAME> [--nodes JSON|@FILE] [--edges JSON|@FILE] [--direction right|down]",
+                    "Usage: openboard canvas-add <PROJECT> <NAME> [--nodes JSON|@FILE] [--edges JSON|@FILE] [--mermaid TEXT|@FILE] [--direction right|down]",
                 ));
             }
             options.insert("project".into(), json!(positional[0]));
@@ -814,6 +853,11 @@ pub(crate) fn parse(
                 "canvas-archive" => "archive_canvas",
                 _ => "restore_canvas",
             }
+        }
+        "canvas-handoff" => {
+            exactly(1, "canvas-handoff <ID>")?;
+            options.insert("canvas".into(), json!(positional[0]));
+            "canvas_handoff"
         }
         "canvas-comments" => {
             exactly(1, "canvas-comments <ID> [--all]")?;
@@ -1444,5 +1488,122 @@ mod tests {
         let left: i64 =
             store.connection().query_row("SELECT COUNT(*) FROM canvas_comment", [], |row| row.get(0)).unwrap();
         assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn mermaid_is_taken_in_as_nodes_and_the_hand_off_gives_the_canvas_back_as_text() {
+        let store = store();
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Build the cart" })).unwrap();
+        let flowchart = "flowchart LR\n  cart[Cart] --> pay{Paid?}\n  pay -->|yes| done((Thank \"you\"))\n  subgraph ship [Shipping]\n    pack[Pack]\n  end\n  done --> pack";
+        let made = command(&store, &["canvas-add", "WEB", "Checkout", "--mermaid", flowchart]).unwrap();
+        assert_eq!((&made["nodes"], &made["edges"]), (&json!(6), &json!(3)));
+        assert_eq!(made["added_nodes"], json!(["m1", "cart", "pay", "done", "ship", "pack"]));
+        let read = run(&store, "get_canvas", json!({ "canvas": "WEB-C1" })).unwrap();
+        let nodes = read["nodes"].as_array().unwrap();
+        let of = |id: &str| nodes.iter().find(|node| node["id"] == id).unwrap();
+        assert_eq!(
+            (&of("pay")["shape"], &of("done")["shape"], &of("pack")["group"]),
+            (&json!("diamond"), &json!("ellipse"), &json!("ship"))
+        );
+        assert_eq!(
+            (&of("ship")["type"], &of("ship")["label"], &of("ship")["group"]),
+            (&json!("group"), &json!("Shipping"), &json!("m1"))
+        );
+        // Placed along the arrows, left to right as the flowchart says, with nothing on top of another.
+        let x = |id: &str| of(id)["x"].as_i64().unwrap();
+        assert!(x("cart") < x("pay") && x("pay") < x("done") && x("done") < x("pack"));
+        let boxes: Vec<(i64, i64, i64, i64)> = nodes
+            .iter()
+            .filter(|node| node["type"] != "group")
+            .map(|node| {
+                (
+                    node["x"].as_i64().unwrap(),
+                    node["y"].as_i64().unwrap(),
+                    node["width"].as_i64().unwrap(),
+                    node["height"].as_i64().unwrap(),
+                )
+            })
+            .collect();
+        for (index, a) in boxes.iter().enumerate() {
+            for b in &boxes[index + 1..] {
+                assert!(
+                    a.0 + a.2 <= b.0 || b.0 + b.2 <= a.0 || a.1 + a.3 <= b.1 || b.1 + b.3 <= a.1,
+                    "{a:?} overlaps {b:?}"
+                );
+            }
+        }
+        // The group it made holds the nodes and keeps the source.
+        let holder = of("m1");
+        assert!(
+            holder["x"].as_i64().unwrap() <= x("cart")
+                && holder["mermaid"].as_str().unwrap().starts_with("flowchart LR\ncart[Cart]")
+        );
+
+        // An ER diagram joins it in the same call as a work item node.
+        let er = "erDiagram\n  users ||--o{ orders : places\n  users {\n    uuid id PK\n    text email\n  }";
+        let added = run(
+            &store,
+            "update_canvas",
+            json!({ "canvas": "WEB-C1", "mermaid": er, "add_nodes": [{ "id": "t", "type": "task", "task": "WEB-1" }] }),
+        )
+        .unwrap();
+        assert_eq!(added["added_nodes"], json!(["m2", "users", "orders", "t"]));
+        // Another kind is refused with those read, and nothing of the call is saved.
+        let error = run(
+            &store,
+            "update_canvas",
+            json!({ "canvas": "WEB-C1", "mermaid": "pie\n  \"a\": 1", "add_nodes": [{ "type": "text", "text": "x" }] }),
+        )
+        .unwrap_err()
+        .to_string();
+        assert_eq!(error, "Mermaid 'pie' is not read. Kinds read: flowchart (or graph) and erDiagram.");
+        assert_eq!(run(&store, "list_canvases", json!({ "project": "WEB" })).unwrap()[0]["nodes"], 10);
+        assert_eq!(run(&store, "is_mermaid", json!({ "text": er })).unwrap(), json!(true));
+        assert_eq!(run(&store, "is_mermaid", json!({ "text": "Just a note" })).unwrap(), json!(false));
+
+        store.set_actor("");
+        run(
+            &store,
+            "add_canvas_comment",
+            json!({ "canvas": "WEB-C1", "text": "Ask for the\naddress first", "on": "pay" }),
+        )
+        .unwrap();
+        run(&store, "add_canvas_comment", json!({ "canvas": "WEB-C1", "text": "Resolved already" })).unwrap();
+        run(&store, "resolve_canvas_comment", json!({ "canvas": "WEB-C1", "comment": 2 })).unwrap();
+        let handoff = command(&store, &["canvas-handoff", "WEB-C1"]).unwrap();
+        assert_eq!((&handoff["canvas"], &handoff["name"]), (&json!("WEB-C1"), &json!("Checkout")));
+        let text = handoff["handoff"].as_str().unwrap();
+        for part in [
+            "# Checkout (WEB-C1)\n\n## Outline\n\n- `m1` group: Flowchart\n  - `cart` shape: Cart\n",
+            "    - `pack` shape: Pack\n",
+            "  - `users` table: users (2 rows)\n",
+            "- `t` task: WEB-1 Build the cart\n",
+            "## Tables\n\n### users (`users`)\n\n| column | type | key |\n|---|---|---|\n| id | uuid | yes |\n| email | text |  |\n",
+            "### Relations\n\n- users -> orders: 1 places 0..n\n",
+            "## Flows\n\n```mermaid\nflowchart LR\n  subgraph m1[\"Flowchart\"]\n    cart[\"Cart\"]\n    pay{\"Paid?\"}\n    done((\"Thank #quot;you#quot;\"))\n    subgraph ship[\"Shipping\"]\n      pack[\"Pack\"]\n    end\n  end\n",
+            "  t[\"WEB-1 Build the cart\"]\n",
+            "  cart --> pay\n  pay -->|\"yes\"| done\n  done --> pack\n```\n",
+            "## Mermaid `m1` was made from\n\nThe canvas may have changed since.\n\n```mermaid\nflowchart LR\ncart[Cart] --> pay{Paid?}\n",
+            "## Open comments\n\n- #1 on `pay` (Paid?), by the owner: Ask for the address first\n",
+            "## Work items\n\n- WEB-1 Build the cart (",
+        ] {
+            assert!(text.contains(part), "the hand-off lacks:\n{part}\nin:\n{text}");
+        }
+        assert!(
+            !text.contains("Resolved already") && !text.contains("users -->") && !text.contains("subgraph m2"),
+            "{text}"
+        );
+
+        // What the hand-off writes as a flowchart is Mermaid that can be taken in again, under other ids.
+        let flow = text.split("```mermaid\n").nth(1).unwrap().split("```").next().unwrap();
+        let again = run(&store, "update_canvas", json!({ "canvas": "WEB-C1", "mermaid": flow })).unwrap();
+        let ids = again["added_nodes"].as_array().unwrap();
+        assert!(
+            ids.contains(&json!("m3")) && ids.contains(&json!("cart_1")) && ids.contains(&json!("ship_1")),
+            "{ids:?}"
+        );
+        let read = run(&store, "get_canvas", json!({ "canvas": "WEB-C1" })).unwrap();
+        let copy = read["nodes"].as_array().unwrap().iter().find(|node| node["id"] == "done_1").unwrap();
+        assert_eq!((&copy["text"], &copy["shape"]), (&json!("Thank \"you\""), &json!("ellipse")));
     }
 }

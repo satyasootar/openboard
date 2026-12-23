@@ -3284,6 +3284,7 @@ mod tests {
                 "list_canvas_comments",
                 "add_canvas_comment",
                 "resolve_canvas_comment",
+                "canvas_handoff",
                 "get_canvas_image"
             ]
         );

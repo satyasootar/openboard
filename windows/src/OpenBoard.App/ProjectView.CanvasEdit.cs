@@ -248,7 +248,7 @@ public sealed partial class ProjectView
         }
     }
 
-    /// Ctrl+V: a picture on the clipboard becomes an image node, text a text node.
+    /// Ctrl+V: a picture on the clipboard becomes an image node, Mermaid text a diagram, other text a text node.
     private async Task CanvasPaste()
     {
         try
@@ -283,7 +283,9 @@ public sealed partial class ProjectView
             {
                 var text = (await clipboard.GetTextAsync()).Trim();
                 if (text.Length == 0) return;
-                CanvasEdit.Add("Paste", new Dictionary<string, object?> { ["type"] = "text", ["text"] = text, ["x"] = CanvasEdits.Whole(spot.X), ["y"] = CanvasEdits.Whole(spot.Y) });
+                // Mermaid text becomes the diagram it describes; any other text a text node.
+                if (CanvasEdit.IsMermaid(text)) CanvasEdit.AddMermaid(text);
+                else CanvasEdit.Add("Paste", new Dictionary<string, object?> { ["type"] = "text", ["text"] = text, ["x"] = CanvasEdits.Whole(spot.X), ["y"] = CanvasEdits.Whole(spot.Y) });
             }
             else return;
             CanvasAfterEdit();

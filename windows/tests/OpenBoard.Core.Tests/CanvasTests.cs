@@ -554,6 +554,23 @@ public sealed class CanvasTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.True(editor.Redo());
         Assert.Equal(name, Read(picture).Image);
 
+        // Pasted Mermaid text is a diagram in one group; Undo takes all of it out, Redo makes it again.
+        Assert.False(editor.IsMermaid("Just a note"));
+        Assert.True(editor.IsMermaid("flowchart TD\n  a[Ask] --> b{Sure?}"));
+        var count = canvases.Open!.Nodes.Count;
+        Assert.True(editor.AddMermaid("flowchart TD\n  a[Ask] --> b{Sure?}"));
+        var diagram = editor.Selection.Single();
+        Assert.Equal(("group", "Flowchart", count + 3), (Read(diagram).Kind, Read(diagram).Label, canvases.Open!.Nodes.Count));
+        Assert.Equal(("diamond", diagram), (Read("b").Shape, Read("b").Group));
+        Assert.True(editor.Undo());
+        Assert.Equal(count, canvases.Open!.Nodes.Count);
+        Assert.True(editor.Redo());
+        Assert.Equal("Sure?", Read("b").Text);
+        Assert.True(editor.Undo());
+        Assert.False(editor.AddMermaid("pie\n  \"a\": 1"));
+        Assert.Contains("Kinds read", model.ErrorMessage);
+        model.ErrorMessage = null;
+
         // Every edit is in the canvas's History as an operation, and moves fold.
         var history = temp.Store.Canvas<System.Text.Json.JsonElement>("get_canvas", new { canvas = made.Id, view = "history" }).GetProperty("history");
         Assert.InRange(history.GetArrayLength(), 10, 60);
