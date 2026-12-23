@@ -58,7 +58,7 @@ public sealed class HomeView
         var numbers = home.Projects.ToDictionary(project => project.ProjectId, StringComparer.Ordinal);
         var tiles = Model.Projects.Select(project => ProjectTile(project, numbers.GetValueOrDefault(project.Id) ?? new HomeProject())).ToList();
         // 96: the page's padding and the card's, left and right.
-        var projects = Ui.Card(Ui.Column(12, CardTitle("\uE8F1", "Projects", tiles.Count), Parts.CardGrid(tiles, 240, scroll.ActualWidth - 96)), 16).Id("home-projects");
+        var projects = Ui.Card(Ui.Column(12, CardTitle("\uE8F1", "Projects", tiles.Count), Parts.CardGrid(tiles, 240, scroll.ActualWidth - 96)), 16).Id("home-projects", "Projects");
 
         var header = Ui.Columns("*,auto",
             Ui.Column(4,
@@ -165,7 +165,8 @@ public sealed class HomeView
                 shell.Invalidate();
             }).Id($"{id}-all").Margin(0, 8, 0, 0));
         }
-        return Ui.Card(column, 16).Id(id);
+        // A card is a plain border: only one with a name is there for UI automation.
+        return Ui.Card(column, 16).Id(id, title);
     }
 
     /// Deadlines by date, with a heading where the group changes: Overdue, Today, Tomorrow, …
