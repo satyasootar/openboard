@@ -272,6 +272,64 @@ public class ChipFitTests
     }
 }
 
+public class SidebarInkTests
+{
+    // The sidebar's secondary ink: black at 0x9E on a light sidebar, white at 0xC5 on a dark one.
+    private const double Light = 0x9E / 255.0, Dark = 0xC5 / 255.0, Card = 0x1C / 255.0;
+
+    [Fact]
+    public void ContrastIsTheWcagRatio()
+    {
+        Assert.Equal(21, Hsb.Contrast("#000000", "#FFFFFF"), 6);
+        Assert.Equal(21, Hsb.Contrast("#FFFFFF", "#000000"), 6);
+        Assert.Equal(1, Hsb.Contrast("#5856D6", "#5856D6"), 6);
+        // #767676 on white is the well-known gray at the 4.5 line.
+        Assert.Equal(4.54, Hsb.Contrast("#767676", "#FFFFFF"), 2);
+    }
+
+    [Fact]
+    public void TheSmallTitlesReadAtFourAndAHalfToOneOnEveryTint()
+    {
+        foreach (var token in Palette.Tokens)
+        {
+            foreach (var mode in new[] { ThemeMode.Light, ThemeMode.Dark, ThemeMode.Auto })
+            {
+                foreach (var isDark in mode == ThemeMode.Auto ? new[] { false, true } : new[] { mode == ThemeMode.Dark })
+                {
+                    foreach (var intensity in new[] { 0, 0.25, 0.5, 0.75, 1 })
+                    {
+                        var theme = SpaceTheme.Make(new[] { Palette.Hex(token) }, mode, intensity, 0);
+                        var (least, under, ink) = isDark ? (Dark, "#202020", "#FFFFFF") : (Light, "#F3F3F3", "#000000");
+                        var opacity = theme.InkOpacity(isDark, least, under, isDark ? Card : 0);
+                        Assert.InRange(opacity, least, 1);
+                        // Yellow at full strength on a dark sidebar is too light for white at any opacity: it gets all of it.
+                        var tooStrong = isDark && token == "yellow" && intensity == 1;
+                        Assert.Equal(tooStrong, opacity == 1);
+                        foreach (var ground in theme.SidebarGrounds(isDark, under, isDark ? Card : 0))
+                            Assert.True(tooStrong || Hsb.Contrast(Hsb.Mix(ground, ink, opacity), ground) >= 4.5, $"{token} {mode} {(isDark ? "dark" : "light")} at {intensity}");
+                        // Up to the tint a new project starts with, the secondary ink is enough on the sidebar as it is.
+                        if (intensity <= 0.5) Assert.Equal(least, theme.InkOpacity(isDark, least, under));
+                    }
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void AStrongTintTakesMoreInkAndTheCardOnADarkSidebarMoreStill()
+    {
+        var pink = SpaceTheme.Make(new[] { Palette.Hex("pink") }, ThemeMode.Light, 1, 0);
+        Assert.True(pink.InkOpacity(false, Light, "#F3F3F3") > Light);
+        var yellow = SpaceTheme.Make(new[] { Palette.Hex("yellow") }, ThemeMode.Dark, 1, 0);
+        var bare = yellow.InkOpacity(true, Dark, "#202020");
+        Assert.True(bare > Dark);
+        Assert.True(yellow.InkOpacity(true, Dark, "#202020", Card) >= bare);
+        // Three colors: the worst of them decides.
+        var mixed = SpaceTheme.Make(new[] { Palette.Hex("yellow"), Palette.Hex("teal"), Palette.Hex("pink") }, ThemeMode.Light, 1, 0);
+        Assert.Equal(pink.InkOpacity(false, Light, "#F3F3F3"), mixed.InkOpacity(false, Light, "#F3F3F3"));
+    }
+}
+
 public class AppIconTests
 {
     private static string Repository()

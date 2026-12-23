@@ -274,6 +274,20 @@ public readonly record struct Hsb(double Hue, double Saturation, double Brightne
         t = Math.Clamp(t, 0, 1);
         return FromRgb(ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t).Hex;
     }
+
+    /// How well two colors read on each other, from 1 (the same) to 21 (black on white): the
+    /// contrast ratio of WCAG 2, which asks for 4.5 for small text.
+    public static double Contrast(string a, string b)
+    {
+        static double Luminance(string hex)
+        {
+            static double Linear(double part) => part <= 0.03928 ? part / 12.92 : Math.Pow((part + 0.055) / 1.055, 2.4);
+            var (r, g, blue) = (FromHex(hex) ?? default).Rgb();
+            return 0.2126 * Linear(r) + 0.7152 * Linear(g) + 0.0722 * Linear(blue);
+        }
+        var (first, second) = (Luminance(a), Luminance(b));
+        return (Math.Max(first, second) + 0.05) / (Math.Min(first, second) + 0.05);
+    }
 }
 
 public sealed record SpaceTheme(string[] Stops, ThemeMode Mode, string Base, double BaseOpacity, double Intensity, double Grain)
@@ -326,6 +340,37 @@ public sealed record SpaceTheme(string[] Stops, ThemeMode Mode, string Base, dou
     public double Strength(bool isWash, bool isDark) => isWash
         ? Intensity * (isDark ? 0.55 : 0.7) * 0.22
         : (0.25 + 0.55 * Intensity) * (isDark ? 0.8 : 1);
+
+    /// How much of the gradient's strength the backdrop draws over the base.
+    public const double GradientShare = 0.75;
+
+    /// The colors small text in the sidebar can lie on: each stop over the base at the gradient's
+    /// strength, and the same under a white card of opacity `card` (the Up next card) when there
+    /// is one. `under` is what shows through a base that isn't opaque: the window's own gray.
+    public IEnumerable<string> SidebarGrounds(bool isDark, string under, double card = 0)
+    {
+        var ground = Hsb.Mix(under, Base, BaseOpacity);
+        foreach (var stop in Stops)
+        {
+            var tinted = Hsb.Mix(ground, stop, Strength(isWash: false, isDark) * GradientShare);
+            yield return tinted;
+            if (card > 0) yield return Hsb.Mix(tinted, "#FFFFFF", card);
+        }
+    }
+
+    /// The opacity, `least` or more, at which black ink (white on a dark sidebar) reads at 4.5 to 1
+    /// on every one of `SidebarGrounds`: the sidebar's small titles take it, so a strong tint
+    /// doesn't leave them faint (OB-36). 1 where a tint is too strong for that ink at any opacity.
+    public double InkOpacity(bool isDark, double least, string under, double card = 0)
+    {
+        var ink = isDark ? "#FFFFFF" : "#000000";
+        var opacity = least;
+        foreach (var ground in SidebarGrounds(isDark, under, card))
+        {
+            while (opacity < 1 && Hsb.Contrast(Hsb.Mix(ground, ink, opacity), ground) < 4.5) opacity = Math.Min(1, opacity + 0.01);
+        }
+        return opacity;
+    }
 }
 
 /// Which of a row's chips show when not all of them fit beside the title.

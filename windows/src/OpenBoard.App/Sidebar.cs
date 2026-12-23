@@ -22,6 +22,8 @@ public sealed class SidebarView
     private readonly SolidColorBrush primaryInk = new();
     private readonly SolidColorBrush secondaryInk = new();
     private readonly SolidColorBrush tertiaryInk = new();
+    /// The small titles in spaced capitals (PINNED, UP NEXT): the secondary ink, and more of it on a strong tint.
+    private readonly SolidColorBrush captionInk = new();
     private readonly SolidColorBrush subtleFill = new();
     /// The selected row's fill and, at half of it, the fill under the pointer.
     private readonly SolidColorBrush selectedFill = new();
@@ -98,6 +100,11 @@ public sealed class SidebarView
         primaryInk.Color = dark ? Ui.Argb(0xFF, 0xFF, 0xFF, 0xFF) : Ui.Argb(0xE4, 0, 0, 0);
         secondaryInk.Color = dark ? Ui.Argb(0xC5, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x9E, 0, 0, 0);
         tertiaryInk.Color = dark ? Ui.Argb(0x87, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x72, 0, 0, 0);
+        // On the dark sidebar the Up next card is lighter than the sidebar, most under the pointer
+        // (`cardHoverFill`); its caption has to read there too. On the light one the card only helps.
+        var caption = secondaryInk.Color;
+        caption.A = (byte)Math.Round(255 * shell.Backdrop.SidebarInkOpacity(dark, caption.A / 255.0, dark ? 0x1C / 255.0 : 0));
+        captionInk.Color = caption;
         subtleFill.Color = dark ? Ui.Argb(0x0F, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x09, 0, 0, 0);
         selectedFill.Color = dark ? Ui.Argb(0x1A, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x12, 0, 0, 0);
         hoverFill.Color = dark ? Ui.Argb(0x0D, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x09, 0, 0, 0);
@@ -598,7 +605,7 @@ public sealed class SidebarView
             FontSize = 11,
             FontWeight = FontWeights.SemiBold,
             CharacterSpacing = 80,
-            Foreground = tertiaryInk,
+            Foreground = captionInk,
             VerticalAlignment = VerticalAlignment.Center,
         };
         var overdue = task.DueDate is { } day && Day.IsOverdue(day);
@@ -696,13 +703,17 @@ public sealed class SidebarView
         listAnchors[project.Id] = name;
         var more = Quiet(LineIcon.More, "Project menu", () => { }, "sidebar-project-menu");
         more.Flyout = Parts.ProjectMenu(shell, project);
-        var header = Ui.Columns("auto,*,auto,auto,auto", icon, name.Margin(2, 0, 0, 0), more,
+        // The menu button lies over the end of the name's column and takes no room of its own: the
+        // name runs up to Search, and ends before the button only while the button shows (OB-36).
+        var header = Ui.Columns("auto,*,auto,auto", icon, name,
             Quiet(LineIcon.Search, "Search (Ctrl+K)", () => Model.IsSearching = true, "sidebar-search"),
             Quiet(LineIcon.Sidebar, "Hide sidebar (Ctrl+S)", Model.ToggleSidebar, "sidebar-hide"));
+        Grid.SetColumn(more, 1);
+        header.Children.Insert(2, more.Align(HorizontalAlignment.Right, VerticalAlignment.Center));
         header.Margin = new Thickness(Pad, 6, 8, 8);
         header.Background = Ui.Transparent;
         header.ContextFlyout = Parts.ProjectMenu(shell, project);
-        TaskChips.RevealOnHover(header, new[] { more });
+        TaskChips.RevealOnHover(header, new[] { more }, shown => name.Margin = new Thickness(2, 0, shown ? more.ActualWidth : 0, 0));
         headerAnchors[project.Id] = header;
         return header;
     }
@@ -820,7 +831,8 @@ public sealed class SidebarView
     {
         HashSet<string> Folded() => shell.Settings.String(SettingKey.FoldedSidebarSections).Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
         var isFolded = Folded().Contains(key);
-        var chevron = Icons.Of(LineIcon.ChevronDown, tertiaryInk, 12);
+        // The title and its chevron are in the caption ink: the tertiary one is under 4.5 to 1 at this size (OB-36).
+        var chevron = Icons.Of(LineIcon.ChevronDown, captionInk, 12);
         chevron.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
         chevron.RenderTransform = new RotateTransform { Angle = isFolded ? -90 : 0 };
         var caption = new TextBlock
@@ -829,7 +841,7 @@ public sealed class SidebarView
             FontSize = 11,
             FontWeight = FontWeights.SemiBold,
             CharacterSpacing = 80,
-            Foreground = tertiaryInk,
+            Foreground = captionInk,
             VerticalAlignment = VerticalAlignment.Center,
         };
         var fold = new Button

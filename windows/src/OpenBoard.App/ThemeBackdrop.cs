@@ -73,7 +73,7 @@ public sealed class ThemeBackdrop
             stop.Color = Ui.Hex(theme.Stops[index]);
             stop.Offset = index / (double)Math.Max(1, theme.Stops.Length - 1);
         }
-        gradient.Opacity = theme.Strength(isWash: false, isDark: dark) * 0.75;
+        gradient.Opacity = theme.Strength(isWash: false, isDark: dark) * SpaceTheme.GradientShare;
         grain.Opacity = theme.Grain * (dark ? 0.22 : 0.3);
         grain.Visibility = theme.Grain > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -83,6 +83,16 @@ public sealed class ThemeBackdrop
         var tint = shell.Settings.Choice(SettingKey.ThemeTint, ThemeTint.Window);
         if (tint == ThemeTint.Off || (shell.Model.Projects.Count == 0 && shell.Model.ProjectDraft is null)) return Ui.IsDark;
         return CurrentTheme().Mode switch { ThemeMode.Dark => true, ThemeMode.Light => false, _ => Ui.IsDark };
+    }
+
+    /// The opacity for the sidebar's small titles in its black or white ink: `least`, and more where
+    /// the project's tint is strong enough to leave that under 4.5 to 1 (`SpaceTheme.InkOpacity`).
+    /// The gray under a theme without a base of its own is taken as plain Mica; the grain is left out.
+    public double SidebarInkOpacity(bool dark, double least, double card)
+    {
+        var tint = shell.Settings.Choice(SettingKey.ThemeTint, ThemeTint.Window);
+        if (tint == ThemeTint.Off || (shell.Model.Projects.Count == 0 && shell.Model.ProjectDraft is null)) return least;
+        return CurrentTheme().InkOpacity(dark, least, dark ? "#202020" : "#F3F3F3", card);
     }
 
     public bool TitleBarIsDark()
