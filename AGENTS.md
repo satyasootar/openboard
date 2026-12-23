@@ -75,6 +75,25 @@ openboard unlink WEB-12 <link-id>                   remove a link by its id from
 openboard attach WEB-12 shot.png [more.jpg]…        add images to an item (PNG, JPEG, WebP, GIF; 10 MB each)
 openboard attachments WEB-12                        its images: name, path, size, media type
 openboard detach WEB-12 <image-name>                delete one image, by its name from `attachments`
+openboard prototypes WEB [--archived]               the project's prototypes: id, name, state, version,
+                                                    open comments, errors of the last run
+openboard prototype WEB-P3 [--file app.js]… [--version 2] [--variant B] [--comments all]
+              [--versions] [--run-folder]           one prototype: record, file list, open comments, tweak
+                                                    values, errors; --file adds that file's text;
+                                                    --run-folder the folder to open in a browser
+openboard prototype-add WEB "Checkout, three steps" --folder ./checkout | --file index.html [--file app.js]…
+              [--description …] [--note …] [--task WEB-12]
+openboard prototype-save WEB-P3 --folder ./checkout | --file app.js [--file …]… [--replace]
+              [--remove old.css]… [--variant B] [--note …]
+                                                    a new version: files not given carry over (a folder,
+                                                    or --replace, is all of them); --variant B or C adds
+                                                    another take on the newest version. --file is a path
+                                                    from the current folder, and the file's path in the
+                                                    prototype (css/site.css); an absolute one keeps its name
+openboard prototype-edit WEB-P3 [--name …] [--description …] [--state draft|review] [--task WEB-12 | --no-task]
+openboard prototype-resolve WEB-P3 2 [--reply …]    resolve comment 2 with what you did about it
+openboard prototype-archive WEB-P3                  hide it; `prototype-restore` brings it back
+openboard prototype-handoff WEB-P3                  the approved version as the brief for building it
 openboard connect WEB-12 github "o/r#24" [--url …]  for connectors (command only): tie an item to one
                                                     outside item per connector (again moves it)
 openboard connections [WEB-12] [--connector github] [--outside-id "o/r#24"]
@@ -189,6 +208,41 @@ returns that one image for you to look at; ask only for the ones you need, each 
 `remove_attachment` deletes one. Adding and removing are in the item's History. Deleting an item deletes its
 images; archiving keeps them. Export, import, and sync leave images out.
 
+## Prototypes
+
+A project can hold prototypes: small clickable pages (HTML, CSS, JavaScript) the user opens in the app's
+Prototypes tab, comments on, tunes, and approves before the real thing is built. Ids are like `WEB-P3`.
+Tools: `list_prototypes`, `get_prototype`, `create_prototype`, `update_prototype`, `resolve_prototype_comment`,
+`archive_prototype`, `restore_prototype`, `hand_off_prototype`; the command has the same under `prototype…`.
+
+- Give files as `files`, a list of `{path, text}` (or `{path, source}` with an absolute path on disk, the way
+  for a picture), or `folder`, an absolute folder on disk taken whole. `index.html` is the page that opens.
+- `update_prototype` with files saves a new version: files not given carry over, `remove` drops paths, and
+  `replace: true` (or `folder`) says these are all of them. `variant: "B"` or `"C"` adds another take on the
+  newest version for the user to compare; the next version goes on from the one they picked.
+- `get_prototype` answers with the record, the file list, the open comments (each with the `selector` and
+  text of the element it points at), the tweak values the user set, and the JavaScript `errors` of its last
+  run in the app. Ask for a file's text by naming it in `files`. Fix what a comment asks, save the version,
+  then `resolve_prototype_comment` with a `reply` that says what you did.
+- States are `draft`, `review` (ask the user to look), and `approved`. Only the user approves, in the app; a
+  new version of an approved prototype is in review again. `hand_off_prototype` gives the approved version
+  whole (files, variant, tweak values, comments, linked work item): build the real thing from that.
+- Allowed: html, css, js, json, svg, png, jpg, webp, gif, woff2; 1 MB a file, 5 MB and 200 files a version;
+  the last 20 versions are kept. A path stays in the prototype's folder. Anything else is refused with
+  what to fix, and nothing is saved. The files stay on this device: export and sync carry the record and
+  comments only. There is no delete: archive.
+
+A good prototype:
+
+- One folder, `index.html` first; one file when it fits. Plain HTML, CSS, JavaScript. No build step.
+- Nothing from the network: no CDN links, no web fonts, no API calls (the app blocks them). Sample data inline.
+- Make it click: every button and link that is drawn does something, even if only switching to the next screen.
+- Put the values worth tuning (spacing, radius, accent color, density) in CSS variables on `:root` and list
+  them in `tweaks.json`, a list of knobs: `{"name": "Spacing", "kind": "number", "var": "--space", "min": 4,
+  "max": 32, "step": 2, "unit": "px", "value": 12}`; `kind` is `number`, `color`, `switch` (`on`, `off`), or
+  `choice` (`options`).
+- Small and readable; it is a sketch to agree on behavior, not the product.
+
 ## Claiming work
 
 When more than one agent works on a board, claim an item before you start, so no other agent takes
@@ -241,6 +295,7 @@ Rust core plus a SwiftUI app, local SQLite data, no server, no Xcode project.
   - `src/store.rs` the `ProjectStore` object exported to Swift; task edits record a `TaskChange` each (the task's history). `src/db.rs` schema migrations and queries. `src/transfer.rs` export and import. `src/search.rs` the ⌘K search: every word must match somewhere (title, notes, id, labels, module, cycle, project), ranked, any script.
   - `src/analytics.rs` counts a project for the Analytics panel in one function (`analytics`, behind `ProjectStore::project_analytics`): the six numbers (Overdue is open items past their due date), what was created and finished in each of the last twelve weeks (from Monday) and months, open and done items by priority, type, label (an item counts under each of its labels), module, and lane, and each module's ring parts by the rule of the apps' `ModuleProgress`. It takes the moment and the clock's offset from UTC, so days are the user's; the core has no date crate, so the calendar math is its own. Every app that shows these numbers reads them from here.
   - `src/attachments.rs` images on work items: files in `Screenshots/<project id>/<task id>/<32 hex>.<ext>` beside the store (the folder the Windows app always pasted into), no table. It checks what is added (PNG, JPEG, WebP, GIF by their first bytes, 10 MB; the source is not a link and no folder on the way to it is one, `linked_folder`; nothing is written through a linked folder), writes through a temporary file, and `ProjectStore::add_attachment` / `remove_attachment` record a History entry (`attachment`). Images added inside a transaction that spans several calls (`update_task`, `batch`) are deleted again if it is undone (`settle_attachments`). The Windows app reaches it through `ffi.rs` (`ScreenshotFiles.cs` is only its C# face); the Mac and Linux apps have no attachments UI.
+  - `src/prototype.rs` prototypes, all of it: the three tables (`prototype`, `prototype_version` with a version's files as a JSON list of path, hash, and size, `prototype_comment`), the file rules (`clean_path`: a path can't leave its folder; `check_content`: the kind by name and by content; the limits), and the files on disk in `Prototypes/<project id>/<prototype id>/` beside the store. `files/<sha-256>` is a file's content, stored once; `files/<sha-256>.delta` is an older file kept as its difference from the newer file that replaced it (`pack`: the shared start and end are left out; only from an older file to a newer one, so there are no circles, and only when that halves it), which is what keeps 20 versions under twice the size of one. `run/<version><variant>/` is one version laid out as a folder a browser can open (`materialize`: hard links to the stored files, written out where a file is a difference; one per prototype at a time; a cache, made again when it is gone), which `prototype_folder` returns. A save stores the files first, then writes the record; `tidy_prototype` packs and deletes afterwards, only once the save is final and under the store's write lock, and a save that is undone leaves files that `sweep` or the next save removes. The last 20 versions are kept (`KEPT_VERSIONS`; the approved one always). Changes go to the project's History as `prototype` entries; prototypes are not in the change feed, and export carries records and comments without the files. Its tools (`TOOLS`, `call`, `parse_command`) are joined to `agent.rs`'s by name, so they are on MCP, the command, and `batch` alike; tools refuse `approved`, which only `set_prototype_state` (the app) sets.
   - `src/provider.rs` the one table that turns an actor name from History into a provider (`claude`, `openai`, `gemini`, …, `agent` for a name it doesn't know, `you` for the app, `cli`), by how the name starts, and `matches` for the `created_by` and `completed_by` filters. A task's `created_by` and `completed_by` are History's answer (the actor of the `created` entry; the actor of its latest `status` or `created` entry, shown only while the task is done), kept in two columns by a trigger on `task_change` (`add_task_makers` in `db.rs`), so every path that writes History keeps them right and a list reads no History. No store method writes them, and `feed.rs` leaves them out of the change feed (`LOCAL_FIELDS`). The apps ask the table through `ffi.rs` (`agent_provider`).
   - `src/home.rs` is Home across all projects in one read (`ProjectStore::home(today, today_started)`, `"home"` on the C ABI; not exported to Swift yet): the five numbers, Deadlines with their group (overdue, today, tomorrow, this week, next week, later up to 30 days; weeks run Monday to Sunday), In progress with the lane's name, the 10 items changed last with their latest History entry in words (`describe`), the 10 finished last, and per project its counts by status, next due date, last change, and Up next (`next_key`, the same order `next_task` uses). The store has no time zone, so the app passes its date and when that day began. Archived projects and items are left out. The apps draw what it returns and decide nothing.
   - `src/update.rs` reads GitHub's answer for the newest release for the Mac and Linux apps' update check (`newer_release`: newer than the running version, published, with this platform's file, downloaded from this repository only). The Windows app has the same rules in C# (`Updater.cs`); change both together.

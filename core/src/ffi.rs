@@ -232,6 +232,52 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "attachments_size" => Ok(json!(store.attachments_size(a.get("project_id")?))),
         "restore_change" => to_json(store.restore_change(a.get("change")?)),
 
+        "prototypes" => to_json(store.prototypes(a.get("project_id")?, a.optional("archived")?.unwrap_or(false))),
+        "prototype" => to_json(store.prototype(a.get("id")?)),
+        "prototype_versions" => to_json(store.prototype_versions(a.get("id")?)),
+        "prototype_comments" => to_json(store.prototype_comments(a.get("id")?)),
+        "create_prototype" => to_json(store.create_prototype(
+            a.get("project_id")?,
+            a.get("name")?,
+            a.optional("description")?.unwrap_or_default(),
+            a.optional("files")?.unwrap_or_default(),
+            a.optional("folder")?,
+            a.optional("note")?.unwrap_or_default(),
+        )),
+        "save_prototype_version" => {
+            to_json(store.save_prototype_version(a.get("id")?, a.get("change")?).map(|(version, _)| version))
+        }
+        "update_prototype" => {
+            to_json(store.update_prototype(a.get("id")?, a.optional("name")?, a.optional("description")?))
+        }
+        "set_prototype_state" => to_json(store.set_prototype_state(a.get("id")?, a.get("state")?)),
+        "set_prototype_task" => to_json(store.set_prototype_task(a.get("id")?, a.optional("task_id")?)),
+        "set_prototype_archived" => to_json(store.set_prototype_archived(a.get("id")?, a.get("archived")?)),
+        "set_prototype_tweaks" => to_json(store.set_prototype_tweaks(a.get("id")?, a.get("values")?)),
+        "pick_prototype_variant" => to_json(store.pick_prototype_variant(a.get("id")?, a.get("variant")?)),
+        "set_prototype_errors" => {
+            to_json(store.set_prototype_errors(a.get("id")?, a.get("version")?, a.get("variant")?, a.get("messages")?))
+        }
+        "add_prototype_comment" => to_json(store.add_prototype_comment(
+            a.get("id")?,
+            a.get("text")?,
+            a.optional("selector")?.unwrap_or_default(),
+            a.optional("element_text")?.unwrap_or_default(),
+            a.optional("place")?.unwrap_or_default(),
+            a.optional("version")?.unwrap_or(0),
+            a.optional("variant")?.unwrap_or_default(),
+        )),
+        "resolve_prototype_comment" => to_json(store.resolve_prototype_comment(
+            a.get("id")?,
+            a.get("number")?,
+            a.get("resolved")?,
+            a.optional("reply")?.unwrap_or_default(),
+        )),
+        "prototype_folder" => {
+            to_json(store.prototype_folder(a.get("id")?, a.optional("version")?, a.optional("variant")?))
+        }
+        "prototypes_size" => Ok(json!(store.prototypes_size(a.get("project_id")?))),
+
         "item_links" => to_json(store.item_links(a.get("task_id")?)),
         "create_item_link" => to_json(store.create_item_link(
             a.get("source_item")?,
@@ -600,6 +646,78 @@ mod tests {
         assert_eq!(refused["error"]["kind"], "invalid_input");
         ok(call(&store, "remove_attachment", &json!({ "task_id": task["id"], "name": added["name"] })));
         assert_eq!(ok(call(&store, "attachments", &json!({ "task_id": task["id"] }))), json!([]));
+        drop(store);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn prototypes_go_through_the_bridge() {
+        let (folder, path) = crate::attachments::tests::scratch("ffi-prototypes");
+        let store = ProjectStore::open(path).unwrap();
+        let project = ok(call(&store, "create_project", &json!({ "name": "Pages" })));
+        let files = json!([{ "path": "index.html", "text": "<button id=go>Next</button>" }]);
+        let made = ok(call(
+            &store,
+            "create_prototype",
+            &json!({ "project_id": project["id"], "name": "Checkout", "files": files }),
+        ));
+        let id = &made["id"];
+        assert_eq!(
+            (made["number"].as_i64(), made["state"].as_str(), made["version"].as_i64()),
+            (Some(1), Some("draft"), Some(1))
+        );
+        let change = json!({ "files": [{ "path": "app.js", "text": "// more" }], "note": "Adds a script" });
+        let version = ok(call(&store, "save_prototype_version", &json!({ "id": id, "change": change })));
+        assert_eq!((version["number"].as_i64(), version["files"].as_array().map(Vec::len)), (Some(2), Some(2)));
+        let refused = call(
+            &store,
+            "save_prototype_version",
+            &json!({ "id": id, "change": { "files": [{ "path": "x.exe", "text": "" }] } }),
+        );
+        assert_eq!(refused["error"]["kind"], "invalid_input");
+        let bad = call(&store, "save_prototype_version", &json!({ "id": id, "change": { "fles": [] } }));
+        assert_eq!(bad["error"]["kind"], "bad_call");
+
+        let folder_of_run = ok(call(&store, "prototype_folder", &json!({ "id": id })));
+        assert!(std::path::Path::new(folder_of_run.as_str().unwrap()).join("app.js").is_file());
+        let comment = json!({ "id": id, "text": "Greener", "selector": "#go", "element_text": "Next", "version": 2, "variant": "A" });
+        assert_eq!(ok(call(&store, "add_prototype_comment", &comment))["number"], 1);
+        let resolved = json!({ "id": id, "number": 1, "resolved": true, "reply": "Done" });
+        assert_eq!(ok(call(&store, "resolve_prototype_comment", &resolved))["state"], "resolved");
+        assert_eq!(ok(call(&store, "prototype_comments", &json!({ "id": id })))[0]["reply"], "Done");
+        ok(call(
+            &store,
+            "set_prototype_errors",
+            &json!({ "id": id, "version": 2, "variant": "A", "messages": ["boom"] }),
+        ));
+        ok(call(&store, "set_prototype_tweaks", &json!({ "id": id, "values": { "Spacing": 12 } })));
+        ok(call(&store, "pick_prototype_variant", &json!({ "id": id, "variant": "A" })));
+        ok(call(&store, "update_prototype", &json!({ "id": id, "name": "Checkout, two steps" })));
+        let approved = ok(call(&store, "set_prototype_state", &json!({ "id": id, "state": "approved" })));
+        assert_eq!((approved["state"].as_str(), approved["approved_version"].as_i64()), (Some("approved"), Some(2)));
+        let lanes = ok(call(&store, "lanes", &json!({ "project_id": project["id"] })));
+        let task = ok(call(
+            &store,
+            "create_task",
+            &json!({ "lane_id": lanes[1]["id"], "title": "Build it", "at_top": false }),
+        ));
+        let linked = ok(call(&store, "set_prototype_task", &json!({ "id": id, "task_id": task["id"] })));
+        assert_eq!(linked["task_id"], task["id"]);
+        assert!(ok(call(&store, "set_prototype_task", &json!({ "id": id })))["task_id"].is_null());
+
+        let read = ok(call(&store, "prototype", &json!({ "id": id })));
+        assert_eq!(
+            (read["name"].as_str(), read["errors"]["messages"][0].as_str()),
+            (Some("Checkout, two steps"), Some("boom"))
+        );
+        assert_eq!((read["tweaks"]["Spacing"].as_i64(), read["variant"].as_str()), (Some(12), Some("A")));
+        assert_eq!(ok(call(&store, "prototype_versions", &json!({ "id": id }))).as_array().map(Vec::len), Some(2));
+        assert!(ok(call(&store, "prototypes_size", &json!({ "project_id": project["id"] }))).as_u64() > Some(0));
+        ok(call(&store, "set_prototype_archived", &json!({ "id": id, "archived": true })));
+        assert_eq!(ok(call(&store, "prototypes", &json!({ "project_id": project["id"] }))), json!([]));
+        let archived = ok(call(&store, "prototypes", &json!({ "project_id": project["id"], "archived": true })));
+        assert_eq!(archived[0]["id"], *id);
+        assert_eq!(call(&store, "prototype", &json!({ "id": "missing" }))["error"]["kind"], "not_found");
         drop(store);
         std::fs::remove_dir_all(folder).unwrap();
     }

@@ -16,6 +16,7 @@ pub mod ffi;
 mod git;
 mod home;
 mod model;
+mod prototype;
 pub mod provider;
 mod restore;
 mod search;
@@ -32,6 +33,7 @@ pub use model::{
     AgentSession, Cycle, ItemLink, Lane, LinkKind, Module, NewProject, OutsideLink, Pin, PinKind, Priority, Project,
     TaskChange, TaskItem, TaskKind, TaskLabel, TaskStatus, ThemeMode,
 };
+pub use prototype::{NewFile, Prototype, PrototypeComment, PrototypeFile, PrototypeVersion, VersionChange};
 pub use search::SearchResults;
 pub use store::ProjectStore;
 pub use transfer::{ImportMode, ImportSummary};

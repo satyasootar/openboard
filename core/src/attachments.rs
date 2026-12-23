@@ -25,7 +25,7 @@ pub struct Attachment {
 }
 
 /// An image's extension and media type from its first bytes; the file's name says nothing.
-fn kind(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+pub(crate) fn kind(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         Some(("png", "image/png"))
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -72,12 +72,12 @@ fn root(store_path: &str) -> Result<PathBuf, CoreError> {
 
 /// A folder name for an id: the id itself when it is a UUID as the store writes them, otherwise its
 /// SHA-256 in hex, so an imported id can never name a path.
-fn key(id: &str) -> String {
+pub(crate) fn key(id: &str) -> String {
     let uuid = id.len() == 36 && uuid::Uuid::try_parse(id).is_ok_and(|parsed| parsed.hyphenated().to_string() == id);
     if uuid { id.to_string() } else { sha256(id.as_bytes()).iter().map(|byte| format!("{byte:02X}")).collect() }
 }
 
-fn is_link(path: &Path) -> bool {
+pub(crate) fn is_link(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|found| found.file_type().is_symlink())
 }
 
@@ -101,7 +101,7 @@ fn folder(store_path: &str, project_id: &str, task_id: &str, create: bool) -> Re
 /// The first folder on the way to `path` that is a link (a junction, a symbolic link), if any.
 /// macOS keeps `/tmp`, `/var`, and `/etc` as links into `/private`, and its temporary folder is
 /// under `/var`: those three are the system's own and don't count.
-fn linked_folder(path: &Path) -> Option<&Path> {
+pub(crate) fn linked_folder(path: &Path) -> Option<&Path> {
     path.ancestors().skip(1).find(|folder| {
         let system = cfg!(target_os = "macos") && ["/tmp", "/var", "/etc"].iter().any(|own| *folder == Path::new(own));
         !system && is_link(folder)
@@ -256,7 +256,7 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
 }
 
 /// SHA-256 (FIPS 180-4), for `key`: the folder names the Windows app gave ids that aren't UUIDs.
-fn sha256(message: &[u8]) -> [u8; 32] {
+pub(crate) fn sha256(message: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
         0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,

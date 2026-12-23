@@ -372,6 +372,11 @@ pub const TOOLS: &[Tool] = &[
     },
 ];
 
+/// Every tool MCP clients see: the work item tools, then the prototype tools (`prototype.rs`).
+fn tools() -> impl Iterator<Item = &'static Tool> {
+    TOOLS.iter().chain(crate::prototype::TOOLS)
+}
+
 /// `openboard batch`: many tool calls in one process and one transaction, so a connector's 500
 /// changes are one write. Each call is `{"tool": "update_task", "args": {…}}`. A string argument
 /// `"$2.id"` is field `id` of call 2's answer (calls count from 1), so a call can use what an
@@ -535,6 +540,10 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "delete_task" => delete_task(store, &args),
         "export_data" => export_data(store, &args),
         "import_data" => import_data(store, &args),
+        // The prototype tools are in `prototype.rs`, with their own argument lists.
+        name if crate::prototype::TOOLS.iter().any(|tool| tool.name == name) => {
+            crate::prototype::call(store, name, &args.0)
+        }
         other => Err(CoreError::invalid(format!("Unknown tool '{other}'."))),
     }
 }
@@ -570,7 +579,7 @@ const ALSO_TAKEN: &[(&str, &[&str])] = &[
 
 /// The arguments a tool has, in the order its schema gives them. `None` for a tool that isn't one.
 fn tool_arguments(tool: &str) -> Option<Vec<String>> {
-    if let Some(found) = TOOLS.iter().find(|known| known.name == tool) {
+    if let Some(found) = tools().find(|known| known.name == tool) {
         let schema = (found.schema)();
         return Some(schema["properties"].as_object().map(|map| map.keys().cloned().collect()).unwrap_or_default());
     }
@@ -825,7 +834,7 @@ fn is_empty(value: &Value) -> bool {
     }
 }
 
-fn project_by_key(store: &ProjectStore, key: &str) -> Result<Project, CoreError> {
+pub(crate) fn project_by_key(store: &ProjectStore, key: &str) -> Result<Project, CoreError> {
     let projects = store.projects(true)?;
     projects
         .iter()
@@ -838,6 +847,11 @@ fn project_by_key(store: &ProjectStore, key: &str) -> Result<Project, CoreError>
             let known = if keys.is_empty() { "none yet; create one in the app".to_string() } else { keys.join(", ") };
             CoreError::invalid(format!("No project '{key}'. Projects: {known}."))
         })
+}
+
+/// `WEB-12` → the task, for tools outside this file.
+pub(crate) fn task_by_key(store: &ProjectStore, id: &str) -> Result<TaskItem, CoreError> {
+    find_task(store, id).map(|(_, task)| task)
 }
 
 /// `WEB-12` → the project's context and the task.
@@ -894,7 +908,7 @@ fn project_json(store: &ProjectStore, project: Project) -> Result<Value, CoreErr
 
 /// Runs `write` as one transaction (or inside the batch's), so an edit of several fields saves all
 /// of them or none.
-fn together<T>(store: &ProjectStore, write: impl FnOnce() -> Result<T, CoreError>) -> Result<T, CoreError> {
+pub(crate) fn together<T>(store: &ProjectStore, write: impl FnOnce() -> Result<T, CoreError>) -> Result<T, CoreError> {
     let top = store.connection().is_autocommit();
     if top {
         store.connection().execute_batch("BEGIN IMMEDIATE")?;
@@ -1921,7 +1935,7 @@ pub fn handle_mcp(store: &Arc<ProjectStore>, message: &Value) -> Option<Value> {
         }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({
-            "tools": TOOLS.iter().map(|tool| json!({
+            "tools": tools().map(|tool| json!({
                 "name": tool.name,
                 "description": tool.description,
                 "inputSchema": (tool.schema)(),
@@ -1938,7 +1952,7 @@ pub fn handle_mcp(store: &Arc<ProjectStore>, message: &Value) -> Option<Value> {
             }
             // Tool errors are answers the agent can read and fix, not protocol errors. Answers are
             // compact: the reader is a model, and indenting made them two fifths larger.
-            let answered = match TOOLS.iter().find(|tool| tool.name == name) {
+            let answered = match tools().find(|tool| tool.name == name) {
                 Some(tool) => {
                     missing_argument(tool, &args).map_or(Ok(()), Err).and_then(|()| mcp_content(store, name, &args))
                 }
@@ -2036,7 +2050,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             let key = name.replace('-', "_");
             match key.as_str() {
                 "all" | "top" | "yes" | "archived" | "force" | "replace" | "follow" | "blocked" | "clear"
-                | "history" => {
+                | "history" | "versions" | "run_folder" => {
                     options.insert(key, json!(true));
                 }
                 "no_due" => {
@@ -2051,6 +2065,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                 "no_module" => {
                     options.insert("module".into(), json!(""));
                 }
+                "no_task" => {
+                    options.insert("task".into(), json!(""));
+                }
                 _ => {
                     let value = rest
                         .get(index + 1)
@@ -2063,7 +2080,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                         "remove_label" => "remove_labels".to_string(),
                         _ => key,
                     };
-                    if key == "set" || key == "unset" {
+                    // A prototype command takes several files.
+                    let repeats = command.starts_with("prototype") && (key == "file" || key == "remove");
+                    if key == "set" || key == "unset" || repeats {
                         let list = options.entry(key).or_insert_with(|| json!([]));
                         if let Some(items) = list.as_array_mut() {
                             items.push(json!(value));
@@ -2418,7 +2437,10 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             options.insert("file".into(), json!(positional[0]));
             "import_data"
         }
-        other => return Err(CoreError::invalid(format!("Unknown command '{other}'. Run `openboard help`."))),
+        other => match crate::prototype::parse_command(other, &positional, &mut options) {
+            Some(tool) => tool?,
+            None => return Err(CoreError::invalid(format!("Unknown command '{other}'. Run `openboard help`."))),
+        },
     };
     if let Some((unknown, _)) = unknown_argument(tool, &options) {
         let flag = match unknown.as_str() {
@@ -3250,7 +3272,15 @@ mod tests {
                 "link_task",
                 "unlink_task",
                 "get_history",
-                "restore_change"
+                "restore_change",
+                "list_prototypes",
+                "get_prototype",
+                "create_prototype",
+                "update_prototype",
+                "resolve_prototype_comment",
+                "archive_prototype",
+                "restore_prototype",
+                "hand_off_prototype"
             ]
         );
 

@@ -16,11 +16,12 @@ const FORMAT: &str = "openboard";
 /// version 4 task types, cycles, and modules, version 5 project themes, version 6 sidebar pins, version 7 task history, version 8 archived tasks,
 /// version 9 the agent that holds a task, version 10 commit metadata, version 11 history actor, version 12 work item links,
 /// version 13 History outcomes and outside links, version 14 archived modules, version 16 who made and
-/// finished a task (`created_by`, `completed_by`: read from History, so import takes them from there).
+/// finished a task (`created_by`, `completed_by`: read from History, so import takes them from there),
+/// version 18 prototypes (their records, file lists, and comments; the files stay on the device).
 /// Older files still import:
 /// tasks land in lanes by status and get keys and numbers on the way in, and projects get the
 /// default theme.
-const VERSION: u32 = 16;
+const VERSION: u32 = 18;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
@@ -61,6 +62,9 @@ struct ExportFile {
     /// Version 13: tasks' links to items outside OpenBoard, made by connectors.
     #[serde(default)]
     outside_links: Vec<OutsideLink>,
+    /// Version 18: prototypes with their versions and comments (`prototype.rs`).
+    #[serde(default)]
+    prototypes: Vec<crate::prototype::Exported>,
 }
 
 pub(crate) fn export(connection: &Connection) -> Result<String, CoreError> {
@@ -109,6 +113,7 @@ fn export_projects(connection: &Connection, only: Option<&str>) -> Result<String
         history,
         links,
         outside_links,
+        prototypes: crate::prototype::export(connection, only)?,
     };
     serde_json::to_string_pretty(&file).map_err(|error| CoreError::Storage { message: error.to_string() })
 }
@@ -304,6 +309,8 @@ pub(crate) fn import(connection: &mut Connection, json: &str, mode: ImportMode) 
             db::upsert_outside_link(&transaction, &link)?;
         }
     }
+    // A replace took every prototype with its project; the file's come in after their work items.
+    crate::prototype::import(&transaction, &file.prototypes)?;
     transaction.commit()?;
 
     Ok(ImportSummary { projects: file.projects.len() as u32, tasks: file.tasks.len() as u32 })
