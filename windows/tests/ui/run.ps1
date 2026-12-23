@@ -238,6 +238,14 @@ foreach ($theme in @('light', 'dark')) {
         Start-Sleep -Milliseconds 500
         $more = Ui get-property 'overview-description-more' --property Name
         if ($more -notmatch 'Show more') { throw "expected Show more again, got: $more" }
+        # By the keyboard: the button takes the focus, and Return presses it, both ways.
+        Ui focus 'overview-description-more' | Out-Null
+        Ui send-keys 'enter' --target 'overview-description-more' --via send-input | Out-Null
+        Start-Sleep -Milliseconds 500
+        if ((NameOf 'overview-description-more') -notmatch 'Show less') { throw 'Return on Show more did not show the whole description' }
+        Ui send-keys 'enter' --target 'overview-description-more' --via send-input | Out-Null
+        Start-Sleep -Milliseconds 500
+        if ((NameOf 'overview-description-more') -notmatch 'Show more') { throw 'Return on Show less did not fold the description' }
         Agent project-edit WEB --notes $short | Out-Null
         Gone 'overview-description-more'
         Ui focus 'overview-description-input' | Out-Null

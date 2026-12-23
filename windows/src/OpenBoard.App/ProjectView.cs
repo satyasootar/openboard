@@ -792,14 +792,18 @@ public sealed partial class ProjectView
     private void ToggleDescription()
     {
         if (descriptionProjectId is not { } id) return;
-        if (!descriptionOpen.Remove(id)) descriptionOpen.Add(id);
-        else
-        {
-            // Show less: the text from its top again, and the card back in view once the page is shorter.
-            descriptionClip.ChangeView(null, 0, null, true);
-            root.DispatcherQueue.TryEnqueue(() => descriptionCard.StartBringIntoView());
-        }
+        var folds = descriptionOpen.Remove(id);
+        if (!folds) descriptionOpen.Add(id);
+        // Show less: the text from its top again.
+        else descriptionClip.ChangeView(null, 0, null, true);
         RefreshDescriptionFold();
+        if (!folds) return;
+        // And the page at its top, where the card is. The page is laid out at its shorter height
+        // first and then sent there: a page that gets shorter is left at its new end, and bringing
+        // the card into view was asked for while the page still had its old height, so the first
+        // Show less after a launch stayed at the card's last lines (OB-43).
+        scroll.UpdateLayout();
+        scroll.ChangeView(null, 0, null, true);
     }
 
     private Project? EditedDescription() =>
