@@ -889,7 +889,7 @@ foreach ($theme in @('light', 'dark')) {
         }
         # The header button opens it; Esc closes it.
         Invoke-Ui 'analytics-button'
-        Wait 'analytics'
+        Wait 'analytics-number-total'
         Wait 'analytics-number-total'
         Shot 'analytics' -Screen
         # The six numbers are the store's: every item that isn't archived, by status.
@@ -951,13 +951,13 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'analytics-modules'
         Wait 'analytics-module-Launch'
         Keys 'esc'
-        Gone 'analytics'
+        Gone 'analytics-number-total'
         # The menu item and the Ctrl K command open the same panel.
         Invoke-Ui 'menu-project'
         Invoke-Ui 'command-analytics'
-        Wait 'analytics'
+        Wait 'analytics-number-total'
         Keys 'esc'
-        Gone 'analytics'
+        Gone 'analytics-number-total'
         Keys 'ctrl+k'
         Wait 'search-palette'
         Ui focus 'search-field' | Out-Null
@@ -965,10 +965,10 @@ foreach ($theme in @('light', 'dark')) {
         Start-Sleep -Milliseconds 600
         Invoke-Ui 'search-a-analytics'
         Gone 'search-palette'
-        Wait 'analytics'
+        Wait 'analytics-number-total'
         # A number closes the panel and shows its items in Work Items, as a filter the header shows.
         Invoke-Ui 'analytics-number-doing'
-        Gone 'analytics'
+        Gone 'analytics-number-total'
         Wait 'filter-chip-status-doing'
         $doing = @(Agent tasks WEB --status doing)
         Wait "card-$($doing[0].id)"
@@ -976,9 +976,9 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'filter-chip-remove-status-doing'
         Gone 'filter-row'
         Invoke-Ui 'analytics-button'
-        Wait 'analytics'
+        Wait 'analytics-number-total'
         Invoke-Ui 'analytics-number-overdue'
-        Gone 'analytics'
+        Gone 'analytics-number-total'
         Wait 'filter-chip-overdue'
         Invoke-Ui 'filters-clear-all'
         Gone 'filter-row'
