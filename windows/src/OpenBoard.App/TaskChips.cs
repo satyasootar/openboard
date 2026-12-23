@@ -168,6 +168,17 @@ public static class TaskChips
             overdue ? "Overdue" : "Start and due date", flyout, Ui.Icon("\uE787", 11, brush), Label(text, brush, 190));
     }
 
+    /// The button a tap landed in, when it was inside one in `within` (a row, a card): chips and
+    /// menus handle their own taps, so the row or card leaves those alone.
+    public static ButtonBase? ButtonAt(object source, DependencyObject within)
+    {
+        for (var at = source as DependencyObject; at is not null && !ReferenceEquals(at, within); at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at))
+        {
+            if (at is ButtonBase button) return button;
+        }
+        return null;
+    }
+
     /// Chips for values an item doesn't have ("Due date", "Module") stay out of sight until the
     /// pointer is over their row or the keyboard is on them, so a list of plain items isn't a wall of empty chips.
     public static void RevealOnHover(FrameworkElement row, IReadOnlyList<Button> quiet)

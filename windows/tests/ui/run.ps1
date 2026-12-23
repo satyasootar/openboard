@@ -204,6 +204,21 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'view-switcher'
         Wait 'work-item-count'
         Shot 'board'
+        # Any lane folds to a strip and unfolds from it.
+        Invoke-Ui 'lane-collapse-To Do'
+        Wait 'lane-collapsed-To Do'
+        Gone 'card-WEB-4'
+        Shot 'board-lane-folded'
+        Click 'lane-collapsed-To Do'
+        Wait 'card-WEB-4'
+        # A chip on a card changes its value in place.
+        Invoke-Ui 'chip-priority-WEB-4'
+        Invoke-Ui 'High' --type MenuItem
+        Start-Sleep -Milliseconds 500
+        if ((Agent show WEB-4).priority -ne 'high') { throw "the priority chip left WEB-4 at $((Agent show WEB-4).priority)" }
+        Invoke-Ui 'chip-priority-WEB-4'
+        Invoke-Ui 'Urgent' --type MenuItem
+        Wait 'lane-new-task-To Do'
     }
 
     Step 'task panel details and history' {

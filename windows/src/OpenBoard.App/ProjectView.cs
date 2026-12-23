@@ -904,23 +904,14 @@ public sealed partial class ProjectView
         // A tap on a chip or the menu is that button's own; anywhere else on the row selects the item.
         row.Tapped += (_, e) =>
         {
-            if (ButtonAt(e.OriginalSource, row) is null) Select();
+            if (TaskChips.ButtonAt(e.OriginalSource, row) is null) Select();
         };
         row.DoubleTapped += (_, e) =>
         {
-            if (ButtonAt(e.OriginalSource, row) is null) Model.OpenInSheet(task);
+            if (TaskChips.ButtonAt(e.OriginalSource, row) is null) Model.OpenInSheet(task);
         };
         row.ContextFlyout = Parts.TaskMenu(shell, task);
         return row;
-    }
-
-    private static ButtonBase? ButtonAt(object source, DependencyObject row)
-    {
-        for (var at = source as DependencyObject; at is not null && !ReferenceEquals(at, row); at = VisualTreeHelper.GetParent(at))
-        {
-            if (at is ButtonBase button) return button;
-        }
-        return null;
     }
 
     private const int ListPage = 50;
