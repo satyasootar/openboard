@@ -1292,6 +1292,11 @@ impl ProjectStore {
         self.actor.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
+    /// The store's file: canvas images live in the folder beside it, like work item images.
+    pub(crate) fn path(&self) -> &str {
+        &self.path
+    }
+
     pub(crate) fn connection(&self) -> MutexGuard<'_, Connection> {
         self.connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }

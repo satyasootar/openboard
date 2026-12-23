@@ -9,7 +9,7 @@ namespace OpenBoard.Core;
 public enum LineIcon
 {
     Home, Overview, WorkItems, Modules, Labels, Pin, Search, Sidebar, Plus, More, Settings,
-    ChevronDown, ChevronUpDown, ArrowUpRight, List, Kanban, Calendar, Spreadsheet, Gantt,
+    ChevronDown, ChevronUpDown, ArrowUpRight, List, Kanban, Calendar, Spreadsheet, Gantt, Canvas,
 }
 
 /// <summary>
@@ -27,6 +27,7 @@ public static class LineIcons
     {
         ProjectTab.Overview => LineIcon.Overview,
         ProjectTab.WorkItems => LineIcon.WorkItems,
+        ProjectTab.Canvas => LineIcon.Canvas,
         ProjectTab.Modules => LineIcon.Modules,
         _ => LineIcon.Labels,
     };
@@ -50,6 +51,7 @@ public static class LineIcons
         LineIcon.Home => "M2.5,7.25 L8,2.5 L13.5,7.25 M4,6.25 V13.25 H12 V6.25 M6.75,13.25 V9.75 H9.25 V13.25",
         LineIcon.Overview => "M3.75,2.75 H5.75 A1,1 0 0 1 6.75,3.75 V5.75 A1,1 0 0 1 5.75,6.75 H3.75 A1,1 0 0 1 2.75,5.75 V3.75 A1,1 0 0 1 3.75,2.75 Z M10.25,2.75 H12.25 A1,1 0 0 1 13.25,3.75 V5.75 A1,1 0 0 1 12.25,6.75 H10.25 A1,1 0 0 1 9.25,5.75 V3.75 A1,1 0 0 1 10.25,2.75 Z M3.75,9.25 H5.75 A1,1 0 0 1 6.75,10.25 V12.25 A1,1 0 0 1 5.75,13.25 H3.75 A1,1 0 0 1 2.75,12.25 V10.25 A1,1 0 0 1 3.75,9.25 Z M10.25,9.25 H12.25 A1,1 0 0 1 13.25,10.25 V12.25 A1,1 0 0 1 12.25,13.25 H10.25 A1,1 0 0 1 9.25,12.25 V10.25 A1,1 0 0 1 10.25,9.25 Z",
         LineIcon.WorkItems => "M5.25,2.75 H10.75 A2.5,2.5 0 0 1 13.25,5.25 V10.75 A2.5,2.5 0 0 1 10.75,13.25 H5.25 A2.5,2.5 0 0 1 2.75,10.75 V5.25 A2.5,2.5 0 0 1 5.25,2.75 Z M5.5,8.25 L7.25,10 L10.5,6.25",
+        LineIcon.Canvas => "M2.75,2.75 H6.75 V6.25 H2.75 Z M9.25,9.75 H13.25 V13.25 H9.25 Z M6.75,4.5 H11.25 V9.75",
         LineIcon.Modules => "M8,2.5 L13.5,5.5 L8,8.5 L2.5,5.5 Z M2.5,8.25 L8,11.25 L13.5,8.25 M2.5,11 L8,14 L13.5,11",
         LineIcon.Labels => "M2.75,3.75 A1,1 0 0 1 3.75,2.75 H7.35 A1,1 0 0 1 8.05,3.05 L13.2,8.2 A1,1 0 0 1 13.2,9.6 L9.6,13.2 A1,1 0 0 1 8.2,13.2 L3.05,8.05 A1,1 0 0 1 2.75,7.35 Z M5.25,5.5 A0.25,0.25 0 1 0 5.75,5.5 A0.25,0.25 0 1 0 5.25,5.5 Z",
         LineIcon.Pin => "M5.5,2.75 H10.5 M6.5,2.75 V6.75 L4.5,9.75 H11.5 L9.5,6.75 V2.75 M8,9.75 V13.5",

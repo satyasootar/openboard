@@ -281,6 +281,16 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "unpin_item" => to_json(store.unpin_item(a.get::<PinKind>("kind")?, a.get("item_id")?)),
         "move_pin" => to_json(store.move_pin(a.get("id")?, a.get("index")?)),
 
+        // Canvases: the app makes the calls agents make (`canvas/tools.rs`), so the rules are the same.
+        "canvas" => {
+            let tool: String = a.get("tool")?;
+            if !crate::canvas::tools::handles(&tool) {
+                return Err(format!("Unknown canvas call '{tool}'."));
+            }
+            let args = a.optional::<serde_json::Map<String, Value>>("args")?.unwrap_or_default();
+            crate::canvas::tools::call(store, &tool, &args)
+        }
+
         "data_version" => to_json(store.data_version()),
         "export_json" => to_json(store.export_json()),
         "export_project_json" => to_json(store.export_project_json(a.get("project_id")?)),

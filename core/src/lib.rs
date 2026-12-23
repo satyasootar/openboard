@@ -4,6 +4,7 @@ pub mod agent;
 mod analytics;
 mod apply;
 mod attachments;
+mod canvas;
 pub mod cli;
 mod clock;
 pub mod connector;

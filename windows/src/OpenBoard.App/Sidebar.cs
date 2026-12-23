@@ -213,6 +213,7 @@ public sealed class SidebarView
                 parts.Append("P").Append(item.Pin.Id).Append(':').Append(title).Append(':').Append(kind).Append(selected ? '*' : '.');
             }
             foreach (var m in Model.ModulesFor(currentId)) parts.Append("M").Append(m.Id).Append(':').Append(m.Name).Append(';');
+            parts.Append("C").Append(Model.Canvases.Counts(currentId)).Append(';');
             // What the modules' progress rings count: each module's items by lane, and the lanes' names and order.
             // Only from tasks already in memory: this runs on every render, and another project's tasks are a store read.
             var loaded = currentId == Model.SelectedProject?.Id || Model.Destination.IsHome;
@@ -315,6 +316,24 @@ public sealed class SidebarView
         return Ui.Row(0, chip, Count(open.ToString()));
     }
 
+    /// Canvas's right end: the canvases, and before them the open comments in a filled chip when there are any.
+    private (UIElement?, string) CanvasCount(string title, CanvasCounts counts)
+    {
+        var count = Count(counts.Canvases.ToString());
+        if (counts.OpenComments == 0) return (count, $"{title}, {counts.Canvases}");
+        var words = $"{counts.OpenComments} open {(counts.OpenComments == 1 ? "comment" : "comments")}";
+        var chip = new Border
+        {
+            Background = Ui.Accent,
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(5, 1, 5, 2),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0),
+            Child = new TextBlock { Text = counts.OpenComments.ToString(), FontSize = 11, FontFamily = Ui.Mono, FontWeight = FontWeights.SemiBold, Foreground = Ui.OnAccent },
+        }.Id("sidebar-canvas-comments").Tip(words);
+        return (Ui.Row(0, chip, count), $"{title}, {counts.Canvases}, {words}");
+    }
+
     public static void Hover(Border row, bool selected)
     {
         row.Hand();
@@ -370,6 +389,7 @@ public sealed class SidebarView
             {
                 ProjectTab.WorkItems => (OpenCount(openTasks.Count, overdue),
                     $"{tab.Title()}, {openTasks.Count} open" + (overdue > 0 ? $", {overdue} overdue" : "")),
+                ProjectTab.Canvas => CanvasCount(tab.Title(), Model.Canvases.Counts(project.Id)),
                 ProjectTab.Modules => (Count(modules.Count.ToString()), $"{tab.Title()}, {modules.Count}"),
                 ProjectTab.Labels => (Count(labels.Count.ToString()), $"{tab.Title()}, {labels.Count}"),
                 _ => ((UIElement?)null, tab.Title()),

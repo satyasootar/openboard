@@ -11,22 +11,30 @@ public sealed record Destination(string? ProjectId)
     public bool IsHome => ProjectId is null;
 }
 
-public enum ProjectTab { Overview, WorkItems, Modules, Labels }
+public enum ProjectTab { Overview, WorkItems, Modules, Labels, Canvas }
 
 public static class ProjectTabs
 {
-    public static readonly ProjectTab[] All = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Modules, ProjectTab.Labels };
+    public static readonly ProjectTab[] All = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Canvas, ProjectTab.Modules, ProjectTab.Labels };
+
+    /// The tabs by their Ctrl+number shortcut: a new tab takes the next free number, so the others keep theirs.
+    private static readonly ProjectTab[] ShortcutOrder = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Modules, ProjectTab.Labels, ProjectTab.Canvas };
+
+    /// The number of the tab's shortcut, from 1.
+    public static int ShortcutNumber(this ProjectTab tab) => Array.IndexOf(ShortcutOrder, tab) + 1;
 
     public static string Title(this ProjectTab tab) => tab switch
     {
         ProjectTab.Overview => "Overview",
         ProjectTab.WorkItems => "Work Items",
+        ProjectTab.Canvas => "Canvas",
         ProjectTab.Modules => "Modules",
         _ => "Labels",
     };
 
     public static string Glyph(this ProjectTab tab) => tab switch
     {
+        ProjectTab.Canvas => "\uF003",
         ProjectTab.Overview => "",
         ProjectTab.WorkItems => "",
         ProjectTab.Modules => "",
@@ -129,6 +137,7 @@ public sealed class AppModel : INotifyPropertyChanged
         StorePath = storePath;
         Settings = settings;
         Reloaded += () => home = null;
+        Canvases = new CanvasModel(this);
         Projects = Attempt(() => store.Projects(false)) ?? new List<Project>();
         IndexProjects();
         var last = settings.String(SettingKey.LastProjectId);
@@ -191,6 +200,12 @@ public sealed class AppModel : INotifyPropertyChanged
             AddingTaskInLaneId = null;
         }
     }
+
+    /// The canvas the Canvas tab shows (`WEB-C1`); null is the list of the project's canvases.
+    private string? openCanvasId;
+    public string? OpenCanvasId { get => openCanvasId; set => Set(ref openCanvasId, value); }
+    /// The canvases' lists, counts, and the open canvas's document (Canvas.cs).
+    public CanvasModel Canvases { get; }
 
     private string? selectedTaskId;
     public string? SelectedTaskId

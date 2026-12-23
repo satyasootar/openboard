@@ -1020,6 +1020,164 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'labels'
     }
 
+    Step 'canvas: the list, one canvas with zoom, an agent''s change, comments, and search' {
+        # No canvases yet: the tab says so, and the sidebar counts none.
+        Keys 'ctrl+5'
+        Wait 'canvas-empty'
+        $says = NameOf 'sidebar-tab-canvas'
+        if ($says -notmatch 'Canvas, 0$') { throw "Canvas says: $says" }
+        # An agent makes one and gives no positions; its card shows within a moment.
+        $folder = Split-Path $script:store
+        $nodes = Join-Path $folder 'canvas-nodes.json'
+        $edges = Join-Path $folder 'canvas-edges.json'
+        '[{"id":"cart","type":"shape","text":"Cart"},{"id":"pay","type":"shape","shape":"diamond","text":"Payment"},{"id":"done","type":"shape","shape":"ellipse","text":"Done"},{"id":"users","type":"table","label":"users","rows":[{"cells":["id","uuid"],"key":true},["email","text"]]}]' | Set-Content $nodes -Encoding ascii
+        '[{"from":"cart","to":"pay"},{"from":"pay","to":"done","label":"paid"}]' | Set-Content $edges -Encoding ascii
+        $made = Agent canvas-add WEB 'Checkout flow' --nodes "@$nodes" --edges "@$edges"
+        Wait "canvas-card-$($made.id)" 5000
+        $says = NameOf 'sidebar-tab-canvas'
+        if ($says -notmatch 'Canvas, 1$') { throw "Canvas says: $says" }
+        Shot 'canvas-list'
+
+        Invoke-Ui "canvas-open-$($made.id)"
+        Wait 'canvas-view'
+        foreach ($id in 'canvas-node-cart', 'canvas-node-pay', 'canvas-node-done', 'canvas-node-users', 'canvas-back', 'canvas-fit') { Wait $id }
+        if ((NameOf 'canvas-node-pay') -ne 'Diamond: Payment') { throw "The diamond says: $(NameOf 'canvas-node-pay')" }
+        if ((NameOf 'canvas-title') -ne 'Checkout flow') { throw "The breadcrumb says: $(NameOf 'canvas-title')" }
+        Shot 'canvas'
+        # Zoom: 100 %, in, out twice, and back to the whole canvas.
+        Invoke-Ui 'canvas-zoom-level'
+        if ((NameOf 'canvas-zoom-text') -ne '100 %') { throw "At 100 % it says: $(NameOf 'canvas-zoom-text')" }
+        Invoke-Ui 'canvas-zoom-in'
+        if ((NameOf 'canvas-zoom-text') -ne '120 %') { throw "Zoomed in it says: $(NameOf 'canvas-zoom-text')" }
+        Invoke-Ui 'canvas-zoom-out'
+        Invoke-Ui 'canvas-zoom-out'
+        if ((NameOf 'canvas-zoom-text') -ne '83 %') { throw "Zoomed out it says: $(NameOf 'canvas-zoom-text')" }
+        Invoke-Ui 'canvas-fit'
+
+        # An agent's change shows in the open canvas without opening it again.
+        '[{"id":"pay","text":"Pay by card"}]' | Set-Content $nodes -Encoding ascii
+        '[{"id":"mail","type":"shape","text":"Send receipt"}]' | Set-Content $edges -Encoding ascii
+        Agent canvas-edit $made.id --update-nodes "@$nodes" --add-nodes "@$edges" | Out-Null
+        Wait 'canvas-node-mail' 5000
+        if ((NameOf 'canvas-node-pay') -ne 'Diamond: Pay by card') { throw "After the agent's change the diamond says: $(NameOf 'canvas-node-pay')" }
+        Shot 'canvas-changed'
+
+        # Comments: one written here on the whole canvas, one from an agent on a node; both are
+        # counted on the sidebar's row, and the agent's answer shows without opening anything again.
+        Invoke-Ui 'canvas-comments-toggle'
+        Wait 'canvas-comments'
+        Wait 'canvas-comments-empty'
+        Set-UiValue 'canvas-comment-input' 'Ask for the address before the payment'
+        Invoke-Ui 'canvas-comment-add'
+        Wait 'canvas-comment-1' 5000
+        $noted = Agent canvas-comment $made.id 'Is this step needed?' --on pay
+        Wait "canvas-comment-$($noted.id)" 5000
+        Wait "canvas-comment-marker-$($noted.id)"
+        if ((NameOf 'canvas-comments-toggle') -ne 'Comments, 2 open') { throw "The comments button says: $(NameOf 'canvas-comments-toggle')" }
+        if ((NameOf 'sidebar-tab-canvas') -ne 'Canvas, 1, 2 open comments') { throw "Canvas says: $(NameOf 'sidebar-tab-canvas')" }
+        $open = (Agent canvas-comments $made.id).comments
+        if ($open.Count -ne 2 -or $open[0].text -ne 'Ask for the address before the payment' -or $open[1].node.text -ne 'Pay by card') { throw "The agent reads: $($open | ConvertTo-Json -Depth 5)" }
+        Shot 'canvas-comments'
+        Agent canvas-resolve $made.id 1 --reply 'Added an address step' | Out-Null
+        Gone 'canvas-comment-1' 5000
+        Invoke-Ui "canvas-comment-resolve-$($noted.id)"
+        Wait 'canvas-comments-empty' 5000
+        Gone "canvas-comment-marker-$($noted.id)"
+        Invoke-Ui 'canvas-comments-resolved'
+        Wait 'canvas-comment-reopen-1'
+        if ((NameOf 'canvas-comment-1') -notmatch '^Resolved comment by You') { throw "The resolved comment says: $(NameOf 'canvas-comment-1')" }
+        Invoke-Ui 'canvas-comment-reopen-1'
+        Wait 'canvas-comment-resolve-1' 5000
+        Shot 'canvas-comments-resolved'
+        Invoke-Ui 'canvas-comments-toggle'
+        Gone 'canvas-comments'
+
+        # Ctrl K finds it by the text of a node, from another tab.
+        Keys 'ctrl+2'
+        Keys 'ctrl+k'
+        Wait 'search-palette'
+        Ui focus 'search-field' | Out-Null
+        Ui send-keys 'send receipt' --target 'search-field' --via send-input | Out-Null
+        Wait "search-c-$($made.id)" 5000
+        Invoke-Ui "search-c-$($made.id)"
+        Gone 'search-palette'
+        Wait 'canvas-node-mail'
+
+        # Back to the list; a canvas the agent deletes leaves it.
+        Invoke-Ui 'canvas-back'
+        Wait "canvas-card-$($made.id)"
+        Wait "canvas-card-comments-$($made.id)"
+        Agent canvas-delete $made.id --yes | Out-Null
+        Gone "canvas-card-$($made.id)" 5000
+        Wait 'canvas-empty'
+        Keys 'ctrl+2'
+    }
+
+    Step 'canvas: made and edited in the app, with Undo, then archived and deleted' {
+        Keys 'ctrl+5'
+        Wait 'canvas-empty'
+        Invoke-Ui 'canvas-new'
+        Wait 'canvas-view'
+        Wait 'canvas-hint'
+        $id = @(Agent canvases WEB)[0].id
+        # Add > Box opens its text; what is typed is the box's text in the store.
+        Invoke-Ui 'canvas-add'
+        Invoke-Ui 'canvas-add-box'
+        Wait 'canvas-text-input'
+        Set-UiValue 'canvas-text-input' 'Start'
+        Ui send-keys 'ctrl+enter' --target 'canvas-text-input' --via send-input | Out-Null
+        Gone 'canvas-text-input'
+        Gone 'canvas-hint'
+        $nodes = @((Agent canvas $id).nodes)
+        if ($nodes.Count -ne 1 -or $nodes[0].text -ne 'Start') { throw "After Add > Box the canvas has: $($nodes | ConvertTo-Json -Depth 4)" }
+        Invoke-Ui 'canvas-add'
+        Invoke-Ui 'canvas-add-diamond'
+        Wait 'canvas-text-input'
+        Set-UiValue 'canvas-text-input' 'Paid?'
+        Ui send-keys 'ctrl+enter' --target 'canvas-text-input' --via send-input | Out-Null
+        Gone 'canvas-text-input'
+        # The new node is the selected one: Color sets it, Undo and Redo take it back and forth.
+        function Paid { @((Agent canvas $id).nodes) | Where-Object { $_.text -eq 'Paid?' } }
+        Invoke-Ui 'canvas-color'
+        Invoke-Ui 'canvas-color-teal'
+        $paid = Paid
+        if ($paid.color -ne 'teal' -or $paid.shape -ne 'diamond') { throw "The diamond is: $($paid | ConvertTo-Json -Depth 4)" }
+        Invoke-Ui 'canvas-undo'
+        if ((Paid).color) { throw "Undo left the color: $((Paid).color)" }
+        Invoke-Ui 'canvas-redo'
+        if ((Paid).color -ne 'teal') { throw 'Redo did not set the color again' }
+        Shot 'canvas-edited'
+        # An agent draws an arrow between them; Delete takes the selected node and its arrow, Undo brings both back.
+        $folder = Split-Path $script:store
+        $edges = Join-Path $folder 'canvas-edges.json'
+        "[{`"from`":`"$($nodes[0].id)`",`"to`":`"$($paid.id)`",`"label`":`"then`"}]" | Set-Content $edges -Encoding ascii
+        Agent canvas-edit $id --add-edges "@$edges" | Out-Null
+        Wait 'canvas-edge-label-e1' 5000
+        Invoke-Ui 'canvas-delete'
+        $now = Agent canvas $id
+        if (@($now.nodes).Count -ne 1 -or @($now.edges).Count -ne 0) { throw "After Delete: $(@($now.nodes).Count) nodes, $(@($now.edges).Count) arrows" }
+        Invoke-Ui 'canvas-undo'
+        $now = Agent canvas $id
+        if (@($now.nodes).Count -ne 2 -or @($now.edges).Count -ne 1 -or $now.edges[0].label -ne 'then') { throw "After Undo: $($now | ConvertTo-Json -Depth 5)" }
+
+        # The list: archive from the card's menu, find it under Archived, delete it for good.
+        Invoke-Ui 'canvas-back'
+        Wait "canvas-card-$id"
+        Invoke-Ui "canvas-menu-$id"
+        Invoke-Ui "canvas-archive-$id"
+        Wait 'canvas-empty' 5000
+        Invoke-Ui 'canvas-archived'
+        Wait "canvas-restore-$id"
+        Shot 'canvas-archived'
+        Invoke-Ui "canvas-delete-$id"
+        Invoke-Ui "canvas-delete-yes-$id"
+        Wait 'canvas-archived-empty' 5000
+        if (@(Agent canvases WEB --archived).Count -ne 0) { throw 'The deleted canvas is still in the store' }
+        Invoke-Ui 'canvas-archived'
+        Wait 'canvas-empty'
+        Keys 'ctrl+2'
+    }
+
     Step 'search palette' {
         Keys 'ctrl+k'
         Wait 'search-palette'
