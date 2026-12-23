@@ -115,6 +115,43 @@ public class ModelTests
     }
 
     [Fact]
+    public void ALaneFromTheSidebarShowsOnlyThatLane()
+    {
+        using var temp = new TempStore(seeded: true);
+        var model = temp.Model();
+        model.Destination = Destination.Project(model.Projects[0].Id);
+        var todo = model.BoardLanes.First(lane => lane.Status == TaskStatus.Todo);
+        var doing = model.BoardLanes.First(lane => lane.Status == TaskStatus.Doing);
+        var inTodo = model.VisibleTasks(todo).Count;
+        Assert.True(inTodo > 0 && model.VisibleTasks(doing).Count > 0);
+
+        // It replaces the filters in use, shows as one chip, and counts in the header.
+        model.PriorityFilter = new() { Priority.Urgent };
+        model.ShowWorkItems(lane: todo);
+        Assert.Equal(ProjectTab.WorkItems, model.ProjectTab);
+        Assert.Empty(model.PriorityFilter);
+        Assert.Equal(inTodo, model.VisibleTasks(todo).Count);
+        Assert.Empty(model.VisibleTasks(doing));
+        Assert.Equal("Lane: To Do", string.Join(", ", model.ActiveFilters().Select(filter => $"{filter.Kind}: {filter.Title}")));
+        Assert.Equal(inTodo, model.OpenTaskCount);
+
+        // A Done lane asked for shows all of its items, the old ones too.
+        var done = model.BoardLanes.First(lane => lane.Status == TaskStatus.Done);
+        model.ShowWorkItems(lane: done);
+        Assert.Equal(model.TasksIn(done).Count, model.VisibleTasks(done, doneCutoff: long.MaxValue).Count);
+
+        // The chip's x, another sidebar row, and leaving the project all take it off.
+        model.ActiveFilters().Single().Remove();
+        Assert.False(model.HasActiveFilters);
+        model.ShowWorkItems(lane: todo);
+        model.ShowWorkItems(module: model.Modules[0]);
+        Assert.Null(model.LaneFilter);
+        model.ShowWorkItems(lane: todo);
+        model.Destination = Destination.Home;
+        Assert.Null(model.LaneFilter);
+    }
+
+    [Fact]
     public void WorkItemsHeaderFollowsTheFilters()
     {
         using var temp = new TempStore(seeded: true);

@@ -480,6 +480,7 @@ public sealed class SettingsWindow : Window
         yield return Card(SettingEntry.ThemeTint, "Where a project's colors show.", Choice(SettingKey.ThemeTint, ThemeTint.Window, value => value.Title(), "setting-theme-tint"), "");
         yield return Card(SettingEntry.SwipeBetweenProjects, "Hold Shift while scrolling, or swipe sideways over the sidebar on a precision touchpad.", Switch(SettingKey.SwipeBetweenProjects, "setting-swipe"), "");
         yield return Card(SettingEntry.SidebarShowsPlanning, null, Switch(SettingKey.SidebarShowsPlanning, "setting-sidebar-planning"), "");
+        yield return Card(SettingEntry.SidebarShowsUpNext, "A card above the bottom bar with the project's next work item, or the one an agent is working on.", Switch(SettingKey.SidebarShowsUpNext, "setting-sidebar-up-next"), "");
         yield return Footnote("Each project has its own color, gradient, intensity, and grain in Project Settings. Pin tasks and modules to a project's page from their menus, and click a section title to fold it. Click a project's dot at the bottom of the sidebar, press Ctrl+Alt+← or Ctrl+Alt+→, or Alt+1 to Alt+9 to switch.");
     }
 

@@ -48,6 +48,7 @@ public static class SettingKey
     public const string SwipeBetweenProjects = "swipeBetweenProjects";
     public const string ThemeTint = "themeTint";
     public const string SidebarShowsPlanning = "sidebarShowsPlanning";
+    public const string SidebarShowsUpNext = "sidebarShowsUpNext";
     public const string SidebarWidth = "sidebarWidth";
     public const string FoldedSidebarSections = "foldedSidebarSections";
     public const string SidebarAutoHides = "sidebarAutoHides";
@@ -136,6 +137,7 @@ public sealed class AppSettings
         [SettingKey.SwipeBetweenProjects] = true,
         [SettingKey.ThemeTint] = "window",
         [SettingKey.SidebarShowsPlanning] = true,
+        [SettingKey.SidebarShowsUpNext] = true,
         [SettingKey.SidebarWidth] = Sidebar.DefaultWidth,
         [SettingKey.FoldedSidebarSections] = "",
         [SettingKey.SidebarAutoHides] = true,

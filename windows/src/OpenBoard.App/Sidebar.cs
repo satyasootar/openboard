@@ -31,6 +31,9 @@ public sealed class SidebarView
     private readonly SolidColorBrush strongFill = new();
     private readonly SolidColorBrush strongHoverFill = new();
     private readonly SolidColorBrush onStrongInk = new();
+    /// The Up next card: a little lighter than the sidebar it sits on.
+    private readonly SolidColorBrush cardFill = new();
+    private readonly SolidColorBrush cardHoverFill = new();
     private Flyout? openFlyout;
     private string? openFlyoutKey;
     private string? lastSidebarKey;
@@ -85,6 +88,8 @@ public sealed class SidebarView
         strongFill.Color = dark ? Ui.Argb(0xFF, 0xF2, 0xF2, 0xF2) : Ui.Argb(0xFF, 0x1F, 0x1F, 0x1F);
         strongHoverFill.Color = dark ? Ui.Argb(0xFF, 0xDD, 0xDD, 0xDD) : Ui.Argb(0xFF, 0x36, 0x36, 0x36);
         onStrongInk.Color = dark ? Ui.Argb(0xFF, 0x1F, 0x1F, 0x1F) : Ui.Argb(0xFF, 0xFF, 0xFF, 0xFF);
+        cardFill.Color = dark ? Ui.Argb(0x12, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x99, 0xFF, 0xFF, 0xFF);
+        cardHoverFill.Color = dark ? Ui.Argb(0x1C, 0xFF, 0xFF, 0xFF) : Ui.Argb(0xD9, 0xFF, 0xFF, 0xFF);
         shell.UpdateChromeTheme();
     }
 
@@ -142,7 +147,7 @@ public sealed class SidebarView
             .Append('|').Append(currentId).Append('|').Append(Pager.AnchorId).Append('|').Append(Pager.NeighborId).Append('|').Append(Pager.Direction)
             .Append('|').Append(Model.RenamingProjectId)
             .Append('|').Append(folded).Append('|').Append(showPlanning)
-            .Append('|').Append(Model.ModuleFilter).Append('|');
+            .Append('|').Append(Model.ModuleFilter).Append('|').Append(Model.LaneFilter).Append('|');
         foreach (var lf in Model.LabelFilter.OrderBy(id => id, StringComparer.Ordinal)) parts.Append(lf).Append(',');
         parts.Append('|');
         foreach (var p in Model.Projects)
@@ -182,6 +187,11 @@ public sealed class SidebarView
                 }
             }
             parts.Append("O").Append(overdue).Append(';');
+            if (loaded && NextFor(currentId, Model.TasksFor(currentId)) is { } next)
+            {
+                parts.Append("U").Append(next.Id).Append(':').Append(next.Title).Append(':').Append(next.DueDate).Append(':')
+                    .Append(next.Agent).Append(':').Append((int)next.AgentSession).Append(';');
+            }
             foreach (var (label, count) in open.OrderBy(pair => pair.Key, StringComparer.Ordinal)) parts.Append("C").Append(label).Append('=').Append(count).Append(';');
             foreach (var lane in Model.Lanes) parts.Append("N").Append(lane.Id).Append(':').Append(lane.Name).Append(':').Append(lane.SortOrder).Append(';');
             foreach (var l in Model.LabelsFor(currentId)) parts.Append("L").Append(l.Id).Append(':').Append(l.Name).Append(':').Append(l.Color).Append(';');
@@ -192,7 +202,8 @@ public sealed class SidebarView
     /// One row of the sidebar: an icon, a name, and what sits at its right end (a count, a percentage).
     /// A button, so the keyboard and a screen reader reach it. The fill under the pointer comes from
     /// resources the page sets once for all its rows, not from each row.
-    private Button Row(string id, string title, bool selected, Action click, FrameworkElement icon, UIElement? trailing = null, string? says = null)
+    private Button Row(string id, string title, bool selected, Action click, FrameworkElement icon, UIElement? trailing = null, string? says = null,
+        double height = RowHeight)
     {
         icon.Margin = new Thickness(0, 0, 12, 0);
         icon.VerticalAlignment = VerticalAlignment.Center;
@@ -202,7 +213,7 @@ public sealed class SidebarView
         var row = new Button
         {
             Content = content,
-            Height = RowHeight,
+            Height = height,
             CornerRadius = new CornerRadius(8),
             Background = selected ? selectedFill : Ui.Transparent,
             Margin = new Thickness(0, 1, 0, 1),
@@ -313,6 +324,7 @@ public sealed class SidebarView
                 Model.ProjectTab = tab;
             }, Ui.Icon(tab.Glyph(), 16, primaryInk), trailing, says));
         }
+        column.Children.Add(Progress(project, tasks, lanes, isCurrent));
         moduleLook = module =>
         {
             var own = tasks.Where(task => task.ModuleId == module.Id).ToList();
@@ -356,10 +368,124 @@ public sealed class SidebarView
             }
         }
         // The header and the button stay; what is under them scrolls.
-        var page = Ui.Rows("auto,auto,*", Header(project), NewItemButton(), Ui.Scroll(column));
+        var page = Ui.Rows("auto,auto,*,auto", Header(project), NewItemButton(), Ui.Scroll(column), UpNext(project, tasks));
         page.Background = Ui.Transparent;
         page.ContextFlyout = Parts.ProjectMenu(shell, project);
         return page;
+    }
+
+    /// Where the project stands, in place of a look at the Overview: under a thin line, its work as
+    /// one bar split by status, then a row per lane with its count. A lane opens Work Items showing only that lane.
+    private FrameworkElement Progress(Project project, IReadOnlyList<TaskItem> tasks, IReadOnlyList<Lane> lanes, bool isCurrent)
+    {
+        // Done first: the bar reads from finished work on the left to what hasn't started on the right.
+        static int Rank(TaskStatus status) => status switch { TaskStatus.Done => 0, TaskStatus.Doing => 1, TaskStatus.Todo => 2, _ => 3 };
+        Brush Tint(TaskStatus status) =>
+            status.Color() is { } color ? Ui.Solid(Ui.Token(color)) : status == TaskStatus.Todo ? secondaryInk : tertiaryInk;
+        var counts = tasks.GroupBy(task => task.LaneId).ToDictionary(group => group.Key, group => group.Count());
+        var ordered = lanes.OrderBy(lane => Rank(lane.Status)).ThenByDescending(lane => lane.SortOrder).ToList();
+
+        const double height = 6;
+        var bar = new Grid { Height = height, Margin = new Thickness(10, 0, 10, 7) };
+        var says = new List<string>();
+        foreach (var status in new[] { TaskStatus.Done, TaskStatus.Doing, TaskStatus.Todo, TaskStatus.Backlog })
+        {
+            var count = ordered.Where(lane => lane.Status == status).Sum(lane => counts.GetValueOrDefault(lane.Id));
+            says.Add($"{status.Title()} {count}");
+            // A status with a few items among hundreds still shows.
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(count, GridUnitType.Star), MinWidth = count > 0 ? 5 : 0 });
+            var segment = new Border
+            {
+                CornerRadius = new CornerRadius(height / 2),
+                Background = Tint(status),
+                Margin = new Thickness(0, 0, 2, 0),
+                Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed,
+            };
+            Grid.SetColumn(segment, bar.Children.Count);
+            bar.Children.Add(segment);
+        }
+        // A project with no items: an empty track.
+        if (bar.Children.All(segment => segment.Visibility == Visibility.Collapsed))
+        {
+            var track = new Border { CornerRadius = new CornerRadius(height / 2), Background = hairline };
+            Grid.SetColumnSpan(track, 4);
+            bar.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
+            bar.Children.Add(track);
+        }
+        var summary = string.Join(" \u00B7 ", says);
+        bar.Id("sidebar-progress", summary).Tip(summary);
+
+        var block = Ui.Column(0, new Border { Height = 1, Background = hairline, Margin = new Thickness(0, 11, 0, 16) }, bar);
+        foreach (var lane in ordered)
+        {
+            var count = counts.GetValueOrDefault(lane.Id);
+            var selected = isCurrent && Model.ProjectTab == ProjectTab.WorkItems && Model.LaneFilter == lane.Id;
+            var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 8, Height = 8, Fill = Tint(lane.Status) }.Center();
+            // Lower than a page's row: a legend under the bar, one line per lane.
+            block.Children.Add(Row($"sidebar-lane-{lane.Name}", lane.Name, selected, () =>
+            {
+                Model.Destination = Destination.Project(project.Id);
+                Model.ShowWorkItems(lane: lane);
+            }, new Grid { Width = 16, Children = { dot } }, Count(count.ToString()), $"{lane.Name}, {count}", height: 30));
+        }
+        return block;
+    }
+
+    /// The item the Up next card shows for a project: the one an agent is working on, when there
+    /// is one, else the top To Do item, which is what `openboard next` gives.
+    // ponytail: the core's `home` call reads every project to give this one item, once per reload;
+    // a `next` call for one project if reloads get slow on a store with thousands of items.
+    private TaskItem? NextFor(string projectId, IReadOnlyList<TaskItem> tasks)
+    {
+        if (!shell.Settings.Bool(SettingKey.SidebarShowsUpNext)) return null;
+        return tasks.FirstOrDefault(task => task.AgentSession == AgentSession.Working && task.Status != TaskStatus.Done)
+            ?? Model.Home.Projects.FirstOrDefault(numbers => numbers.ProjectId == projectId)?.UpNext;
+    }
+
+    /// One small card above the bottom bar for the thing to look at next: its id, title, and due
+    /// date, or the agent working on it. A click opens the item.
+    private FrameworkElement? UpNext(Project project, IReadOnlyList<TaskItem> tasks)
+    {
+        if (NextFor(project.Id, tasks) is not { } task) return null;
+        var working = task.AgentSession == AgentSession.Working;
+        var id = $"{project.Key}-{task.Number}";
+        var caption = new TextBlock
+        {
+            Text = working ? "WORKING NOW" : "UP NEXT",
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            CharacterSpacing = 80,
+            Foreground = tertiaryInk,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var overdue = task.DueDate is { } day && Day.IsOverdue(day);
+        FrameworkElement? detail = working
+            ? AgentMarks.Named(Model, task.Agent, 14, "sidebar-up-next-agent")
+            : task.DueDate is { } due ? Ui.Text((overdue ? "Overdue \u00B7 " : "Due ") + Day.Label(due), 12, null, overdue ? Ui.Critical : secondaryInk) : null;
+        var content = Ui.Column(4,
+            Ui.Columns("*,auto", caption, Ui.Icon("\uE8A7", 12, secondaryInk)),
+            Ui.Text(task.Title, 14, FontWeights.SemiBold, primaryInk),
+            Ui.Columns("auto,*", Count(id).Margin(0, 0, 10, 0), detail));
+        var says = $"{(working ? "Working now" : "Up next")}: {id} {task.Title}"
+            + (working ? $", {Model.ActorTitle(task.Agent)}" : task.DueDate is { } date ? $", due {Day.Label(date)}" : "");
+        var card = new Button
+        {
+            Content = content,
+            Background = cardFill,
+            BorderBrush = hairline,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(12, 10, 12, 11),
+            Margin = new Thickness(Pad, 8, Pad, Pad),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        }.Id("sidebar-up-next", says).Tip($"Open {id}");
+        card.Resources["ButtonBackgroundPointerOver"] = cardHoverFill;
+        card.Resources["ButtonBackgroundPressed"] = cardHoverFill;
+        card.Resources["ButtonBorderBrushPointerOver"] = hairline;
+        card.Resources["ButtonBorderBrushPressed"] = hairline;
+        card.Click += (_, _) => Model.Open(task);
+        return card;
     }
 
     /// The project's icon and name; the name opens the list of all projects. At the right end,

@@ -281,6 +281,43 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'sidebar'
     }
 
+    Step 'sidebar: progress by lane, and Up next' {
+        # The bar's parts and the lane rows count what the command lists.
+        $web = Agent projects | ForEach-Object { $_ } | Where-Object key -eq 'WEB'
+        $all = @(Agent tasks WEB --all)
+        $bar = Ui get-property 'sidebar-progress' --property Name
+        foreach ($part in @('Done', 'done'), @('In Progress', 'doing'), @('To Do', 'todo'), @('Backlog', 'backlog')) {
+            $expected = "$($part[0]) $(@($all | Where-Object status -eq $part[1]).Count)"
+            if ($bar -notmatch [regex]::Escape($expected)) { throw "the progress bar says '$bar', expected $expected" }
+        }
+        foreach ($lane in $web.lanes) {
+            $says = Ui get-property "sidebar-lane-$($lane.name)" --property Name
+            $expected = "$($lane.name), $(@($all | Where-Object lane -eq $lane.name).Count)"
+            if ($says -notmatch [regex]::Escape($expected)) { throw "the lane row says '$says', expected $expected" }
+        }
+        # A lane opens Work Items on that lane, as a filter with its own chip.
+        Invoke-Ui 'sidebar-lane-In Progress'
+        Wait 'filter-chip-lane'
+        Shot 'sidebar-lane'
+        Invoke-Ui 'filter-chip-remove-lane'
+        Gone 'filter-chip-lane'
+        # Up next is what the command gives; an item an agent is working on takes the card.
+        $next = Agent next WEB
+        $says = Ui get-property 'sidebar-up-next' --property Name
+        if ($says -notmatch [regex]::Escape("Up next: $($next.id) $($next.title)")) { throw "Up next says '$says', expected $($next.id)" }
+        $made = Agent add WEB 'Claimed by an agent'
+        try {
+            Agent claim $made.id --agent claude | Out-Null
+            Wait 'sidebar-up-next-agent'
+            $says = Ui get-property 'sidebar-up-next' --property Name
+            if ($says -notmatch [regex]::Escape("Working now: $($made.id) Claimed by an agent")) { throw "the claimed item's card says '$says'" }
+            Shot 'sidebar-up-next'
+        } finally {
+            Agent delete $made.id --yes | Out-Null
+        }
+        Gone 'sidebar-up-next-agent'
+    }
+
     Step 'project tabs stay visible and switch projects' {
         Wait 'spacebar-project-tabs'
         foreach ($key in 'WEB', 'READ', 'HOME') {

@@ -88,6 +88,9 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
     public static readonly SettingEntry SidebarShowsPlanning = new(
         SettingKey.SidebarShowsPlanning, SettingsTab.Sidebar, "Show modules and labels",
         Keywords: "planning hide");
+    public static readonly SettingEntry SidebarShowsUpNext = new(
+        SettingKey.SidebarShowsUpNext, SettingsTab.Sidebar, "Show Up next",
+        Keywords: "card next item agent working hide");
 
     public static readonly SettingEntry CardStyle = new(
         SettingKey.CardStyle, SettingsTab.Board, "Cards",
@@ -146,7 +149,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
         {
             LaunchPage, NewTaskPosition, ConfirmDeletes, CheckForUpdates, CommandPath, CopyMcpCommand,
             Appearance, Accent, Density, TintedOverlays, PageFrame, PageFrameWidth, PageCornerRadius, PageFrameInFullScreen,
-            SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning,
+            SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning, SidebarShowsUpNext,
             CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowAgents, ShowBacklogColumn, DoneDisplay, DoneWindow,
             DataFile, AutomaticBackups, LastBackup, Transfer,
             AppIconLook, AppIcon,

@@ -259,7 +259,7 @@ public sealed class AppModel : INotifyPropertyChanged
         {
             if (!MatchesFilters(task)) return false;
             // Asked for by status (a number of the Analytics panel), done items all show, old ones too.
-            if (StatusFilter.Contains(TaskStatus.Done)) return true;
+            if (StatusFilter.Contains(TaskStatus.Done) || LaneFilter == lane.Id) return true;
             if (lane.Status != TaskStatus.Done || doneCutoff is not { } cutoff || task.CompletedAt is not { } completed) return true;
             return completed >= cutoff;
         }).ToList();
@@ -497,6 +497,7 @@ public sealed class AppModel : INotifyPropertyChanged
         modulesById = Modules.ToDictionary(module => module.Id, StringComparer.Ordinal);
         LabelFilter = LabelFilter.Where(labelId => labelsById.ContainsKey(labelId)).ToHashSet();
         if (ModuleFilter is { } module && !modulesById.ContainsKey(module)) ModuleFilter = null;
+        if (LaneFilter is { } shownLane && Lanes.All(lane => lane.Id != shownLane)) LaneFilter = null;
         tasksByLane = Tasks.GroupBy(task => task.LaneId).ToDictionary(group => group.Key, group => group.ToList());
         blockedTaskIds = (Attempt(() => Store.BlockedTaskIds(destination.ProjectId)) ?? new List<string>()).ToHashSet();
         if (selectedTaskId is { } selected && Tasks.All(task => task.Id != selected)) SelectedTaskId = null;
@@ -560,6 +561,9 @@ public sealed class AppModel : INotifyPropertyChanged
     private bool overdueFilter;
     /// Only open items whose due date has passed.
     public bool OverdueFilter { get => overdueFilter; set { overdueFilter = value; FiltersChanged(); } }
+    private string? laneFilter;
+    /// Only the items of one lane: what a click on a lane in the sidebar shows.
+    public string? LaneFilter { get => laneFilter; set { laneFilter = value; FiltersChanged(); } }
 
     private void FiltersChanged()
     {
@@ -568,7 +572,7 @@ public sealed class AppModel : INotifyPropertyChanged
     }
 
     public bool HasActiveFilters =>
-        PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || ModuleFilter is not null || StatusFilter.Count > 0 || OverdueFilter;
+        PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || ModuleFilter is not null || StatusFilter.Count > 0 || OverdueFilter || LaneFilter is not null;
 
     /// The lanes folded in the List and Kanban views, kept per project (`foldedLanes`, lane ids
     /// with commas between). Done lanes fold by the Done lanes setting, not by this.
@@ -594,6 +598,8 @@ public sealed class AppModel : INotifyPropertyChanged
     public List<ActiveFilter> ActiveFilters()
     {
         var filters = new List<ActiveFilter>();
+        if (LaneFilter is { } laneId && Lanes.FirstOrDefault(item => item.Id == laneId) is { } lane)
+            filters.Add(new ActiveFilter("lane", "Lane", lane.Name, () => LaneFilter = null));
         foreach (var status in Names.Statuses.Where(StatusFilter.Contains))
             filters.Add(new ActiveFilter($"status-{AppSettings.RawValue(status)}", "Status", status.Title(), () => StatusFilter = StatusFilter.Where(value => value != status).ToHashSet()));
         if (OverdueFilter) filters.Add(new ActiveFilter("overdue", "Due", "Overdue", () => OverdueFilter = false));
@@ -616,6 +622,7 @@ public sealed class AppModel : INotifyPropertyChanged
         moduleFilter = null;
         statusFilter = new();
         overdueFilter = false;
+        laneFilter = null;
         FiltersChanged();
     }
 
@@ -627,12 +634,14 @@ public sealed class AppModel : INotifyPropertyChanged
         if (ModuleFilter is { } module && task.ModuleId != module) return false;
         if (StatusFilter.Count > 0 && !StatusFilter.Contains(task.Status)) return false;
         if (OverdueFilter && (task.Status == TaskStatus.Done || task.DueDate is not { } due || !Day.IsOverdue(due))) return false;
+        if (LaneFilter is { } lane && task.LaneId != lane) return false;
         return true;
     }
 
-    public void ShowWorkItems(Module? module = null, TaskLabel? label = null)
+    public void ShowWorkItems(Module? module = null, TaskLabel? label = null, Lane? lane = null)
     {
         ClearFilters();
+        laneFilter = lane?.Id;
         ModuleFilter = module?.Id;
         if (label is not null) LabelFilter = new HashSet<string> { label.Id };
         ProjectTab = ProjectTab.WorkItems;
