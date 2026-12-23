@@ -696,12 +696,7 @@ public sealed class MarkdownEditor
         MdColor.Secondary => ((SolidColorBrush)Ui.TextSecondary).Color,
         MdColor.Tertiary => ((SolidColorBrush)Ui.TextTertiary).Color,
         MdColor.Accent or MdColor.Link => ((SolidColorBrush)Ui.AccentText).Color,
-        MdColor.Purple => Ui.Token("purple"),
-        MdColor.Pink => Ui.Token("pink"),
-        MdColor.Teal => Ui.Token("teal"),
-        MdColor.Blue => Ui.Token("blue"),
-        MdColor.Orange => Ui.Token("orange"),
-        _ => Ui.Token("red"),
+        _ => Ui.Hex(CodeColors.Hex(color, Ui.IsDark)),
     };
 
     private static Brush BrushOf(MdColor color) => Ui.Solid(ColorOf(color));
@@ -790,9 +785,8 @@ public sealed class MarkdownEditor
         whole.ParagraphFormat.ListType = MarkerType.None;
         whole.ParagraphFormat.SetIndents(0, 0, 0);
         // Opaque grays: the rich edit control drops a color's alpha, so a faint black drew as
-        // solid black in the light theme and a faint white as nothing in the dark one. These
-        // are what the formatted view's shading comes to on the field's background.
-        var codeBackground = Ui.IsDark ? Ui.Argb(0xFF, 0x46, 0x46, 0x46) : Ui.Argb(0xFF, 0xEE, 0xEE, 0xEE);
+        // solid black in the light theme and a faint white as nothing in the dark one.
+        var codeBackground = Ui.Hex(CodeColors.Shade(Ui.IsDark));
 
         var range = document.GetRange(line.Start, end);
         if (line.HeadingLevel > 0)
@@ -1086,11 +1080,14 @@ public sealed class MarkdownEditor
             await Task.Delay(1500);
             copy.Content = Ui.Row(6, Ui.Icon("", 12), Ui.Text("Copy", 12));
         };
-        var header = Ui.Columns("*,auto", Ui.Caption(language.Length == 0 ? "code" : language, Ui.TextTertiary).Align(vertical: VerticalAlignment.Center), copy);
+        // The language in the secondary text color: the tertiary one is 4.0 to 1 on the shading in dark and 3.2 in light.
+        var header = Ui.Columns("*,auto", Ui.Caption(language.Length == 0 ? "code" : language).Align(vertical: VerticalAlignment.Center), copy);
         return new Border
         {
             Child = Ui.Column(4, header, body),
-            Background = Ui.IsDark ? Ui.Solid(Ui.Argb(0x26, 0xFF, 0xFF, 0xFF)) : Ui.Solid(Ui.Argb(0x0B, 0, 0, 0)),
+            // The shading the field has while it is edited, not a faint white or black over whatever
+            // the field is on: the code's colors are checked against this one (`CodeColors`).
+            Background = Ui.HexBrush(CodeColors.Shade(Ui.IsDark)),
             BorderBrush = Ui.CardStroke,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),

@@ -5,6 +5,32 @@ namespace OpenBoard.Core;
 
 public enum MdColor { Secondary, Tertiary, Accent, Link, Purple, Pink, Teal, Blue, Orange, Red }
 
+/// The colors code is written in and the shading behind it, per theme. They are here, apart from
+/// the app's other colors, so that a test holds each of them to 4.5 to 1 on the shading (OB-26,
+/// OB-16): the palette's colors, the same in both themes, were 2.0 to 4.0 to 1 on it.
+public static class CodeColors
+{
+    /// Behind inline code and a code block in a field that is being edited, and behind a code
+    /// block in the formatted view. Opaque, because the rich edit control drops a color's alpha,
+    /// and one color in both views, so the colors below are checked against what is drawn. Inline
+    /// code in the formatted view has no shading: the field under it is darker than this in the
+    /// dark theme and lighter in the light one, so the text only reads better there.
+    public static string Shade(bool dark) => dark ? "#464646" : "#EEEEEE";
+
+    /// The palette's color of that name, lighter in the dark theme and darker in the light one,
+    /// by as little as 4.5 to 1 on the shading asks for (4.6, to be clear of rounding).
+    public static string Hex(MdColor color, bool dark) => color switch
+    {
+        MdColor.Purple => dark ? "#C0AEDA" : "#7B5BA8",
+        MdColor.Pink => dark ? "#F498D0" : "#CE007F",
+        MdColor.Teal => dark ? "#37C7D0" : "#00767E",
+        MdColor.Blue => dark ? "#80BCEA" : "#006CC0",
+        MdColor.Orange => dark ? "#FAA06A" : "#B54909",
+        MdColor.Red => dark ? "#F69DA4" : "#D51020",
+        _ => throw new ArgumentOutOfRangeException(nameof(color), color, "A text color of the app, not a code color."),
+    };
+}
+
 [Flags]
 public enum MdStyle
 {

@@ -76,6 +76,51 @@ public class MarkdownTests
         Assert.Contains(SyntaxHighlighter.Colors("<div class=\"a\">", "html"), run => run.Color == MdColor.Orange);
     }
 
+    /// WCAG's contrast ratio of two opaque colors.
+    private static double Contrast(string first, string second)
+    {
+        static double Luminance(string hex)
+        {
+            static double Linear(int channel)
+            {
+                var value = channel / 255.0;
+                return value <= 0.03928 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+            }
+            var rgb = Convert.ToInt32(hex.TrimStart('#'), 16);
+            return 0.2126 * Linear(rgb >> 16) + 0.7152 * Linear((rgb >> 8) & 0xFF) + 0.0722 * Linear(rgb & 0xFF);
+        }
+        var (lighter, darker) = (Math.Max(Luminance(first), Luminance(second)), Math.Min(Luminance(first), Luminance(second)));
+        return (lighter + 0.05) / (darker + 0.05);
+    }
+
+    [Fact]
+    public void ContrastIsTheWcagRatio()
+    {
+        Assert.Equal(21, Contrast("#000000", "#FFFFFF"), 3);
+        Assert.Equal(1, Contrast("#464646", "#464646"), 3);
+        // The pink the app drew inline code in, on the dark shading: what OB-26 measured on screen.
+        Assert.Equal(2.09, Contrast("#E3008C", "#464646"), 2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EveryCodeColorReadsOnItsBackground(bool dark)
+    {
+        // The shading under code, and the plainest field inline code is on in the formatted view.
+        string[] backgrounds = [CodeColors.Shade(dark), dark ? "#202020" : "#FFFFFF"];
+        MdColor[] textColors = [MdColor.Secondary, MdColor.Tertiary, MdColor.Accent, MdColor.Link];
+        // Every other color is a code color: a new one without a pair of its own throws here.
+        foreach (var color in Enum.GetValues<MdColor>().Except(textColors))
+        {
+            foreach (var background in backgrounds)
+            {
+                var contrast = Contrast(CodeColors.Hex(color, dark), background);
+                Assert.True(contrast >= 4.5, $"{color} {CodeColors.Hex(color, dark)} on {background} is {contrast:0.00} to 1");
+            }
+        }
+    }
+
     [Fact]
     public void WrapsTheSelection()
     {
