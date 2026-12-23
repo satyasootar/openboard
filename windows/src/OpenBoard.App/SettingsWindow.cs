@@ -493,6 +493,7 @@ public sealed class SettingsWindow : Window
         yield return Card(SettingEntry.ShowLabels, null, Switch(SettingKey.ShowLabels, "setting-show-labels"));
         yield return Card(SettingEntry.ShowDueDate, null, Switch(SettingKey.ShowDueDate, "setting-show-due"));
         yield return Card(SettingEntry.ShowModule, null, Switch(SettingKey.ShowModule, "setting-show-module"));
+        yield return Card(SettingEntry.ShowAgents, "Who made each work item, and who finished it.", Switch(SettingKey.ShowAgents, "setting-show-agents"));
         yield return Heading("Lanes");
         yield return Card(SettingEntry.ShowBacklogColumn, null, Switch(SettingKey.ShowBacklogColumn, "setting-show-backlog"));
         yield return Card(SettingEntry.DoneDisplay, "Collapse Done lanes into a compact rail or hide them from the board and list.",

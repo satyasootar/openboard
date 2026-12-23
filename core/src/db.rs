@@ -40,7 +40,33 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     add_how_to_test,
     add_start_date,
     add_task_lookup_index,
+    add_task_makers,
 ];
+
+/// Who made a task (`created_by`) and who moved it last (`completed_by`: its finisher while it is
+/// done), kept beside the task so a list doesn't read every task's History: read from there, they
+/// cost 23 ms on a list of 2,400. Both are History's own answer, set by a trigger whenever a
+/// `created` or `status` entry is written, so every path that writes History (edits, import, sync,
+/// discard) keeps them right, and nothing else writes them.
+pub(crate) fn add_task_makers(conn: &Connection) -> Result<(), CoreError> {
+    const FROM_HISTORY: &str = "
+        created_by = COALESCE((SELECT c.actor FROM task_change c WHERE c.task_id = task.id AND c.field = 'created'
+                               ORDER BY c.at, c.seq LIMIT 1), ''),
+        completed_by = COALESCE((SELECT c.actor FROM task_change c WHERE c.task_id = task.id
+                                 AND c.field IN ('status', 'created') AND c.outcome IN ('', 'applied')
+                                 ORDER BY c.at DESC, c.seq DESC LIMIT 1), '')";
+    add_column(conn, "task", "created_by", "TEXT NOT NULL DEFAULT ''")?;
+    add_column(conn, "task", "completed_by", "TEXT NOT NULL DEFAULT ''")?;
+    conn.execute_batch(&format!(
+        "CREATE TRIGGER IF NOT EXISTS task_change_names_makers AFTER INSERT ON task_change
+         WHEN NEW.field IN ('created', 'status')
+         BEGIN
+             UPDATE task SET {FROM_HISTORY} WHERE id = NEW.task_id;
+         END;
+         UPDATE task SET {FROM_HISTORY};"
+    ))?;
+    Ok(())
+}
 
 /// Finding `WEB-12` reads one row instead of the project's tasks.
 fn add_task_lookup_index(conn: &Connection) -> Result<(), CoreError> {
@@ -71,7 +97,8 @@ const LANE_COLUMNS: &str = "id, project_id, name, status, sort_order";
 const TASK_COLUMNS: &str = "t.id, t.project_id, t.lane_id, t.title, t.notes, t.status, t.priority, t.due_date, \
      t.sort_order, t.created_at, t.completed_at, t.number, \
      (SELECT group_concat(tl.label_id, ',') FROM task_label tl WHERE tl.task_id = t.id), \
-     t.kind, t.cycle_id, t.module_id, t.archived_at, t.agent, t.agent_session, t.agent_claim, t.commit_id, t.commit_date, t.how_to_test, t.start_date";
+     t.kind, t.cycle_id, t.module_id, t.archived_at, t.agent, t.agent_session, t.agent_claim, t.commit_id, t.commit_date, t.how_to_test, t.start_date, \
+     t.created_by, CASE WHEN t.status = 'done' THEN t.completed_by ELSE '' END";
 
 pub(crate) fn prepare(conn: &Connection) -> Result<(), CoreError> {
     // The app and the `openboard` command can write at once; wait for the other instead of failing.
@@ -1083,6 +1110,9 @@ fn task_from_row(row: &Row) -> rusqlite::Result<TaskItem> {
         commit_id: row.get(20)?,
         commit_date: row.get(21)?,
         how_to_test: row.get(22)?,
+        // Kept from History by a trigger (`add_task_makers`); the finisher only while it is done.
+        created_by: row.get(24)?,
+        completed_by: row.get(25)?,
     })
 }
 

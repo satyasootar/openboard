@@ -347,6 +347,13 @@ pub struct TaskItem {
     /// nothing holds the task. Never exported: a claim in a file is stale.
     #[serde(default, skip_serializing)]
     pub agent_claim: String,
+    /// Who made the task: the actor of its `created` History entry (`claude-code`, `cli`, or empty
+    /// for the app). History's answer, kept beside the task by a trigger; a save can't change it.
+    #[serde(default)]
+    pub created_by: String,
+    /// Who finished it: the actor of the move that put it in its Done lane. Empty while it is open.
+    #[serde(default)]
+    pub completed_by: String,
 }
 
 /// One change to a task, for its history: which field, from what, to what, and when. Values are the

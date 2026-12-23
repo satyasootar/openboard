@@ -413,6 +413,8 @@ impl ProjectStore {
             agent: String::new(),
             agent_session: AgentSession::None,
             agent_claim: String::new(),
+            created_by: String::new(),
+            completed_by: String::new(),
         }
         .with_status(lane.status);
         if at_top {
@@ -3255,8 +3257,10 @@ mod tests {
         }
         {
             let conn = rusqlite::Connection::open(&path).unwrap();
+            // A store at that place has no trigger on History yet (`add_task_makers` reads `actor`).
             conn.execute_batch(
-                "ALTER TABLE task_change DROP COLUMN actor;
+                "DROP TRIGGER task_change_names_makers;
+                 ALTER TABLE task_change DROP COLUMN actor;
                  ALTER TABLE task DROP COLUMN commit_id;
                  ALTER TABLE task DROP COLUMN commit_date;
                  ALTER TABLE project DROP COLUMN theme_grain;",
@@ -3279,6 +3283,53 @@ mod tests {
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].actor, "");
 
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_store_from_before_makers_were_kept_gets_them_from_history() {
+        let dir = std::env::temp_dir().join(format!("openboard-makers-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("store.sqlite").to_string_lossy().into_owned();
+        let (open, done, project_id) = {
+            let store = ProjectStore::open(path.clone()).unwrap();
+            let project = store.create_project("Main".into()).unwrap();
+            let todo = lane(&store, &project, TaskStatus::Todo);
+            store.set_actor("claude-code");
+            let open = store.create_task(todo.id.clone(), "Open".into(), false).unwrap();
+            let done = store.create_task(todo.id, "Done".into(), false).unwrap();
+            store.set_actor("codex");
+            store.move_task(done.id.clone(), lane(&store, &project, TaskStatus::Done).id, 0).unwrap();
+            (open.id, done.id, project.id)
+        };
+        {
+            // As an older build left it: no columns' worth of values, no trigger, one migration back.
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "DROP TRIGGER task_change_names_makers; UPDATE task SET created_by = '', completed_by = '';",
+            )
+            .unwrap();
+            let same = |a: db::Migration, b: db::Migration| a as usize == b as usize;
+            let before = db::MIGRATIONS.iter().position(|m| same(*m, db::add_task_makers)).unwrap();
+            conn.pragma_update(None, "user_version", before as i64).unwrap();
+        }
+        let store = ProjectStore::open(path).unwrap();
+        let tasks = store.tasks(project_id).unwrap();
+        let who = |id: &str| {
+            let task = tasks.iter().find(|task| task.id == id).unwrap();
+            (task.created_by.clone(), task.completed_by.clone())
+        };
+        assert_eq!(who(&open), ("claude-code".to_string(), String::new()));
+        assert_eq!(who(&done), ("claude-code".to_string(), "codex".to_string()));
+        // And the trigger is back: a new move names its actor.
+        store.set_actor("gemini");
+        let reopened =
+            store.move_task(done.clone(), tasks.iter().find(|task| task.id == open).unwrap().lane_id.clone(), 0);
+        assert_eq!(reopened.unwrap().completed_by, "");
+        let project = store.projects(false).unwrap().remove(0);
+        let finished = store.move_task(done, lane(&store, &project, TaskStatus::Done).id, 0).unwrap();
+        assert_eq!(finished.completed_by, "gemini");
         drop(store);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -3373,6 +3424,9 @@ mod tests {
         let created = find("task", "create", None);
         assert_eq!(created["new"]["title"], "Ship");
         assert!(created["new"].get("agent").is_none() && created["new"].get("label_ids").is_none());
+        // Who made and finished a task is read from History, so no change ever carries it.
+        assert!(created["new"].get("created_by").is_none() && created["new"].get("completed_by").is_none());
+        assert!(lines.iter().all(|line| line["field"] != "created_by" && line["field"] != "completed_by"));
         assert_eq!(find("task", "set", Some("priority"))["new"], "high");
         assert_eq!(find("task", "set", Some("label_ids"))["new"], json!([bug.id]));
         let moved = find("task", "set", Some("lane_id"));

@@ -574,6 +574,7 @@ public sealed partial class ProjectView
         (SettingKey.ShowDueDate, "Due date"),
         (SettingKey.ShowLabels, "Labels"),
         (SettingKey.ShowModule, "Module"),
+        (SettingKey.ShowAgents, "Agents"),
     };
 
 
@@ -775,6 +776,7 @@ public sealed partial class ProjectView
         if (Model.ModuleOf(task) is { } module) chips.Children.Add(Parts.ModuleChip(module));
         foreach (var label in Model.LabelsOf(task)) chips.Children.Add(Parts.LabelChip(label));
         if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
+        if (AgentMarks.OnCard(Model, task) is { } agents) chips.Children.Add(agents);
         // The title has the one column that stretches and ends in an ellipsis; the chips give way
         // before it does, so a narrow page (or an open task panel) still shows what each row is.
         var title = Ui.Text(task.Title, 14, null, task.Status == TaskStatus.Done ? Ui.TextSecondary : Ui.TextPrimary);

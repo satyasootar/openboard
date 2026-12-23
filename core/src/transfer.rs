@@ -15,11 +15,12 @@ const FORMAT: &str = "openboard";
 /// Version 2 added lanes, version 3 project keys, task numbers, labels, and five priorities,
 /// version 4 task types, cycles, and modules, version 5 project themes, version 6 sidebar pins, version 7 task history, version 8 archived tasks,
 /// version 9 the agent that holds a task, version 10 commit metadata, version 11 history actor, version 12 work item links,
-/// version 13 History outcomes and outside links, version 14 archived modules.
+/// version 13 History outcomes and outside links, version 14 archived modules, version 16 who made and
+/// finished a task (`created_by`, `completed_by`: read from History, so import takes them from there).
 /// Older files still import:
 /// tasks land in lanes by status and get keys and numbers on the way in, and projects get the
 /// default theme.
-const VERSION: u32 = 15;
+const VERSION: u32 = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]

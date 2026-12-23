@@ -12,8 +12,9 @@ use serde_json::{Map, Value, json};
 use crate::db;
 use crate::error::CoreError;
 
-/// Fields that belong to one device and never sync: who holds a task right now.
-const LOCAL_FIELDS: [&str; 3] = ["agent", "agent_session", "agent_claim"];
+/// Fields that belong to one device and never sync: who holds a task right now, and who made and
+/// finished it, which every device reads from its own copy of the task's History.
+const LOCAL_FIELDS: [&str; 5] = ["agent", "agent_session", "agent_claim", "created_by", "completed_by"];
 
 pub(crate) fn create_table(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(

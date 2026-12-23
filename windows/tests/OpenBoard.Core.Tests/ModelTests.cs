@@ -428,4 +428,32 @@ public class ModelTests
             Day.Now = () => DateTime.Now;
         }
     }
+
+    [Fact]
+    public void ActorsGetTheirProviderFromTheCoreAndAnAppItemIsYours()
+    {
+        using var temp = new TempStore();
+        var model = temp.Model();
+        // One table, in the core: the app only asks.
+        Assert.Equal(("claude", "Claude"), (model.ProviderOf("Claude-Code").Id, model.ProviderOf("claude-code").Name));
+        Assert.Equal("Claude · claude-code", model.ActorTitle("claude-code"));
+        Assert.Equal("Claude", model.ActorTitle("claude"));
+        Assert.Equal("OpenAI · codex", model.ActorTitle("codex"));
+        Assert.Equal("my-bot", model.ActorTitle(" my-bot "));
+        Assert.Equal("agent", model.ProviderOf("my-bot").Id);
+        Assert.Equal("You", model.ActorTitle(""));
+        Assert.Equal("Command line", model.ActorTitle("cli"));
+
+        // What the app makes and finishes has no actor: it is yours.
+        var project = temp.Store.CreateProject("Agents");
+        var lanes = temp.Store.Lanes(project.Id);
+        var task = temp.Store.CreateTask(lanes.First(lane => lane.Status == TaskStatus.Todo).Id, "Mine", atTop: false);
+        Assert.Equal(("", ""), (task.CreatedBy, task.CompletedBy));
+        Assert.Equal("you", model.ProviderOf(task.CreatedBy).Id);
+        var done = temp.Store.MoveTask(task.Id, lanes.First(lane => lane.Status == TaskStatus.Done).Id, 0);
+        Assert.Equal(TaskStatus.Done, done.Status);
+        Assert.Equal("", done.CompletedBy);
+        Assert.True(AppSettings.InMemory().Bool(SettingKey.ShowAgents));
+        Assert.Contains(SettingKey.ShowAgents, BoardSettings.Keys);
+    }
 }

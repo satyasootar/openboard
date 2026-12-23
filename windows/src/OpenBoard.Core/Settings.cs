@@ -16,6 +16,7 @@ public static class SettingKey
     public const string ShowDueDate = "showDueDate";
     public const string ShowLabels = "showLabels";
     public const string ShowModule = "showModule";
+    public const string ShowAgents = "showAgents";
     public const string ShowBacklogColumn = "showBacklogColumn";
     public const string DoneDisplay = "doneDisplay";
     public const string WorkLayout = "workLayout";
@@ -71,6 +72,7 @@ public static class BoardSettings
         SettingKey.ShowDueDate,
         SettingKey.ShowLabels,
         SettingKey.ShowModule,
+        SettingKey.ShowAgents,
         SettingKey.ShowBacklogColumn,
         SettingKey.DoneDisplay,
         SettingKey.WorkLayout,
@@ -97,6 +99,7 @@ public sealed class AppSettings
         [SettingKey.ShowDueDate] = true,
         [SettingKey.ShowLabels] = true,
         [SettingKey.ShowModule] = true,
+        [SettingKey.ShowAgents] = true,
         [SettingKey.ShowBacklogColumn] = true,
         [SettingKey.DoneDisplay] = "expanded",
         [SettingKey.WorkLayout] = "kanban",

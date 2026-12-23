@@ -220,6 +220,8 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         )),
         "archived_tasks" => to_json(store.archived_tasks(a.get("project_id")?)),
         "task_history" => to_json(store.task_history(a.get("task_id")?)),
+        // Not a store call, but the apps ask here so one table decides whose mark an actor gets.
+        "agent_provider" => Ok(json!(crate::provider::provider(&a.get::<String>("actor")?))),
         "attachments" => to_json(store.attachments(a.get("task_id")?)),
         "add_attachment" => to_json(store.add_attachment(a.get("task_id")?, a.get("path")?)),
         "remove_attachment" => to_json(store.remove_attachment(a.get("task_id")?, a.get("name")?)),
@@ -497,6 +499,32 @@ mod tests {
         assert_eq!(project["key"], "AM");
         assert_eq!(project["theme_colors"], json!(["#F2A65A"]));
         assert_eq!(project["theme_mode"], "dark");
+    }
+
+    #[test]
+    fn who_made_and_finished_a_task_goes_through_the_bridge() {
+        let store = store();
+        let project = ok(call(&store, "create_project", &json!({ "name": "Agents" })));
+        let lanes = ok(call(&store, "lanes", &json!({ "project_id": project["id"] })));
+        store.set_actor("claude-code");
+        let made = json!({ "lane_id": lanes[1]["id"], "title": "Made by an agent", "at_top": false });
+        let task = ok(call(&store, "create_task", &made));
+        assert_eq!((task["created_by"].as_str(), task["completed_by"].as_str()), (Some("claude-code"), Some("")));
+        store.set_actor("codex");
+        let done = lanes.as_array().unwrap().iter().find(|lane| lane["status"] == "done").unwrap();
+        let moved = ok(call(&store, "move_task", &json!({ "id": task["id"], "lane_id": done["id"], "index": 0 })));
+        assert_eq!(moved["completed_by"], "codex");
+        let listed = ok(call(&store, "tasks", &json!({ "project_id": project["id"] })));
+        assert_eq!(
+            (listed[0]["created_by"].as_str(), listed[0]["completed_by"].as_str()),
+            (Some("claude-code"), Some("codex"))
+        );
+        assert_eq!(
+            ok(call(&store, "agent_provider", &json!({ "actor": "Claude-Code" }))),
+            json!({ "id": "claude", "name": "Claude" })
+        );
+        assert_eq!(ok(call(&store, "agent_provider", &json!({ "actor": "" })))["id"], "you");
+        assert_eq!(ok(call(&store, "agent_provider", &json!({ "actor": "my-bot" })))["id"], "agent");
     }
 
     #[test]

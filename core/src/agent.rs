@@ -61,6 +61,8 @@ pub const TOOLS: &[Tool] = &[
                     "module": { "type": "string" },
                     "agent": { "type": "string", "description": "Only items this agent holds or held last, like claude" },
                     "session": { "type": "string", "enum": ["working", "blocked", "idle"], "description": "Only items in this agent session (agent_session works too)" },
+                    "created_by": { "type": "string", "description": "Only items this agent made: a name from History (claude-code) or a provider (claude, openai, gemini); 'you' for the app, 'cli' for the command" },
+                    "completed_by": { "type": "string", "description": "Only done items this agent finished, named the same way" },
                     "include_done": { "type": "boolean" },
                     "archived": { "type": "boolean", "description": "List the archived work items instead" },
                     "blocked": { "type": "boolean", "description": "List only open items blocked by an unfinished item" },
@@ -700,6 +702,10 @@ impl Context {
     /// A task whole (`full`: with its notes), or as a list item, where empty fields are left out.
     fn task_json(&self, task: &TaskItem, full: bool) -> Value {
         let mut value = self.short_json(task);
+        value["created_by"] = json!(task.created_by);
+        if task.status == TaskStatus::Done {
+            value["completed_by"] = json!(task.completed_by);
+        }
         if full {
             value["project"] = json!(self.project.name);
             value["notes"] = json!(task.notes);
@@ -1080,11 +1086,19 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         .filter(|s| !s.is_empty())
         .map(|s| parse_session(&s))
         .transpose()?;
+    let created_by = args.text("created_by").filter(|s| !s.trim().is_empty());
+    let completed_by = args.text("completed_by").filter(|s| !s.trim().is_empty());
     let held = |task: &&TaskItem| {
         agent.as_ref().is_none_or(|agent| &task.agent == agent)
             && session.is_none_or(|session| task.agent_session == session)
+            && created_by.as_ref().is_none_or(|wanted| crate::provider::matches(&task.created_by, wanted))
+            && completed_by.as_ref().is_none_or(|wanted| {
+                task.status == TaskStatus::Done && crate::provider::matches(&task.completed_by, wanted)
+            })
     };
+    // Asking who finished something is asking about done items.
     let include_done = args.flag("include_done")
+        || completed_by.is_some()
         || lanes.as_ref().is_some_and(|ids| {
             context.lanes.iter().any(|lane| ids.contains(&lane.id) && lane.status == TaskStatus::Done)
         });
@@ -3954,5 +3968,85 @@ mod tests {
         );
         assert!(parse_command(&argv("attach|WEB-12")).is_err());
         assert!(parse_command(&argv("detach|WEB-12")).is_err());
+    }
+
+    #[test]
+    fn a_task_names_who_made_it_and_who_finished_it() {
+        let store = store();
+        for actor in ["claude-code", "codex", "my-bot", "cli", ""] {
+            store.set_actor(actor);
+            run(&store, "create_task", json!({ "project": "WEB", "title": format!("By '{actor}'") })).unwrap();
+        }
+        let made_by = |id: &str| run(&store, "get_task", json!({ "id": id })).unwrap()["created_by"].clone();
+        assert_eq!(
+            ["WEB-1", "WEB-2", "WEB-3", "WEB-4", "WEB-5"].map(made_by),
+            ["claude-code", "codex", "my-bot", "cli", ""].map(|actor| json!(actor))
+        );
+        // An open item has no finisher, and its answer doesn't name the field.
+        assert!(run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap().get("completed_by").is_none());
+
+        // Finished by one agent, reopened, finished by another: the last move into Done counts.
+        store.set_actor("codex");
+        run(&store, "update_task", json!({ "id": "WEB-1", "status": "done" })).unwrap();
+        assert_eq!(run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap()["completed_by"], "codex");
+        store.set_actor("");
+        run(&store, "update_task", json!({ "id": "WEB-1", "status": "todo" })).unwrap();
+        let reopened = run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap();
+        assert!(reopened.get("completed_by").is_none());
+        assert_eq!(reopened["created_by"], "claude-code");
+        store.set_actor("claude");
+        run(&store, "update_task", json!({ "id": "WEB-1", "status": "done" })).unwrap();
+        // An edit after it was finished doesn't take the credit.
+        store.set_actor("gemini");
+        run(&store, "update_task", json!({ "id": "WEB-1", "priority": "high" })).unwrap();
+        assert_eq!(run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap()["completed_by"], "claude");
+        // Made straight into Done: its maker finished it.
+        store.set_actor("codex");
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Born done", "status": "done" })).unwrap();
+        store.set_actor("");
+        run(&store, "update_task", json!({ "id": "WEB-2", "status": "done" })).unwrap();
+
+        let ids = |args: Value| -> Vec<String> {
+            let listed = run(&store, "list_tasks", args).unwrap();
+            let mut ids: Vec<String> =
+                listed.as_array().unwrap().iter().map(|task| task["id"].as_str().unwrap().to_string()).collect();
+            ids.sort();
+            ids
+        };
+        // By name or by provider; the list form names the maker (and nothing for the app's own).
+        assert_eq!(ids(json!({ "project": "WEB", "created_by": "claude", "include_done": true })), ["WEB-1"]);
+        assert_eq!(ids(json!({ "project": "WEB", "created_by": "openai", "include_done": true })), ["WEB-2", "WEB-6"]);
+        assert_eq!(ids(json!({ "project": "WEB", "created_by": "my-bot" })), ["WEB-3"]);
+        assert_eq!(ids(json!({ "project": "WEB", "created_by": "cli" })), ["WEB-4"]);
+        assert_eq!(ids(json!({ "project": "WEB", "created_by": "you" })), ["WEB-5"]);
+        // Who finished: done items come without asking for them.
+        assert_eq!(ids(json!({ "project": "WEB", "completed_by": "claude" })), ["WEB-1"]);
+        assert_eq!(ids(json!({ "project": "WEB", "completed_by": "codex" })), ["WEB-6"]);
+        assert_eq!(ids(json!({ "project": "WEB", "completed_by": "you" })), ["WEB-2"]);
+        let listed = run(&store, "list_tasks", json!({ "project": "WEB", "include_done": true })).unwrap();
+        let of = |id: &str| listed.as_array().unwrap().iter().find(|task| task["id"] == id).unwrap().clone();
+        assert_eq!(
+            (of("WEB-1")["created_by"].as_str(), of("WEB-1")["completed_by"].as_str()),
+            (Some("claude-code"), Some("claude"))
+        );
+        assert!(of("WEB-5").get("created_by").is_none() && of("WEB-3").get("completed_by").is_none());
+
+        // The export file carries both, and an import reads them back from History.
+        let file = store.export_json().unwrap();
+        let exported: Value = serde_json::from_str(&file).unwrap();
+        let first = exported["tasks"].as_array().unwrap().iter().find(|task| task["number"] == 1).unwrap();
+        assert_eq!(
+            (first["created_by"].as_str(), first["completed_by"].as_str()),
+            (Some("claude-code"), Some("claude"))
+        );
+        let copy = ProjectStore::open(":memory:".into()).unwrap();
+        copy.import_json(file, ImportMode::Merge).unwrap();
+        assert_eq!(run(&copy, "get_task", json!({ "id": "WEB-1" })).unwrap()["completed_by"], "claude");
+        assert_eq!(run(&copy, "get_task", json!({ "id": "WEB-3" })).unwrap()["created_by"], "my-bot");
+
+        assert_eq!(
+            parse_command(&argv("tasks|WEB|--created-by|claude|--completed-by|codex")).unwrap(),
+            Command::Tool("list_tasks", json!({ "project": "WEB", "created_by": "claude", "completed_by": "codex" }))
+        );
     }
 }

@@ -262,6 +262,35 @@ public sealed class AppModel : INotifyPropertyChanged
 
     public string Identifier(TaskItem task) => $"{ProjectOf(task)?.Key ?? ""}-{task.Number}";
 
+    private readonly Dictionary<string, AgentProvider> providers = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whose agent an actor name from History is. The core's table decides; the answer is kept,
+    /// since every card asks.
+    /// </summary>
+    public AgentProvider ProviderOf(string actor)
+    {
+        actor = actor.Trim();
+        if (!providers.TryGetValue(actor, out var provider))
+        {
+            providers[actor] = provider = Attempt(() => Store.AgentProvider(actor)) ?? new AgentProvider();
+        }
+        return provider;
+    }
+
+    /// <summary>
+    /// An actor as people read it: "You", "Command line", "Claude · claude-code", or the agent's
+    /// own name when no provider is known for it.
+    /// </summary>
+    public string ActorTitle(string actor)
+    {
+        var provider = ProviderOf(actor);
+        if (provider.Id is "you" or "cli") return provider.Name;
+        actor = actor.Trim();
+        if (provider.Id == "agent") return actor;
+        return string.Equals(provider.Name, actor, StringComparison.OrdinalIgnoreCase) ? provider.Name : $"{provider.Name} · {actor}";
+    }
+
     public IReadOnlyList<Lane> LanesFor(string projectId) =>
         projectId == SelectedProject?.Id ? Lanes : Attempt(() => Store.Lanes(projectId)) ?? new List<Lane>();
 

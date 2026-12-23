@@ -631,6 +631,36 @@ foreach ($theme in @('light', 'dark')) {
         Gone 'import-complete'
     }
 
+    Step 'who made and finished a work item' {
+        # The command's actor is the agent's name; the app shows its mark on the card, and its
+        # name in the panel ("Claude" for a provider it knows, the name itself for one it doesn't).
+        Keys 'ctrl+2'
+        try {
+            $env:OPENBOARD_ACTOR = 'claude'
+            $made = Agent add WEB 'Made by an agent' --top
+            Wait "agents-$($made.id)"
+            Invoke-Ui "card-$($made.id)"
+            Ui wait-for 'panel-created-by' --value 'Claude' --timeout 10000 | Out-Null
+            $env:OPENBOARD_ACTOR = 'my-bot'
+            Agent done $made.id | Out-Null
+            $shown = Agent show $made.id
+            if ($shown.created_by -ne 'claude' -or $shown.completed_by -ne 'my-bot') { throw "show says created_by '$($shown.created_by)', completed_by '$($shown.completed_by)'" }
+            $listed = @(Agent tasks WEB --completed-by my-bot)
+            if ($listed.Count -ne 1 -or $listed[0].id -ne $made.id) { throw "tasks --completed-by listed $($listed.Count) items" }
+            Ui wait-for 'panel-finished-by' --value 'my-bot' --timeout 10000 | Out-Null
+            Shot 'task-panel-agents'
+            Invoke-Ui 'panel-tab-history'
+            Wait 'history-actor'
+            Shot 'task-history-agents'
+            Invoke-Ui 'panel-tab-details'
+            Invoke-Ui 'panel-close'
+        } finally {
+            Remove-Item Env:OPENBOARD_ACTOR -ErrorAction SilentlyContinue
+            # Leave the board as the next steps expect it.
+            if ($made) { Agent delete $made.id --yes | Out-Null }
+        }
+    }
+
     Step 'new project' {
         Keys 'ctrl+shift+n'
         Wait 'new-project-name'

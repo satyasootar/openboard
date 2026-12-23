@@ -420,7 +420,7 @@ public sealed class BoardView
             .Append('|').Append(density).Append('|').Append(Settings.Choice(SettingKey.CardStyle, CardStyle.Glass))
             .Append('|').Append(Settings.Bool(SettingKey.ShowTaskId)).Append(Settings.Bool(SettingKey.ShowPriority))
             .Append(Settings.Bool(SettingKey.ShowDueDate)).Append(Settings.Bool(SettingKey.ShowLabels))
-            .Append(Settings.Bool(SettingKey.ShowModule)).Append(Ui.IsDark).Append('|').Append(Ui.AccentColor)
+            .Append(Settings.Bool(SettingKey.ShowModule)).Append(Settings.Bool(SettingKey.ShowAgents)).Append(Ui.IsDark).Append('|').Append(Ui.AccentColor)
             .Append('|').Append(adding).Append('|').Append(onTop).Append('|').Append(hidden)
             .Append('|').Append(Model.HasActiveFilters).Append('|').Append(Model.RenamingTaskId)
             .Append('|').Append(Model.SelectedTaskId).Append('|').Append(tasks.Count).Append(':');
@@ -1146,7 +1146,7 @@ public sealed class BoardView
         if (showsId || showsPriority)
         {
             var left = showsId
-                ? (UIElement)Ui.Row(5, Parts.KindIcon(task.Kind, 12), Ui.Text(Model.Identifier(task), 11, FontWeights.Medium, Ui.TextTertiary))
+                ? (UIElement)Ui.Row(5, Parts.KindIcon(task.Kind, 12), Ui.Text(Model.Identifier(task), 11, FontWeights.Medium, Ui.TextTertiary), AgentMarks.OnCard(Model, task))
                 : new Grid();
             var right = showsPriority ? Parts.PriorityIcon(task.Priority, 12, isDone) : null;
             column.Children.Add(Ui.Columns("*,auto", left, right));

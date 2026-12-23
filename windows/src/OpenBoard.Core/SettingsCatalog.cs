@@ -107,6 +107,9 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
     public static readonly SettingEntry ShowModule = new(
         SettingKey.ShowModule, SettingsTab.Board, "Module", ShowOnCardsSection,
         Keywords: "card");
+    public static readonly SettingEntry ShowAgents = new(
+        SettingKey.ShowAgents, SettingsTab.Board, "Agents", ShowOnCardsSection,
+        Keywords: "card ai provider logo created finished claude codex gemini");
     public static readonly SettingEntry ShowBacklogColumn = new(
         SettingKey.ShowBacklogColumn, SettingsTab.Board, "Show the Backlog as the first Kanban column", LanesSection,
         Keywords: "lane hide");
@@ -144,7 +147,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
             LaunchPage, NewTaskPosition, ConfirmDeletes, CheckForUpdates, CommandPath, CopyMcpCommand,
             Appearance, Accent, Density, TintedOverlays, PageFrame, PageFrameWidth, PageCornerRadius, PageFrameInFullScreen,
             SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning,
-            CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowBacklogColumn, DoneDisplay, DoneWindow,
+            CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowAgents, ShowBacklogColumn, DoneDisplay, DoneWindow,
             DataFile, AutomaticBackups, LastBackup, Transfer,
             AppIconLook, AppIcon,
         })

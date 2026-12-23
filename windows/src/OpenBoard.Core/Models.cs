@@ -146,6 +146,10 @@ public sealed record TaskItem
     // On the property too: the options' JsonStringEnumConverter would win over the enum's attribute.
     [JsonConverter(typeof(AgentSessionConverter))]
     public AgentSession AgentSession { get; set; }
+    /// Who made the item and who finished it: the actor names from its History ("claude-code",
+    /// "cli", or empty for the app). The core reads them from History; saving never changes them.
+    public string CreatedBy { get; set; } = "";
+    public string CompletedBy { get; set; } = "";
 
     public bool Same(TaskItem? other) => other is not null && Json.Same(this, other);
 }
@@ -158,6 +162,16 @@ public sealed record TaskChange
     public string OldValue { get; set; } = "";
     public string NewValue { get; set; } = "";
     public string Actor { get; set; } = "";
+}
+
+/// <summary>
+/// Whose agent an actor name is, by the core's table: a provider ("claude", "openai"), "agent" for
+/// a name it doesn't know, "you" for the app, "cli" for the command line.
+/// </summary>
+public sealed record AgentProvider
+{
+    public string Id { get; set; } = "agent";
+    public string Name { get; set; } = "Agent";
 }
 
 /// <summary>An image on a work item, kept by the core in the folder beside the store.</summary>

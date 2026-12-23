@@ -60,6 +60,8 @@ public sealed class TaskPanel
     private long dataRevision;
     private string? lastRenderKey;
     private string? cachedHistoryKey;
+    /// The actor whose changes the History tab shows; null for everyone's.
+    private string? historyActor;
     private IReadOnlyList<TaskChange>? cachedHistory;
 
     public FrameworkElement Element => root;
@@ -295,6 +297,7 @@ public sealed class TaskPanel
         }
         root.Visibility = Visibility.Visible;
         var isNew = task.Id != taskId;
+        if (isNew) historyActor = null;
         var renderKey = $"{task.Id}|{dataRevision}|{Ui.IsDark}|{showsHistory}";
         if (!isNew && renderKey == lastRenderKey) return;
         lastRenderKey = renderKey;
@@ -383,6 +386,7 @@ public sealed class TaskPanel
         if (agentRow is not null) agentRow.Visibility = task.Agent.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (task.Agent.Length == 0) return;
         var state = task.AgentSession == AgentSession.None ? "" : $" · {task.AgentSession.Title()}";
+        agent.Children.Add(AgentMarks.Mark(Model, task.Agent).Tip(Model.ActorTitle(task.Agent)));
         agent.Children.Add(Ui.Text(task.Agent + state, 13, null, Ui.TextSecondary).Id("panel-agent"));
         if (task.AgentSession.Holds())
         {
@@ -474,9 +478,14 @@ public sealed class TaskPanel
         dates.Children.Clear();
         void Line(string name, long millis) =>
             dates.Children.Add(Ui.Columns("96,*", Ui.Caption(name), Ui.Text(Day.Timestamp(millis), 12, null, Ui.TextSecondary)));
-        Line("Created", task.CreatedAt);
+        // Who, with its mark, and when under it.
+        void Who(string name, string actor, long millis, string id) =>
+            dates.Children.Add(Ui.Columns("96,*", Ui.Caption(name),
+                Ui.Column(2, AgentMarks.Named(Model, actor, 16, id), Ui.Text(Day.Timestamp(millis), 12, null, Ui.TextSecondary))));
+        Who("Created by", task.CreatedBy, task.CreatedAt, "panel-created-by");
         if (history.Count > 0 && history[^1].At > task.CreatedAt) Line("Updated", history.Max(change => change.At));
-        if (task.CompletedAt is { } completed) Line("Completed", completed);
+        if (task.Status == TaskStatus.Done && task.CompletedAt is { } completed) Who("Finished by", task.CompletedBy, completed, "panel-finished-by");
+        else if (task.CompletedAt is { } earlier) Line("Completed", earlier);
     }
 
     private void RenderHistory(TaskItem task) => RenderHistory(Model.History(task));
@@ -490,11 +499,30 @@ public sealed class TaskPanel
         }
         var column = Ui.Column(8);
         column.Padding = new Thickness(0, 10, 0, 16);
+        // Whose changes to show: everyone's, or one actor's. Offered once two have changed the item.
+        var actors = changes.Select(change => change.Actor.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (historyActor is not null && !actors.Contains(historyActor, StringComparer.OrdinalIgnoreCase)) historyActor = null;
+        if (actors.Count > 1)
+        {
+            var filter = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch }.Id("history-actor", "Show changes by");
+            filter.Items.Add("Everyone");
+            foreach (var name in actors) filter.Items.Add(Model.ActorTitle(name));
+            filter.SelectedIndex = historyActor is null ? 0 : 1 + actors.FindIndex(name => string.Equals(name, historyActor, StringComparison.OrdinalIgnoreCase));
+            filter.SelectionChanged += (_, _) =>
+            {
+                historyActor = filter.SelectedIndex <= 0 ? null : actors[filter.SelectedIndex - 1];
+                RenderHistory(changes);
+            };
+            column.Children.Add(filter);
+        }
         foreach (var change in changes.OrderByDescending(change => change.At))
         {
+            if (historyActor is not null && !string.Equals(change.Actor.Trim(), historyActor, StringComparison.OrdinalIgnoreCase)) continue;
             var heading = change.Field == "created" ? "Created" : char.ToUpperInvariant(change.Field[0]) + change.Field[1..];
-            var actor = string.IsNullOrWhiteSpace(change.Actor) ? "" : $"{change.Actor} · ";
-            var body = Ui.Column(4, Ui.Columns("*,auto", Ui.Text(heading, 13, FontWeights.SemiBold), Ui.Caption($"{actor}{Day.Relative(change.At)}").Tip(Day.Timestamp(change.At))));
+            // The name as History has it ("claude-code"); the mark and the filter say whose agent it is.
+            var name = change.Actor.Trim().Length == 0 ? "You" : change.Actor.Trim();
+            var who = Ui.Row(5, AgentMarks.Mark(Model, change.Actor, 14), Ui.Caption($"{name} · {Day.Relative(change.At)}")).Tip($"{Model.ActorTitle(change.Actor)} · {Day.Timestamp(change.At)}");
+            var body = Ui.Column(4, Ui.Columns("*,auto", Ui.Text(heading, 13, FontWeights.SemiBold), who));
             if (change.Field == "created")
             {
                 body.Children.Add(Ui.Caption($"In {change.NewValue}"));

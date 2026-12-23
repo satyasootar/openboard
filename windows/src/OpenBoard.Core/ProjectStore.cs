@@ -72,6 +72,7 @@ public sealed class ProjectStore : IDisposable
         Call<TaskItem>("set_agent_session", new { id, session = session == AgentSession.None ? "" : session.ToString().ToLowerInvariant(), agent, claim });
     public List<TaskItem> ArchivedTasks(string projectId) => Call<List<TaskItem>>("archived_tasks", new { project_id = projectId });
     public List<TaskChange> TaskHistory(string taskId) => Call<List<TaskChange>>("task_history", new { task_id = taskId });
+    public AgentProvider AgentProvider(string actor) => Call<AgentProvider>("agent_provider", new { actor });
     public List<Attachment> Attachments(string taskId) => Call<List<Attachment>>("attachments", new { task_id = taskId });
     public Attachment AddAttachment(string taskId, string path) => Call<Attachment>("add_attachment", new { task_id = taskId, path });
     public void RemoveAttachment(string taskId, string name) => Run("remove_attachment", new { task_id = taskId, name });

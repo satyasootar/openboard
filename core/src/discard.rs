@@ -403,6 +403,16 @@ mod tests {
         assert_eq!(tasks(&a, &project), tasks(&b, &project));
     }
 
+    /// Tasks without who made and finished them. A deleted task's History is deleted with it, so one
+    /// that comes back has neither.
+    fn unsigned(mut tasks: Vec<TaskItem>) -> Vec<TaskItem> {
+        for task in &mut tasks {
+            task.created_by.clear();
+            task.completed_by.clear();
+        }
+        tasks
+    }
+
     #[test]
     fn a_project_deleted_away_comes_back_whole() {
         let (a, b, project) = shared();
@@ -414,7 +424,7 @@ mod tests {
         let result = b.discard_changes(after).unwrap();
         assert_eq!((result.discarded, result.restored, result.not_restored), (1, 1, 0), "{result:?}");
         assert_eq!(a.projects(true).unwrap(), b.projects(true).unwrap());
-        assert_eq!(tasks(&a, &project), tasks(&b, &project));
+        assert_eq!(unsigned(tasks(&a, &project)), unsigned(tasks(&b, &project)));
         assert_eq!(a.labels(project.clone()).unwrap(), b.labels(project.clone()).unwrap());
         assert_eq!(b.pins(project.clone()).unwrap().len(), 1);
         assert_eq!(end(&b), after);
@@ -425,7 +435,7 @@ mod tests {
         a.update_task(second).unwrap();
         let summary = sync(&a, &b);
         assert_eq!((summary.applied, summary.older, summary.refused), (1, 0, 0), "{summary:?}");
-        assert_eq!(tasks(&a, &project), tasks(&b, &project));
+        assert_eq!(unsigned(tasks(&a, &project)), unsigned(tasks(&b, &project)));
     }
 
     #[test]
@@ -437,7 +447,7 @@ mod tests {
         b.delete_task(first.clone()).unwrap();
         let result = b.discard_changes(after).unwrap();
         assert_eq!((result.restored, result.not_restored), (2, 0), "{result:?}");
-        assert_eq!(tasks(&a, &project), tasks(&b, &project));
+        assert_eq!(unsigned(tasks(&a, &project)), unsigned(tasks(&b, &project)));
         assert_eq!(b.pins(project).unwrap().len(), 1);
     }
 
