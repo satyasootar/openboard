@@ -145,6 +145,7 @@ pub const TOOLS: &[Tool] = &[
                                 "type": { "type": "string", "enum": ["task", "bug", "feature", "improvement"] },
                                 "due": { "type": "string" },
                                 "start": { "type": "string" },
+                                "commit_id": { "type": "string" },
                                 "labels": { "type": "array", "items": { "type": "string" } },
                                 "module": { "type": "string" },
                                 "top": { "type": "boolean" }
@@ -391,6 +392,7 @@ fn fill_references(value: &mut Value, answers: &[Value]) -> Result<(), CoreError
 /// Runs one tool. `delete_task` is here too, for the command; MCP clients don't see it.
 pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value, CoreError> {
     let args = Args(args.as_object().cloned().unwrap_or_default());
+    refuse_unknown_argument(tool, &args.0)?;
     match tool {
         "set_project_repository" => {
             let project = project_by_key(store, &args.required("project")?)?;
@@ -456,6 +458,63 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "export_data" => export_data(store, &args),
         "import_data" => import_data(store, &args),
         other => Err(CoreError::invalid(format!("Unknown tool '{other}'."))),
+    }
+}
+
+/// What the tools that aren't MCP tools take (the command's own, and `batch` lines).
+const COMMAND_ARGUMENTS: &[(&str, &[&str])] = &[
+    ("import_file", &["project", "path"]),
+    ("connect_task", &["id", "connector", "outside_id", "url"]),
+    ("connector_state", &["connector", "position", "set", "unset", "clear"]),
+    ("discard_changes", &["after"]),
+    ("create_project", &["name", "key", "icon", "color"]),
+    ("update_project", &["project", "name", "key", "icon", "color", "notes"]),
+    ("create_lane", &["project", "name", "status", "index"]),
+    ("update_lane", &["project", "lane", "name", "status", "index"]),
+    ("update_label", &["project", "label", "name", "color"]),
+    ("update_module", &["project", "module", "name", "description"]),
+    ("list_connections", &["id", "connector", "outside_id"]),
+    ("set_connection_state", &["id", "connector", "agreed"]),
+    ("disconnect_task", &["id", "connector"]),
+    ("delete_task", &["id"]),
+    ("export_data", &["project", "file"]),
+    ("import_data", &["file", "replace"]),
+];
+
+/// Arguments a tool takes beside its schema's: the command's names for them (`--label` arrives as
+/// `labels`), and `commit_date`, which is refused with its own message.
+const ALSO_TAKEN: &[(&str, &[&str])] = &[
+    ("list_tasks", &["labels", "agent_session"]),
+    ("create_task", &["commit_date"]),
+    ("update_task", &["commit_date"]),
+];
+
+/// The arguments a tool has, in the order its schema gives them. `None` for a tool that isn't one.
+fn tool_arguments(tool: &str) -> Option<Vec<String>> {
+    if let Some(found) = TOOLS.iter().find(|known| known.name == tool) {
+        let schema = (found.schema)();
+        return Some(schema["properties"].as_object().map(|map| map.keys().cloned().collect()).unwrap_or_default());
+    }
+    let (_, names) = COMMAND_ARGUMENTS.iter().find(|(name, _)| *name == tool)?;
+    Some(names.iter().map(|name| name.to_string()).collect())
+}
+
+/// The first argument given that the tool doesn't have, with the ones it has.
+fn unknown_argument(tool: &str, args: &Map<String, Value>) -> Option<(String, Vec<String>)> {
+    let known = tool_arguments(tool)?;
+    let also = ALSO_TAKEN.iter().find(|(name, _)| *name == tool).map_or(&[][..], |(_, names)| names);
+    let unknown = args.keys().find(|key| !known.contains(key) && !also.contains(&key.as_str()))?;
+    Some((unknown.clone(), known))
+}
+
+/// A misspelled argument (`statuss`) is refused, not dropped: the caller would believe it took.
+fn refuse_unknown_argument(tool: &str, args: &Map<String, Value>) -> Result<(), CoreError> {
+    match unknown_argument(tool, args) {
+        Some((unknown, known)) => Err(CoreError::invalid(format!(
+            "{tool} has no argument '{unknown}'. It takes: {}.",
+            if known.is_empty() { "nothing".to_string() } else { known.join(", ") }
+        ))),
+        None => Ok(()),
     }
 }
 
@@ -1076,7 +1135,7 @@ fn execute_prepared_task(store: &ProjectStore, context: &Context, prepared: Prep
 fn create_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
     let prepared = prepare_task(store, &context, args)?;
-    execute_prepared_task(store, &context, prepared)
+    together(store, || execute_prepared_task(store, &context, prepared))
 }
 
 fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
@@ -1147,22 +1206,26 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         ));
     }
 
-    if task != saved {
-        task = store.update_task(task)?;
-    }
     let mut sorted_old = saved.label_ids.clone();
     sorted_old.sort();
     let mut sorted_new = labels.clone();
     sorted_new.sort();
-    if sorted_old != sorted_new {
-        task = store.set_task_labels(task.id.clone(), labels)?;
-    }
-    if let Some(session) = session {
-        task = store.set_agent_session(task.id.clone(), session, agent, claim)?;
-    }
-    if let Some(lane) = lane.filter(|lane| lane.id != task.lane_id) {
-        task = store.move_task(task.id.clone(), lane.id, 0)?;
-    }
+    // One transaction: a field refused late (another session's claim) saves none of the others.
+    let task = together(store, || {
+        if task != saved {
+            task = store.update_task(task)?;
+        }
+        if sorted_old != sorted_new {
+            task = store.set_task_labels(task.id.clone(), labels)?;
+        }
+        if let Some(session) = session {
+            task = store.set_agent_session(task.id.clone(), session, agent, claim)?;
+        }
+        if let Some(lane) = lane.filter(|lane| lane.id != task.lane_id) {
+            task = store.move_task(task.id.clone(), lane.id, 0)?;
+        }
+        Ok(task)
+    })?;
     Ok(context.task_json(&task, true))
 }
 
@@ -1207,15 +1270,26 @@ fn create_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
             .as_object()
             .cloned()
             .ok_or_else(|| CoreError::invalid(format!("tasks[{index}]: must be an object.")))?;
-        let task = prepare_task(store, &context, &Args(map))
+        let task = refuse_unknown_item_argument(&map)
+            .and_then(|()| prepare_task(store, &context, &Args(map)))
             .map_err(|err| CoreError::invalid(format!("tasks[{index}]: {err}")))?;
         prepared.push(task);
     }
-    let mut created = Vec::with_capacity(prepared.len());
-    for task in prepared {
-        created.push(execute_prepared_task(store, &context, task)?);
-    }
+    // One transaction: a failure while saving (a full disk, a lane deleted meanwhile) creates none.
+    let created = together(store, || {
+        prepared.into_iter().map(|task| execute_prepared_task(store, &context, task)).collect::<Result<Vec<_>, _>>()
+    })?;
     Ok(json!(created))
+}
+
+/// One entry of `create_tasks` takes what `create_task` takes, without the project.
+fn refuse_unknown_item_argument(item: &Map<String, Value>) -> Result<(), CoreError> {
+    let known: Vec<String> =
+        tool_arguments("create_task").unwrap_or_default().into_iter().filter(|name| name != "project").collect();
+    match item.keys().find(|key| !known.contains(key) && key.as_str() != "commit_date") {
+        Some(unknown) => Err(CoreError::invalid(format!("no argument '{unknown}'. It takes: {}.", known.join(", ")))),
+        None => Ok(()),
+    }
 }
 
 fn create_label(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
@@ -1981,6 +2055,15 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         }
         other => return Err(CoreError::invalid(format!("Unknown command '{other}'. Run `openboard help`."))),
     };
+    if let Some((unknown, _)) = unknown_argument(tool, &options) {
+        let flag = match unknown.as_str() {
+            "labels" => "label".to_string(),
+            "add_labels" => "add-label".to_string(),
+            "remove_labels" => "remove-label".to_string(),
+            other => other.replace('_', "-"),
+        };
+        return Err(CoreError::invalid(format!("`openboard {command}` has no --{flag}. Run `openboard help`.")));
+    }
     Ok(Command::Tool(tool, Value::Object(options)))
 }
 
@@ -2998,5 +3081,108 @@ mod tests {
         // CLI parses `openboard next WEB --label Bug`
         let parsed = parse_command(&["next".into(), "WEB".into(), "--label".into(), "Bug".into()]).unwrap();
         assert_eq!(parsed, Command::Tool("next_task", json!({ "project": "WEB", "label": "Bug" })));
+    }
+
+    #[test]
+    fn a_refused_edit_saves_none_of_its_fields() {
+        let store = store();
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Held", "notes": "First" })).unwrap();
+        let key = run(&store, "claim_task", json!({ "id": "WEB-1", "agent": "tester" })).unwrap()["claim"].clone();
+        let edit = |claim: &str| {
+            json!({
+                "id": "WEB-1", "append_notes": "Stuck on the build", "add_labels": ["Bug"], "status": "done",
+                "agent_session": "blocked", "agent": "tester", "claim": claim
+            })
+        };
+        let error = run(&store, "update_task", edit("wrongkey")).unwrap_err().to_string();
+        assert!(error.contains("another tester session"), "{error}");
+        let after = run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap();
+        assert_eq!(after["notes"], "First");
+        assert_eq!(after["labels"], json!([]));
+        assert_eq!((after["status"].as_str(), after["agent_session"].as_str()), (Some("doing"), Some("working")));
+        // The same edit with the right key saves once.
+        run(&store, "update_task", edit(key.as_str().unwrap())).unwrap();
+        let after = run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap();
+        assert_eq!(after["notes"], "First\n\nStuck on the build");
+        assert_eq!((after["labels"].clone(), after["status"].as_str()), (json!(["Bug"]), Some("done")));
+    }
+
+    #[test]
+    fn create_tasks_with_a_bad_item_creates_none() {
+        let store = store();
+        let tasks =
+            |third: Value| json!({ "project": "WEB", "tasks": [{ "title": "One" }, { "title": "Two" }, third] });
+        for third in [json!({ "title": "Three", "labels": ["Nope"] }), json!({ "title": "Three", "statuss": "done" })] {
+            let error = run(&store, "create_tasks", tasks(third)).unwrap_err().to_string();
+            assert!(error.starts_with("tasks[2]:"), "{error}");
+            assert_eq!(run(&store, "list_tasks", json!({ "project": "WEB" })).unwrap(), json!([]));
+        }
+        run(&store, "create_tasks", tasks(json!({ "title": "Three", "labels": ["Bug"] }))).unwrap();
+        assert_eq!(run(&store, "list_tasks", json!({ "project": "WEB" })).unwrap().as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn every_tool_refuses_an_argument_it_does_not_have() {
+        let store = store();
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Kept" })).unwrap();
+        let error = run(&store, "update_task", json!({ "id": "WEB-1", "statuss": "done" })).unwrap_err().to_string();
+        assert!(
+            error.contains("'statuss'") && error.contains("priority") && error.contains("remove_labels"),
+            "{error}"
+        );
+        assert_eq!(run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap()["status"], "todo");
+        let names = TOOLS.iter().map(|tool| tool.name).chain(COMMAND_ARGUMENTS.iter().map(|(name, _)| *name));
+        for name in names {
+            let error = run(&store, name, json!({ "no_such_argument": 1 })).unwrap_err().to_string();
+            assert!(error.contains(&format!("{name} has no argument 'no_such_argument'")), "{name}: {error}");
+        }
+        // Every tool `call` runs is in one of the two tables, so none slips past the check.
+        let source = include_str!("agent.rs");
+        let arms = source.split("pub fn call(").nth(1).unwrap().split("other => Err").next().unwrap();
+        for arm in arms.lines().filter_map(|line| line.trim().strip_prefix('"')) {
+            let name = arm.split('"').next().unwrap();
+            assert!(tool_arguments(name).is_some(), "{name} has no argument list");
+        }
+        // What the command sends under another name still passes.
+        run(&store, "list_tasks", json!({ "project": "WEB", "labels": ["Bug"], "agent_session": "working" })).unwrap();
+        let error = run(&store, "update_task", json!({ "id": "WEB-1", "commit_date": "x" })).unwrap_err().to_string();
+        assert!(error.contains("read-only"), "{error}");
+    }
+
+    #[test]
+    fn the_command_refuses_a_flag_its_tool_does_not_have() {
+        let error = parse_command(&argv("edit|WEB-1|--statuss|done")).unwrap_err().to_string();
+        assert!(error.contains("`openboard edit` has no --statuss"), "{error}");
+        let error = parse_command(&argv("show|WEB-1|--label|Bug")).unwrap_err().to_string();
+        assert!(error.contains("no --label."), "{error}");
+        assert!(parse_command(&argv("tasks|WEB|--yes")).is_err());
+        // Every flag the guide shows still parses.
+        for line in [
+            "tasks|WEB|--status|doing|--label|Bug|--module|Launch|--blocked|--all|--archived|--agent|claude|--session|working",
+            "next|WEB|--label|Bug|--module|Launch",
+            "search|header|--limit|5",
+            "add|WEB|T|--notes|n|--status|todo|--priority|high|--type|bug|--how-to-test|h|--commit-id|abc1234|--due|2026-12-01|--start|2026-11-20|--label|Bug|--module|Launch|--top",
+            "edit|WEB-1|--title|t|--notes|n|--append-notes|a|--status|doing|--how-to-test|h|--priority|low|--type|bug|--no-due|--no-start|--no-commit-id|--label|Bug|--add-label|Bug|--remove-label|Bug|--no-module|--agent-session|blocked|--agent|claude|--claim|k",
+            "claim|WEB-1|--agent|claude|--claim|k|--force",
+            "release|WEB-1|--agent|claude|--claim|k",
+            "history|WEB-1|--actor|codex",
+            "label-add|WEB|Perf|--color|orange",
+            "module-add|WEB|Checkout|--description|d",
+            "label-edit|WEB|Bug|--name|n|--color|red",
+            "module-edit|WEB|Launch|--name|n|--description|d",
+            "project-add|Mobile|--key|APP|--icon|i|--color|teal",
+            "project-edit|WEB|--name|n|--key|K|--icon|i|--color|teal|--notes|n",
+            "lane-add|WEB|Review|--status|doing|--index|1",
+            "lane-edit|WEB|Review|--name|n|--status|doing|--index|1",
+            "connect|WEB-1|github|o/r#1|--url|u",
+            "connections|WEB-1|--connector|github|--outside-id|o/r#1",
+            "connector-state|github|--position|3|--set|a=1|--unset|b|--clear",
+            "discard-changes|--after|3",
+            "export|file.json|--project|WEB",
+            "import|file.json|--replace|--yes",
+            "delete|WEB-1|--yes",
+        ] {
+            assert!(matches!(parse_command(&argv(line)), Ok(Command::Tool(..))), "{line}");
+        }
     }
 }
