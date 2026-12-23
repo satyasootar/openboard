@@ -239,6 +239,39 @@ public class BasicsTests
     }
 }
 
+public class ChipFitTests
+{
+    [Fact]
+    public void ANarrowRowKeepsTheOverdueDateAndTheAgentAndDropsTheStatusFirst()
+    {
+        // As drawn: two empty chips, then status, priority, an overdue date, the agent marks.
+        var chips = new (double Width, int Keep)[]
+        {
+            (70, ChipFit.Empty), (60, ChipFit.Empty), (80, ChipFit.GroupedStatus), (90, ChipFit.Priority), (120, ChipFit.Overdue), (40, ChipFit.AgentMarks),
+        };
+        Assert.Equal(new[] { true, true, true, true, true, true }, ChipFit.Shown(chips, 490, 6));
+        // A pixel short: the last of the two empty chips goes.
+        Assert.Equal(new[] { true, false, true, true, true, true }, ChipFit.Shown(chips, 489, 6));
+        // No room for the status: the date, the marks, and the priority stay; the empty ones don't take its place.
+        Assert.Equal(new[] { false, false, false, true, true, true }, ChipFit.Shown(chips, 300, 6));
+        Assert.Equal(new[] { false, false, false, false, true, true }, ChipFit.Shown(chips, 166, 6));
+        Assert.Equal(new[] { false, false, false, false, true, false }, ChipFit.Shown(chips, 165, 6));
+        Assert.Equal(new[] { false, false, false, false, false, false }, ChipFit.Shown(chips, 119, 6));
+        Assert.Empty(ChipFit.Shown(Array.Empty<(double, int)>(), 100, 6));
+    }
+
+    [Fact]
+    public void WhereTheListIsNotGroupedByStatusTheStatusOutlastsTheOtherProperties()
+    {
+        var order = new[] { ChipFit.Empty, ChipFit.GroupedStatus, ChipFit.Labels, ChipFit.Module, ChipFit.Dates, ChipFit.Priority, ChipFit.Status, ChipFit.AgentMarks, ChipFit.AgentClaim, ChipFit.Overdue };
+        Assert.Equal(order.OrderBy(keep => keep), order);
+        Assert.Equal(order.Length, order.Distinct().Count());
+        // Status, labels: room for one. Grouped, the labels stay; not grouped, the status does.
+        Assert.Equal(new[] { false, true }, ChipFit.Shown(new[] { (80.0, ChipFit.GroupedStatus), (80.0, ChipFit.Labels) }, 100, 6));
+        Assert.Equal(new[] { true, false }, ChipFit.Shown(new[] { (80.0, ChipFit.Status), (80.0, ChipFit.Labels) }, 100, 6));
+    }
+}
+
 public class AppIconTests
 {
     private static string Repository()

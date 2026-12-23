@@ -328,6 +328,34 @@ public sealed record SpaceTheme(string[] Stops, ThemeMode Mode, string Base, dou
         : (0.25 + 0.55 * Intensity) * (isDark ? 0.8 : 1);
 }
 
+/// Which of a row's chips show when not all of them fit beside the title.
+public static class ChipFit
+{
+    /// How long a List row keeps each chip as it narrows; the higher outlasts the lower. A chip
+    /// for a value the item doesn't have goes first, then the status in a list that is grouped by
+    /// status already; a due date that has passed, and who is working on or made the item, go last.
+    public const int Empty = 0, GroupedStatus = 10, Labels = 20, Module = 30, Dates = 40, Priority = 50, Status = 60,
+        AgentMarks = 70, AgentClaim = 80, Overdue = 90;
+
+    /// `chips` in the order they are drawn, each with its width and its `Keep`. Says, per chip,
+    /// whether it shows: whole chips only, taken from the highest `Keep` down (the one drawn first
+    /// of two equals) until one doesn't fit in `room`, with `spacing` between two that show. Chips
+    /// below the first that doesn't fit stay out, so a lesser chip never shows in place of a greater one.
+    public static bool[] Shown(IReadOnlyList<(double Width, int Keep)> chips, double room, double spacing)
+    {
+        var shown = new bool[chips.Count];
+        double used = 0;
+        foreach (var index in Enumerable.Range(0, chips.Count).OrderByDescending(index => chips[index].Keep))
+        {
+            var width = chips[index].Width + (used > 0 ? spacing : 0);
+            if (used + width > room) break;
+            used += width;
+            shown[index] = true;
+        }
+        return shown;
+    }
+}
+
 public static class McpCommand
 {
     public static string Windows(string executablePath) =>
