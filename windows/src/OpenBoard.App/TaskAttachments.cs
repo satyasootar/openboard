@@ -15,6 +15,7 @@ internal sealed class TaskAttachments
     private readonly ScreenshotFiles files;
     private readonly StackPanel images = new() { Spacing = 8 };
     private string? renderedTask;
+    private string renderedImages = "";
     private bool busy;
 
     public FrameworkElement Element { get; }
@@ -23,7 +24,9 @@ internal sealed class TaskAttachments
     {
         this.shell = shell;
         model = shell.Model;
-        files = new ScreenshotFiles(model.StorePath);
+        files = new ScreenshotFiles(model.Store);
+        // An agent or the command can add or remove an image: look again whenever the store changed.
+        model.Reloaded += () => Render(model.SelectedTask);
         var paste = Ui.Button("Paste screenshot", () => _ = RunAsync(PasteAsync)).Id("paste-screenshot");
         var cleanup = Ui.Button("Clean up…", () => _ = RunAsync(CleanupAsync)).Id("cleanup-screenshots");
         var actions = new FlowPanel { Spacing = 6 };
@@ -34,26 +37,43 @@ internal sealed class TaskAttachments
 
     public void Render(TaskItem? task, bool refresh = false)
     {
-        if (!refresh && task?.Id == renderedTask) return;
+        IReadOnlyList<Attachment> listed = [];
+        Exception? failure = null;
+        if (task is not null)
+        {
+            try { listed = files.List(task); }
+            catch (Exception error) when (IsFileError(error)) { failure = error; }
+        }
+        // The previews are rebuilt only when the item or its images changed, so they don't flicker
+        // on every reload.
+        var names = failure?.Message ?? string.Join("|", listed.Select(image => image.Name));
+        if (!refresh && task?.Id == renderedTask && names == renderedImages) return;
         renderedTask = task?.Id;
+        renderedImages = names;
         images.Children.Clear();
         if (task is null) return;
-        try
+        if (failure is not null)
         {
-            foreach (var path in files.List(task))
-            {
-                var caption = Ui.Caption("Screenshot");
-                var remove = Ui.Button("Delete…", () => _ = RunAsync(() => DeleteAsync(task, path))).Id("delete-screenshot");
-                var preview = new Image { MaxHeight = 240, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform };
-                images.Children.Add(Ui.Column(4, Ui.Columns("*,auto", caption, remove), preview));
-                _ = LoadPreviewAsync(path, preview, caption);
-            }
-            if (images.Children.Count == 0) images.Children.Add(Ui.Caption("No screenshots"));
+            images.Children.Add(Ui.Caption($"Screenshots unavailable. {failure.Message}"));
+            return;
         }
-        catch (Exception error) when (IsFileError(error))
+        foreach (var image in listed)
         {
-            images.Children.Add(Ui.Caption($"Screenshots unavailable. {error.Message}"));
+            var caption = Ui.Caption(Kind(image));
+            var remove = Ui.Button("Delete…", () => _ = RunAsync(() => DeleteAsync(task, image.Path))).Id("delete-screenshot");
+            var preview = new Image { MaxHeight = 240, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform };
+            images.Children.Add(Ui.Column(4, Ui.Columns("*,auto", caption, remove), preview));
+            _ = LoadPreviewAsync(image.Path, preview, caption);
         }
+        if (images.Children.Count == 0) images.Children.Add(Ui.Caption("No screenshots"));
+    }
+
+    /// <summary>"PNG image · 240 KB": the core tells the kinds apart by their first bytes.</summary>
+    private static string Kind(Attachment image)
+    {
+        var kind = image.MediaType.Replace("image/", "").ToUpperInvariant();
+        var size = image.Size >= 1024 * 1024 ? $"{image.Size / (1024.0 * 1024.0):0.#} MB" : $"{Math.Max(1, image.Size / 1024)} KB";
+        return $"{kind} image · {size}";
     }
 
     private static async Task LoadPreviewAsync(string path, Image preview, TextBlock caption)
@@ -111,10 +131,10 @@ internal sealed class TaskAttachments
     {
         if (model.SelectedTask is not { } task) return;
         var items = new StackPanel { Spacing = 4 };
-        var choices = new List<(TaskItem Task, IReadOnlyList<string> Paths, CheckBox Box)>();
+        var choices = new List<(TaskItem Task, List<string> Paths, CheckBox Box)>();
         foreach (var candidate in model.TasksFor(task.ProjectId).Concat(model.ArchivedTasks(task.ProjectId)).OrderBy(t => t.CreatedAt))
         {
-            var paths = files.List(candidate);
+            var paths = files.List(candidate).Select(image => image.Path).ToList();
             if (paths.Count == 0) continue;
             var identifier = model.Identifier(candidate);
             var status = candidate.ArchivedAt is not null ? "Archived" : candidate.Status == OpenBoard.Core.TaskStatus.Done ? "Done" : "Open";
@@ -184,5 +204,6 @@ internal sealed class TaskAttachments
         }
     }
 
-    private static bool IsFileError(Exception error) => error is IOException or UnauthorizedAccessException or COMException;
+    private static bool IsFileError(Exception error) =>
+        error is IOException or UnauthorizedAccessException or COMException or CoreException;
 }

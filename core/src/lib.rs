@@ -2,6 +2,7 @@ uniffi::setup_scaffolding!();
 
 pub mod agent;
 mod apply;
+mod attachments;
 pub mod cli;
 mod clock;
 pub mod connector;
@@ -19,6 +20,7 @@ mod store;
 mod transfer;
 pub mod update;
 
+pub use attachments::Attachment;
 pub use error::CoreError;
 pub use git::{CommitDetails, GitCommit};
 pub use model::{

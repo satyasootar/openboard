@@ -220,6 +220,10 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         )),
         "archived_tasks" => to_json(store.archived_tasks(a.get("project_id")?)),
         "task_history" => to_json(store.task_history(a.get("task_id")?)),
+        "attachments" => to_json(store.attachments(a.get("task_id")?)),
+        "add_attachment" => to_json(store.add_attachment(a.get("task_id")?, a.get("path")?)),
+        "remove_attachment" => to_json(store.remove_attachment(a.get("task_id")?, a.get("name")?)),
+        "attachments_size" => Ok(json!(store.attachments_size(a.get("project_id")?))),
         "restore_change" => to_json(store.restore_change(a.get("change")?)),
 
         "item_links" => to_json(store.item_links(a.get("task_id")?)),
@@ -493,6 +497,29 @@ mod tests {
         assert_eq!(project["key"], "AM");
         assert_eq!(project["theme_colors"], json!(["#F2A65A"]));
         assert_eq!(project["theme_mode"], "dark");
+    }
+
+    #[test]
+    fn attachments_go_through_the_bridge() {
+        use crate::attachments::tests::{PNG, file, scratch};
+        let (folder, path) = scratch("ffi-attachments");
+        let store = ProjectStore::open(path).unwrap();
+        let project = ok(call(&store, "create_project", &json!({ "name": "Shots" })));
+        let lanes = ok(call(&store, "lanes", &json!({ "project_id": project["id"] })));
+        let made = json!({ "lane_id": lanes[1]["id"], "title": "Pasted", "at_top": false });
+        let task = ok(call(&store, "create_task", &made));
+        let source = file(&folder, "paste.png", PNG);
+        let added = ok(call(&store, "add_attachment", &json!({ "task_id": task["id"], "path": source })));
+        assert_eq!((added["media_type"].as_str(), added["size"].as_u64()), (Some("image/png"), Some(PNG.len() as u64)));
+        let listed = ok(call(&store, "attachments", &json!({ "task_id": task["id"] })));
+        assert_eq!(listed[0]["name"], added["name"]);
+        assert_eq!(ok(call(&store, "attachments_size", &json!({ "project_id": project["id"] }))), PNG.len());
+        let refused = call(&store, "add_attachment", &json!({ "task_id": task["id"], "path": "nope.png" }));
+        assert_eq!(refused["error"]["kind"], "invalid_input");
+        ok(call(&store, "remove_attachment", &json!({ "task_id": task["id"], "name": added["name"] })));
+        assert_eq!(ok(call(&store, "attachments", &json!({ "task_id": task["id"] }))), json!([]));
+        drop(store);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

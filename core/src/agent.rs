@@ -87,7 +87,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_task",
-        description: "Get one work item by id (WEB-12), with its notes, how to test, and links. Its change history comes only with history: true.",
+        description: "Get one work item by id (WEB-12), with its notes, how to test, links, and the names of its images (get_attachment returns one). Its change history comes only with history: true.",
         schema: || {
             json!({
                 "type": "object",
@@ -130,6 +130,7 @@ pub const TOOLS: &[Tool] = &[
                     "commit_id": { "type": "string", "description": "Abbreviated/full hexadecimal Git object ID; empty clears" },
                     "labels": { "type": "array", "items": { "type": "string" } },
                     "module": { "type": "string" },
+                    "attachments": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths of PNG, JPEG, WebP, or GIF files (10 MB each at most) to attach as images" },
                     "top": { "type": "boolean", "description": "Put it at the top of the lane" }
                 },
                 "required": ["project", "title"]
@@ -138,7 +139,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_tasks",
-        description: "Create multiple work items in one project in a single call: all of them or, when one is refused, none. Each entry accepts the same fields as create_task (title, notes, how_to_test, status, priority, type, due, labels, module, top). Answers like create_task, one per item.",
+        description: "Create multiple work items in one project in a single call: all of them or, when one is refused, none. Each entry accepts the same fields as create_task (title, notes, how_to_test, status, priority, type, due, labels, module, attachments, top). Answers like create_task, one per item.",
         schema: || {
             json!({
                 "type": "object",
@@ -160,6 +161,7 @@ pub const TOOLS: &[Tool] = &[
                                 "commit_id": { "type": "string" },
                                 "labels": { "type": "array", "items": { "type": "string" } },
                                 "module": { "type": "string" },
+                                "attachments": { "type": "array", "items": { "type": "string" } },
                                 "top": { "type": "boolean" }
                             },
                             "required": ["title"]
@@ -226,6 +228,7 @@ pub const TOOLS: &[Tool] = &[
                     "add_labels": { "type": "array", "items": { "type": "string" } },
                     "remove_labels": { "type": "array", "items": { "type": "string" } },
                     "module": { "type": "string", "description": "Module name, or empty to clear" },
+                    "attachments": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths of PNG, JPEG, WebP, or GIF files (10 MB each at most) to add to its images" },
                     "agent_session": { "type": "string", "enum": ["working", "blocked"], "description": "For an item you hold: blocked when you're stuck, working when you go on. Needs agent" },
                     "agent": { "type": "string", "description": "Your agent name, with agent_session" },
                     "claim": { "type": "string", "description": "The claim key claim_task gave you, with agent_session: refused for another agent's claim or another session's" }
@@ -299,6 +302,34 @@ pub const TOOLS: &[Tool] = &[
         schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
     },
     Tool {
+        name: "get_attachment",
+        description: "Return one image attached to a work item, as an image. get_task lists an item's images with their names; name can be left out when the item has one image.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Task id, like WEB-12" },
+                    "name": { "type": "string", "description": "The image's name from get_task" }
+                },
+                "required": ["id"]
+            })
+        },
+    },
+    Tool {
+        name: "remove_attachment",
+        description: "Delete one image from a work item, by its name from get_task. The file is deleted; History keeps that it was there.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Task id, like WEB-12" },
+                    "name": { "type": "string", "description": "The image's name from get_task" }
+                },
+                "required": ["id", "name"]
+            })
+        },
+    },
+    Tool {
         name: "link_task",
         description: "Link a work item to another item (blocks, relates) or to an evidence URL or file path (evidence).",
         schema: || {
@@ -365,6 +396,7 @@ pub fn run_batch_checked(
             Ok(answer) => answers.push(answer),
             Err(error) => {
                 let _ = store.connection().execute_batch("ROLLBACK");
+                store.settle_attachments(false);
                 let tool = call_line.get("tool").and_then(Value::as_str).unwrap_or("?");
                 return Err(CoreError::invalid(format!("Call {} ({tool}): {error} Nothing was saved.", index + 1)));
             }
@@ -372,8 +404,10 @@ pub fn run_batch_checked(
     }
     if let Err(error) = store.connection().execute_batch("COMMIT") {
         let _ = store.connection().execute_batch("ROLLBACK");
+        store.settle_attachments(false);
         return Err(error.into());
     }
+    store.settle_attachments(true);
     Ok(answers)
 }
 
@@ -450,6 +484,12 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "release_task" => release_task(store, &args),
         "archive_task" => archive_task(store, &args),
         "restore_task" => restore_task(store, &args),
+        "get_attachment" => get_attachment(store, &args).map(|(value, _)| value),
+        "remove_attachment" => remove_attachment(store, &args),
+        "list_attachments" => {
+            let (_, task) = find_task(store, &args.required("id")?)?;
+            Ok(json!(store.attachments(task.id)?))
+        }
         "link_task" => link_task(store, &args),
         "unlink_task" => unlink_task(store, &args),
         "import_file" => import_file(store, &args),
@@ -500,6 +540,7 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
 /// What the tools that aren't MCP tools take (the command's own, and `batch` lines).
 const COMMAND_ARGUMENTS: &[(&str, &[&str])] = &[
     ("import_file", &["project", "path"]),
+    ("list_attachments", &["id"]),
     ("connect_task", &["id", "connector", "outside_id", "url"]),
     ("connector_state", &["connector", "position", "set", "unset", "clear"]),
     ("discard_changes", &["after"]),
@@ -857,8 +898,10 @@ fn together<T>(store: &ProjectStore, write: impl FnOnce() -> Result<T, CoreError
         let end = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
         if let Err(error) = store.connection().execute_batch(end) {
             let _ = store.connection().execute_batch("ROLLBACK");
+            store.settle_attachments(false);
             return Err(error.into());
         }
+        store.settle_attachments(result.is_ok());
     }
     result
 }
@@ -1110,6 +1153,11 @@ fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
                 .collect::<Vec<_>>()
         );
     }
+    // Names and sizes only: an image is a few thousand tokens, sent when get_attachment asks.
+    let images = store.attachments(task.id.clone()).unwrap_or_default();
+    if !images.is_empty() {
+        value["attachments"] = json!(images);
+    }
     if args.flag("history") {
         value["history"] = json!(task_history(store, &task, None, args.flag("full"))?);
     }
@@ -1203,7 +1251,24 @@ struct PreparedTask {
     commit_date: Option<String>,
     module_id: Option<String>,
     labels: Option<Vec<String>>,
+    attachments: Vec<String>,
     top: bool,
+}
+
+/// The image paths a call gives, each checked now (it exists, is an image, is small enough), so a
+/// bad one is refused before anything is written.
+fn checked_attachments(args: &Args) -> Result<Vec<String>, CoreError> {
+    let paths = args.list("attachments").unwrap_or_default();
+    for path in &paths {
+        crate::attachments::check(path)?;
+    }
+    Ok(paths)
+}
+
+/// Adds the images to a task. Inside a transaction the store deletes them again if it is undone
+/// (`settle_attachments`).
+fn attach(store: &ProjectStore, task: &TaskItem, paths: Vec<String>) -> Result<Vec<Value>, CoreError> {
+    paths.into_iter().map(|path| Ok(json!(store.add_attachment(task.id.clone(), path)?))).collect()
 }
 
 fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<PreparedTask, CoreError> {
@@ -1241,6 +1306,7 @@ fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<
         commit_date,
         module_id,
         labels,
+        attachments: checked_attachments(args)?,
         top: args.flag("top"),
     })
 }
@@ -1263,7 +1329,11 @@ fn execute_prepared_task(store: &ProjectStore, context: &Context, prepared: Prep
     if let Some(labels) = prepared.labels.filter(|labels| !labels.is_empty()) {
         task = store.set_task_labels(task.id.clone(), labels)?;
     }
-    Ok(context.written_json(None, &task))
+    let mut answer = context.written_json(None, &task);
+    if !prepared.attachments.is_empty() {
+        answer["attachments"] = json!(attach(store, &task, prepared.attachments)?);
+    }
+    Ok(answer)
 }
 
 fn create_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
@@ -1344,8 +1414,9 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     sorted_old.sort();
     let mut sorted_new = labels.clone();
     sorted_new.sort();
+    let images = checked_attachments(args)?;
     // One transaction: a field refused late (another session's claim) saves none of the others.
-    let task = together(store, || {
+    let (task, images) = together(store, || {
         if task != saved {
             task = store.update_task(task)?;
         }
@@ -1358,9 +1429,14 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         if let Some(lane) = lane.filter(|lane| lane.id != task.lane_id) {
             task = store.move_task(task.id.clone(), lane.id, 0)?;
         }
-        Ok(task)
+        let images = attach(store, &task, images)?;
+        Ok((task, images))
     })?;
-    Ok(context.written_json(Some(&saved), &task))
+    let mut answer = context.written_json(Some(&saved), &task);
+    if !images.is_empty() {
+        answer["attachments"] = json!(images);
+    }
+    Ok(answer)
 }
 
 /// Many `update_task`s as one transaction: every edit, or none when one is refused.
@@ -1700,6 +1776,46 @@ fn set_connection_state(store: &ProjectStore, args: &Args) -> Result<Value, Core
     connection_json(store, &link)
 }
 
+/// One image of a task, with its bytes for MCP (the command prints where the file is). `name` can
+/// be left out when the task has one image.
+fn get_attachment(store: &ProjectStore, args: &Args) -> Result<(Value, Vec<u8>), CoreError> {
+    let (context, task) = find_task(store, &args.required("id")?)?;
+    let id = format!("{}-{}", context.project.key, task.number);
+    let name = match args.text("name").filter(|name| !name.trim().is_empty()) {
+        Some(name) => name,
+        None => {
+            let mut images = store.attachments(task.id.clone())?;
+            match images.len() {
+                1 => images.remove(0).name,
+                0 => return Err(CoreError::invalid(format!("{id} has no images."))),
+                _ => {
+                    let names: Vec<String> = images.into_iter().map(|image| image.name).collect();
+                    return Err(CoreError::invalid(format!(
+                        "{id} has {} images; pass 'name': {}.",
+                        names.len(),
+                        names.join(", ")
+                    )));
+                }
+            }
+        }
+    };
+    let (image, bytes) = store.attachment(task.id, name.trim().to_string())?;
+    let mut value = json!(image);
+    value["id"] = json!(id);
+    Ok((value, bytes))
+}
+
+fn remove_attachment(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, task) = find_task(store, &args.required("id")?)?;
+    let name = args.required("name")?.trim().to_string();
+    store.remove_attachment(task.id.clone(), name.clone())?;
+    Ok(json!({
+        "id": format!("{}-{}", context.project.key, task.number),
+        "removed": name,
+        "attachments": store.attachments(task.id)?,
+    }))
+}
+
 fn link_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let (_, source) = find_task(store, &args.required("id")?)?;
     let kind_str = args.required("kind")?.trim().to_lowercase();
@@ -1817,15 +1933,16 @@ pub fn handle_mcp(store: &Arc<ProjectStore>, message: &Value) -> Option<Value> {
             }
             // Tool errors are answers the agent can read and fix, not protocol errors. Answers are
             // compact: the reader is a model, and indenting made them two fifths larger.
-            let (text, is_error) = if let Some(tool) = TOOLS.iter().find(|tool| tool.name == name) {
-                match missing_argument(tool, &args).map_or_else(|| call(store, name, &args), Err) {
-                    Ok(value) => (serde_json::to_string(&value).unwrap_or_default(), false),
-                    Err(error) => (error.to_string(), true),
+            let answered = match TOOLS.iter().find(|tool| tool.name == name) {
+                Some(tool) => {
+                    missing_argument(tool, &args).map_or(Ok(()), Err).and_then(|()| mcp_content(store, name, &args))
                 }
-            } else {
-                (format!("Unknown tool '{name}'."), true)
+                None => Err(CoreError::invalid(format!("Unknown tool '{name}'."))),
             };
-            Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
+            Ok(match answered {
+                Ok(content) => json!({ "content": content, "isError": false }),
+                Err(error) => json!({ "content": [{ "type": "text", "text": error.to_string() }], "isError": true }),
+            })
         }
         _ if id.is_none() => return None,
         _ => Err(json!({ "code": -32601, "message": format!("Method not found: {method}") })),
@@ -1835,6 +1952,22 @@ pub fn handle_mcp(store: &Arc<ProjectStore>, message: &Value) -> Option<Value> {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
         Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error }),
     })
+}
+
+/// A tool's answer as MCP content: its JSON as text, and for `get_attachment` the image itself
+/// before it, which the client shows.
+fn mcp_content(store: &Arc<ProjectStore>, name: &str, args: &Value) -> Result<Value, CoreError> {
+    if name == "get_attachment" {
+        let args = Args(args.as_object().cloned().unwrap_or_default());
+        refuse_unknown_argument(name, &args.0)?;
+        let (about, bytes) = get_attachment(store, &args)?;
+        return Ok(json!([
+            { "type": "image", "data": crate::attachments::base64(&bytes), "mimeType": about["media_type"] },
+            { "type": "text", "text": about.to_string() },
+        ]));
+    }
+    let value = call(store, name, args)?;
+    Ok(json!([{ "type": "text", "text": serde_json::to_string(&value).unwrap_or_default() }]))
 }
 
 /// The first argument the tool's schema requires that the call leaves out, as an error. The command
@@ -2119,6 +2252,28 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             exactly(1, &format!("{command} <ID>"))?;
             options.insert("id".into(), json!(positional[0]));
             if command == "archive" { "archive_task" } else { "restore_task" }
+        }
+        "attach" => {
+            need(2, "attach <ID> <IMAGE FILE>…")?;
+            options.insert("id".into(), json!(positional[0]));
+            // Paths are the caller's, so they start from the folder the command runs in.
+            let paths: Vec<String> = positional[1..]
+                .iter()
+                .map(|path| std::path::absolute(path).map_or(path.clone(), |full| full.to_string_lossy().into_owned()))
+                .collect();
+            options.insert("attachments".into(), json!(paths));
+            "update_task"
+        }
+        "attachments" => {
+            exactly(1, "attachments <ID>")?;
+            options.insert("id".into(), json!(positional[0]));
+            "list_attachments"
+        }
+        "detach" => {
+            exactly(2, "detach <ID> <IMAGE NAME> (from `attachments <ID>`)")?;
+            options.insert("id".into(), json!(positional[0]));
+            options.insert("name".into(), json!(positional[1]));
+            "remove_attachment"
         }
         "link" => {
             need(3, "link <ID> <blocks|relates|evidence> <TARGET>")?;
@@ -3085,6 +3240,8 @@ mod tests {
                 "release_task",
                 "archive_task",
                 "restore_task",
+                "get_attachment",
+                "remove_attachment",
                 "link_task",
                 "unlink_task",
                 "get_history",
@@ -3633,5 +3790,169 @@ mod tests {
         assert!(plan.contains("task_by_project_number"), "{plan}");
         let projects = run(&store, "list_projects", json!({})).unwrap();
         assert_eq!((projects[0]["open_tasks"].as_i64(), projects[0]["done_tasks"].as_i64()), (Some(2), Some(0)));
+    }
+
+    /// A store in a file (images live in a folder beside it), with the WEB project.
+    fn store_on_disk(name: &str) -> (std::path::PathBuf, Arc<ProjectStore>) {
+        let (folder, path) = crate::attachments::tests::scratch(name);
+        let store = ProjectStore::open(path).unwrap();
+        let project = store.create_project("Website".into()).unwrap();
+        let project = store.update_project(Project { key: "WEB".into(), ..project }).unwrap();
+        store.create_label(project.id, "Bug".into(), "red".into()).unwrap();
+        (folder, store)
+    }
+
+    #[test]
+    fn images_are_attached_listed_returned_and_removed_by_task_id() {
+        use crate::attachments::tests::{GIF, JPEG, PNG, WEBP, file};
+        let (folder, store) = store_on_disk("agent-attachments");
+        let png = file(&folder, "shot.png", PNG);
+        // One call creates the items and their images.
+        let made = run(
+            &store,
+            "create_tasks",
+            json!({ "project": "WEB", "tasks": [
+                { "title": "With one", "attachments": [png] },
+                { "title": "With two", "attachments": [file(&folder, "a.jpg", JPEG), file(&folder, "b.webp", WEBP)] },
+                { "title": "With none" }
+            ] }),
+        )
+        .unwrap();
+        assert_eq!(made[0]["attachments"][0]["media_type"], "image/png");
+        assert_eq!(made[1]["attachments"].as_array().unwrap().len(), 2);
+        assert!(made[2].get("attachments").is_none());
+
+        store.set_actor("claude");
+        let added = run(&store, "update_task", json!({ "id": "WEB-1", "attachments": [file(&folder, "c.gif", GIF)] }));
+        let gif = added.unwrap()["attachments"][0]["name"].as_str().unwrap().to_string();
+        assert!(gif.ends_with(".gif"));
+        // get_task lists names, sizes, and paths, never the bytes.
+        let shown = run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap();
+        let listed = shown["attachments"].as_array().unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().all(|image| image["size"].as_u64().is_some() && image["path"].as_str().is_some()));
+        assert!(run(&store, "get_task", json!({ "id": "WEB-3" })).unwrap().get("attachments").is_none());
+        assert_eq!(run(&store, "list_attachments", json!({ "id": "WEB-2" })).unwrap().as_array().unwrap().len(), 2);
+
+        // One image comes back as an MCP image block, with what it is as text.
+        let mcp = |tool: &str, arguments: Value| {
+            let message = json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": arguments }
+            });
+            handle_mcp(&store, &message).unwrap()["result"].clone()
+        };
+        let image = mcp("get_attachment", json!({ "id": "WEB-1", "name": gif }));
+        assert_eq!(image["isError"], false);
+        let block = &image["content"][0];
+        assert_eq!((block["type"].as_str(), block["mimeType"].as_str()), (Some("image"), Some("image/gif")));
+        assert_eq!(block["data"], crate::attachments::base64(GIF));
+        assert!(image["content"][1]["text"].as_str().unwrap().contains(&gif));
+        // Without a name: the only image, or an error that lists them.
+        let many = mcp("get_attachment", json!({ "id": "WEB-1" }));
+        assert!(many["isError"] == true && many["content"][0]["text"].as_str().unwrap().contains(&gif), "{many}");
+        assert_eq!(mcp("get_attachment", json!({ "id": "WEB-3" }))["isError"], true);
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Only one", "attachments": [png] })).unwrap();
+        assert_eq!(mcp("get_attachment", json!({ "id": "WEB-4" }))["content"][0]["mimeType"], "image/png");
+        // On the command the answer is where the file is.
+        let found = run(&store, "get_attachment", json!({ "id": "WEB-1", "name": gif })).unwrap();
+        assert_eq!(std::fs::read(found["path"].as_str().unwrap()).unwrap(), GIF);
+
+        // Removing one leaves the other; both changes are in History with their actor.
+        let left = run(&store, "remove_attachment", json!({ "id": "WEB-1", "name": gif })).unwrap();
+        assert_eq!(left["attachments"].as_array().unwrap().len(), 1);
+        assert!(run(&store, "remove_attachment", json!({ "id": "WEB-1", "name": gif })).is_err());
+        let history = run(&store, "get_history", json!({ "id": "WEB-1" })).unwrap();
+        let images: Vec<(&str, &str, &str)> = history["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["field"] == "attachment")
+            .map(|entry| {
+                (entry["from"].as_str().unwrap(), entry["to"].as_str().unwrap(), entry["actor"].as_str().unwrap())
+            })
+            .collect();
+        assert_eq!(images.len(), 3);
+        assert_eq!(images[0], (gif.as_str(), "", "claude"));
+        assert_eq!(images[1], ("", gif.as_str(), "claude"));
+
+        // Archiving keeps the images; deleting the item removes its folder.
+        run(&store, "archive_task", json!({ "id": "WEB-2" })).unwrap();
+        run(&store, "restore_task", json!({ "id": "WEB-2" })).unwrap();
+        let kept = run(&store, "list_attachments", json!({ "id": "WEB-2" })).unwrap();
+        assert_eq!(kept.as_array().unwrap().len(), 2);
+        let image_folder = std::path::Path::new(kept[0]["path"].as_str().unwrap()).parent().unwrap().to_path_buf();
+        run(&store, "delete_task", json!({ "id": "WEB-2" })).unwrap();
+        assert!(!image_folder.exists());
+        // Deleting the project removes the rest.
+        let project = store.projects(false).unwrap().remove(0);
+        assert!(store.attachments_size(project.id.clone()) > 0);
+        store.delete_project(project.id.clone()).unwrap();
+        assert_eq!(store.attachments_size(project.id), 0);
+        drop(store);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_refused_write_keeps_none_of_its_images() {
+        use crate::attachments::tests::{PNG, file};
+        let (folder, store) = store_on_disk("agent-attachments-refused");
+        let png = file(&folder, "shot.png", PNG);
+        let text = file(&folder, "notes.png", b"not an image");
+        let images = folder.join("Screenshots");
+        let files = || {
+            let Ok(projects) = std::fs::read_dir(&images) else { return 0 };
+            let tasks = projects.flat_map(|project| std::fs::read_dir(project.unwrap().path()).unwrap());
+            tasks.flat_map(|task| std::fs::read_dir(task.unwrap().path()).unwrap()).count()
+        };
+        // A bad image in the third item: checked before anything is made.
+        let tasks = json!([
+            { "title": "One", "attachments": [png] }, { "title": "Two" }, { "title": "Three", "attachments": [text] }
+        ]);
+        let error = run(&store, "create_tasks", json!({ "project": "WEB", "tasks": tasks })).unwrap_err().to_string();
+        assert!(error.contains("tasks[2]") && error.contains("is not a PNG, JPEG, WebP, or GIF image"), "{error}");
+        assert_eq!((run(&store, "list_tasks", json!({ "project": "WEB" })).unwrap(), files()), (json!([]), 0));
+
+        // An edit refused after its image was copied takes the file back with the rest.
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Kept" })).unwrap();
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Second" })).unwrap();
+        let edits = json!([{ "id": "WEB-1", "attachments": [png] }, { "id": "WEB-2", "labels": ["Nope"] }]);
+        assert!(run(&store, "update_tasks", json!({ "tasks": edits })).is_err());
+        assert_eq!(files(), 0);
+        let shown = run(&store, "get_task", json!({ "id": "WEB-1", "history": true })).unwrap();
+        assert!(shown["history"].as_array().unwrap().iter().all(|entry| entry["field"] != "attachment"));
+        // The same in a batch.
+        let calls = [
+            json!({ "tool": "update_task", "args": { "id": "WEB-1", "attachments": [png] } }),
+            json!({ "tool": "update_task", "args": { "id": "WEB-9", "title": "No such item" } }),
+        ];
+        assert!(run_batch(&store, &calls).is_err());
+        assert_eq!(files(), 0);
+        // And kept when the batch is saved.
+        run_batch(&store, &calls[..1]).unwrap();
+        assert_eq!(files(), 1);
+        drop(store);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_command_attaches_lists_and_detaches() {
+        let Command::Tool(tool, args) = parse_command(&argv("attach|WEB-12|shot.png|other.jpg")).unwrap() else {
+            panic!()
+        };
+        assert_eq!((tool, args["id"].as_str()), ("update_task", Some("WEB-12")));
+        let paths: Vec<&str> = args["attachments"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert_eq!(paths.len(), 2);
+        assert!(paths.iter().all(|path| std::path::Path::new(path).is_absolute()), "{paths:?}");
+        assert_eq!(
+            parse_command(&argv("attachments|WEB-12")).unwrap(),
+            Command::Tool("list_attachments", json!({ "id": "WEB-12" }))
+        );
+        let name = "0123456789abcdef0123456789abcdef.png";
+        assert_eq!(
+            parse_command(&argv(&format!("detach|WEB-12|{name}"))).unwrap(),
+            Command::Tool("remove_attachment", json!({ "id": "WEB-12", "name": name }))
+        );
+        assert!(parse_command(&argv("attach|WEB-12")).is_err());
+        assert!(parse_command(&argv("detach|WEB-12")).is_err());
     }
 }

@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (128 feature rows; a cell's first
+Counts generated mechanically from the tables below (129 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 13 | 13 | 128 |
-| Windows | 82 | 27 | 19 | 128 |
-| Linux | 32 | 50 | 46 | 128 |
+| macOS | 102 | 13 | 14 | 129 |
+| Windows | 83 | 27 | 19 | 129 |
+| Linux | 32 | 50 | 47 | 129 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -129,6 +129,7 @@ Headline gaps:
 | Due date editing | ✅ calendar picker with Today / No Due Date in panel; quick presets in sheet | ◐ calendar + clear (✕) in panel, no Today shortcut there; presets in sheet | ◐ free-text YYYY-MM-DD entry, no calendar |
 | Created/Completed timestamps in panel | ◐ Completed and Committed rows; Created only in History | ✅ Created, Updated, Completed | ◐ Created only |
 | New/Edit work-item sheet | ✅ 820pt; due date presets only (no calendar) | ◐ 820–900pt; due date presets only; no commit field | ◐ 520px create-only dialog (no edit mode); no labels or commit fields; free-text due; create-then-update in two steps, always at the lane end |
+| Images on a work item (attach, preview, delete; PNG, JPEG, WebP, GIF kept by the core beside the store) | ❌ CLI (`attach`, `attachments`, `detach`; MCP `attachments`, `get_attachment`, `remove_attachment`) | ✅ paste a screenshot in the panel, previews, delete, per-project clean-up; shows images the command or an agent attached within a second | ❌ CLI |
 | "Create more" (keep entering tasks) | ✅ | ✅ | ❌ |
 | Copy task ID | ✅ panel, menus (⌥⌘C for full commit hash) | ✅ panel and card menu | ❌ no clipboard code in the GUI |
 | Delete task with optional confirmation | ✅ setting "Ask before deleting" | ✅ same setting | ◐ always confirms; no setting |

@@ -214,6 +214,22 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'panel-tab-details'
     }
 
+    Step 'image attached by the command shows in the panel' {
+        # A 1 by 1 PNG: the command copies it into the store's images folder, and the open panel
+        # shows it on the next reload, without anything pasted in the app.
+        $png = Join-Path $folder 'attached.png'
+        [IO.File]::WriteAllBytes($png, [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='))
+        $added = Agent attach WEB-7 $png
+        $name = $added.attachments[0].name
+        if ($name -notmatch '^[0-9a-f]{32}\.png$') { throw "attach answered the name '$name'" }
+        Wait 'screenshot-preview'
+        Shot 'task-panel-image'
+        $listed = @(Agent attachments WEB-7)
+        if ($listed.Count -ne 1 -or $listed[0].media_type -ne 'image/png') { throw "attachments listed $($listed | ConvertTo-Json -Compress)" }
+        Agent detach WEB-7 $name | Out-Null
+        Gone 'screenshot-preview'
+    }
+
     Step 'resize the task panel in both directions' {
         $before = (Ui search 'task-panel' --json | ConvertFrom-Json).matches[0]
         $grip = (Ui search 'panel-resize' --json | ConvertFrom-Json).matches[0]

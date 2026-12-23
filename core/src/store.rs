@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use rusqlite::{Connection, TransactionBehavior};
 use serde_json::json;
 
+use crate::attachments::{self, Attachment};
 use crate::db;
 use crate::error::CoreError;
 use crate::model::{
@@ -23,6 +24,11 @@ pub struct ProjectStore {
     connection: Mutex<Connection>,
     search_index: Mutex<SearchIndex>,
     actor: Mutex<String>,
+    /// The store's file, for the images folder beside it (`attachments`).
+    path: String,
+    /// Images copied inside a transaction that is still open, as (project, task, name): deleted
+    /// again if it is undone (`settle_attachments`).
+    unsettled_images: Mutex<Vec<(String, String, String)>>,
 }
 
 #[uniffi::export]
@@ -45,6 +51,8 @@ impl ProjectStore {
             connection: Mutex::new(connection),
             search_index: Mutex::default(),
             actor: Mutex::new(String::new()),
+            path,
+            unsettled_images: Mutex::default(),
         }))
     }
 
@@ -210,6 +218,8 @@ impl ProjectStore {
         if deleted == 0 {
             return Err(CoreError::not_found(&id));
         }
+        // Its images go once the delete is saved (inside a batch, when the batch is).
+        self.when_saved(|| attachments::remove_folder(&self.path, &id, None));
         Ok(())
     }
 
@@ -660,9 +670,13 @@ impl ProjectStore {
     }
 
     pub fn delete_task(&self, id: String) -> Result<(), CoreError> {
+        let project_id = db::task(&self.connection(), &id).map(|task| task.project_id);
         let deleted = db::delete_row(&self.connection(), "task", &id)?;
         if deleted == 0 {
             return Err(CoreError::not_found(&id));
+        }
+        if let Ok(project_id) = project_id {
+            self.when_saved(|| attachments::remove_folder(&self.path, &project_id, Some(&id)));
         }
         Ok(())
     }
@@ -1256,6 +1270,79 @@ impl ProjectStore {
 
     pub(crate) fn connection(&self) -> MutexGuard<'_, Connection> {
         self.connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Runs `work` now if the write before it is saved; inside a transaction that could still undo
+    /// it, not at all (a deleted item's images then stay on disk, which does no harm).
+    fn when_saved(&self, work: impl FnOnce()) {
+        let saved = self.connection().is_autocommit();
+        if saved {
+            work();
+        }
+    }
+}
+
+/// Images on work items (`attachments.rs`). Not exported to Swift: the Mac app has no attachments.
+impl ProjectStore {
+    /// The task's images, newest first.
+    pub fn attachments(&self, task_id: String) -> Result<Vec<Attachment>, CoreError> {
+        let task = db::task(&self.connection(), &task_id)?;
+        attachments::list(&self.path, &task.project_id, &task.id)
+    }
+
+    /// Copies the image at `source` (an absolute path) to the task and records it in History.
+    pub fn add_attachment(&self, task_id: String, source: String) -> Result<Attachment, CoreError> {
+        let mut connection = self.connection();
+        // Inside a caller's transaction (an edit of several fields, a batch) the file is only
+        // settled when that one ends.
+        let nested = !connection.is_autocommit();
+        let transaction = db::write(&mut connection)?;
+        let task = db::task(&transaction, &task_id)?;
+        let added = attachments::add(&self.path, &task.project_id, &task.id, &source)?;
+        let saved = record(&transaction, &task.id, "attachment", "", &added.name, &self.current_actor())
+            .and_then(|()| transaction.commit());
+        if let Err(error) = saved {
+            let _ = attachments::remove(&self.path, &task.project_id, &task.id, &added.name);
+            return Err(error);
+        }
+        if nested {
+            let image = (task.project_id, task.id, added.name.clone());
+            self.unsettled_images.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(image);
+        }
+        Ok(added)
+    }
+
+    /// One image with its bytes.
+    pub fn attachment(&self, task_id: String, name: String) -> Result<(Attachment, Vec<u8>), CoreError> {
+        let task = db::task(&self.connection(), &task_id)?;
+        attachments::read(&self.path, &task.project_id, &task.id, &name)
+    }
+
+    /// Deletes one image of the task and records it in History.
+    pub fn remove_attachment(&self, task_id: String, name: String) -> Result<(), CoreError> {
+        let mut connection = self.connection();
+        let transaction = db::write(&mut connection)?;
+        let task = db::task(&transaction, &task_id)?;
+        attachments::remove(&self.path, &task.project_id, &task.id, &name)?;
+        record(&transaction, &task.id, "attachment", &name, "", &self.current_actor())?;
+        transaction.commit()
+    }
+
+    /// Called when a transaction that spanned several store calls ends: the images added inside it
+    /// stay if it was `saved`, and are deleted if it was undone (their History entries went with it).
+    pub(crate) fn settle_attachments(&self, saved: bool) {
+        let images =
+            std::mem::take(&mut *self.unsettled_images.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+        if !saved {
+            for (project_id, task_id, name) in images {
+                let _ = attachments::remove(&self.path, &project_id, &task_id, &name);
+            }
+        }
+    }
+
+    /// The bytes a project's images take on disk.
+    pub fn attachments_size(&self, project_id: String) -> u64 {
+        attachments::project_bytes(&self.path, &project_id)
     }
 }
 

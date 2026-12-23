@@ -160,6 +160,15 @@ public sealed record TaskChange
     public string Actor { get; set; } = "";
 }
 
+/// <summary>An image on a work item, kept by the core in the folder beside the store.</summary>
+public sealed record Attachment
+{
+    public string Name { get; set; } = "";
+    public string Path { get; set; } = "";
+    public long Size { get; set; }
+    public string MediaType { get; set; } = "";
+}
+
 public sealed record NewProject
 {
     public string Name { get; set; } = "";

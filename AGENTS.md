@@ -69,6 +69,9 @@ openboard restore-change t12                        set back the value that Hist
                                                     new edit (brings back an item deleted elsewhere)
 openboard link WEB-12 blocks WEB-15                 link items (`blocks`, `relates`) or add `evidence` (<url-or-path>)
 openboard unlink WEB-12 <link-id>                   remove a link by its id from `show`
+openboard attach WEB-12 shot.png [more.jpg]…        add images to an item (PNG, JPEG, WebP, GIF; 10 MB each)
+openboard attachments WEB-12                        its images: name, path, size, media type
+openboard detach WEB-12 <image-name>                delete one image, by its name from `attachments`
 openboard connect WEB-12 github "o/r#24" [--url …]  for connectors (command only): tie an item to one
                                                     outside item per connector (again moves it)
 openboard connections [WEB-12] [--connector github] [--outside-id "o/r#24"]
@@ -140,8 +143,8 @@ while MCP records the client's `clientInfo.name` and app edits record `""`.
 
 Add it to Claude Code with `claude mcp add openboard -- openboard mcp`. Tools: `set_project_repository`, `list_projects`,
 `list_tasks`, `next_task`, `get_task`, `search_tasks`, `create_task`, `create_tasks`, `create_label`, `create_module`,
-`update_task`, `update_tasks`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`,
-`get_history`, `restore_change`. They take the same fields as the command, in snake_case (`append_notes`,
+`update_task`, `update_tasks`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `get_attachment`,
+`remove_attachment`, `link_task`, `unlink_task`, `get_history`, `restore_change`. They take the same fields as the command, in snake_case (`append_notes`,
 `add_labels`, `include_done`, `archived`, `agent_session`, `blocked`). There is no delete tool: archive instead, which
 the user can undo in the app. Export, import, connector links (`connect` and the rest), and creating or editing
 projects and lanes (and editing labels and modules) are on the command only;
@@ -161,6 +164,17 @@ Answers are kept small, on MCP and on the command:
   is refused: use it for the same change on many items.
 - `claim_task` with `project` in place of `id` claims the top To Do item and answers with it whole: one call to pick,
   claim, and read.
+
+## Images
+
+A work item can hold images (screenshots, mockups). Give `attachments`, a list of absolute file paths, to
+`create_task`, `create_tasks` (per item), or `update_task`: the files are copied into OpenBoard's folder beside
+the store, so the originals can go. PNG, JPEG, WebP, and GIF are taken, told apart by their content, 10 MB each
+at most; anything else is refused and nothing is saved. `get_task` lists an item's images under `attachments`
+(name, path, size, media type) without their content. `get_attachment` with the item's id and an image's `name`
+returns that one image for you to look at; ask only for the ones you need, each is a few thousand tokens.
+`remove_attachment` deletes one. Adding and removing are in the item's History. Deleting an item deletes its
+images; archiving keeps them. Export, import, and sync leave images out.
 
 ## Claiming work
 
@@ -212,8 +226,9 @@ Rust core plus a SwiftUI app, local SQLite data, no server, no Xcode project.
 
 - `core/` Rust crate `openboard-core`: models, rules, SQLite (`rusqlite`, bundled), JSON export and import. All logic and validation live here.
   - `src/store.rs` the `ProjectStore` object exported to Swift; task edits record a `TaskChange` each (the task's history). `src/db.rs` schema migrations and queries. `src/transfer.rs` export and import. `src/search.rs` the ⌘K search: every word must match somewhere (title, notes, id, labels, module, cycle, project), ranked, any script.
+  - `src/attachments.rs` images on work items: files in `Screenshots/<project id>/<task id>/<32 hex>.<ext>` beside the store (the folder the Windows app always pasted into), no table. It checks what is added (PNG, JPEG, WebP, GIF by their first bytes, 10 MB, never through a linked folder), writes through a temporary file, and `ProjectStore::add_attachment` / `remove_attachment` record a History entry (`attachment`). Images added inside a transaction that spans several calls (`update_task`, `batch`) are deleted again if it is undone (`settle_attachments`). The Windows app reaches it through `ffi.rs` (`ScreenshotFiles.cs` is only its C# face); the Mac and Linux apps have no attachments UI.
   - `src/update.rs` reads GitHub's answer for the newest release for the Mac and Linux apps' update check (`newer_release`: newer than the running version, published, with this platform's file, downloaded from this repository only). The Windows app has the same rules in C# (`Updater.cs`); change both together.
-  - `src/agent.rs` what agents use: tools (`list_projects`, `list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `update_tasks`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`, the connector links for the command only (`connect_task`, `list_connections`, `set_connection_state`, `disconnect_task`, kept in `outside_link`; `get_task` shows them), `get_history`, `restore_change`, plus `delete_task` for the command only: agents archive instead) that take names people see (`WEB-12`, lane names, label names), the MCP handler, and the command-line parser. `src/bin/openboard.rs` is the `openboard` command (`openboard mcp` serves MCP on stdio). The first part of `AGENTS.md` (above its marker line) is the guide built into the binary (`openboard help`, MCP `instructions`), so keep it in step with the tools.
+  - `src/agent.rs` what agents use: tools (`list_projects`, `list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `update_tasks`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`, the connector links for the command only (`connect_task`, `list_connections`, `set_connection_state`, `disconnect_task`, kept in `outside_link`; `get_task` shows them), `get_history`, `restore_change`, `get_attachment`, `remove_attachment`, plus `delete_task` and `list_attachments` for the command only: agents archive instead) that take names people see (`WEB-12`, lane names, label names), the MCP handler, and the command-line parser. `src/bin/openboard.rs` is the `openboard` command (`openboard mcp` serves MCP on stdio). The first part of `AGENTS.md` (above its marker line) is the guide built into the binary (`openboard help`, MCP `instructions`), so keep it in step with the tools.
 - `mac/` the macOS app: `Package.swift`, `Info.plist.in`, `build.sh`, `Sources/`, `Tests/`, `tools/` (`snap.sh`, `stress.sh`, `make_icon.swift`). Run `swift build` and `swift test` from inside it. A `build.sh` at the repo root only calls `mac/build.sh`, and the DMG still goes to `dist/` at the root. Names below that don't start with `core/`, `linux/`, `windows/`, `samples/`, or `assets/` (`Sources/`, `tools/`, `build.sh`) are inside `mac/`.
 - `mac/Sources/OpenBoardCore/` and `mac/Sources/OpenBoardCoreFFI/include/` are generated by `mac/build.sh` (UniFFI). Never edit them; they are git-ignored.
 - `mac/Sources/OpenBoard/` the SwiftUI app. `AppModel.swift` holds state and calls the store (projects, labels, modules, and lanes in `AppModel+Projects.swift`; work items, export, and import in `AppModel+Tasks.swift`); views stay thin. The loaded arrays are written only in `AppModel.swift` (`reload`, the `replaceLocally` helpers), and `attempt` wraps every store call so a failure shows as `errorMessage`. `Entry.swift` is `@main`: the app, or the agent command when started as `openboard`.

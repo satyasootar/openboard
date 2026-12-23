@@ -27,7 +27,7 @@ internal static class ResourceUsageView
                     folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
                 rows.Children.Add(Ui.Text($"Total disk usage {Size(data + (installationInsideData ? 0 : install))}", 13).Id("resource-total"));
                 rows.Children.Add(Ui.Caption($"App files {Size(install)} · Local data {Size(data)}"));
-                var screenshots = new ScreenshotFiles(model.StorePath);
+                var screenshots = new ScreenshotFiles(model.Store);
                 foreach (var project in model.Store.Projects(includeArchived: true))
                 {
                     var images = screenshots.ProjectBytes(project.Id);

@@ -1,55 +1,29 @@
-using System.Security.Cryptography;
-using System.Text;
-
 namespace OpenBoard.Core;
 
-public sealed class ScreenshotFiles(string storePath)
+/// <summary>
+/// A work item's images, for the app. The core owns them (<c>core/src/attachments.rs</c>: the folder
+/// beside the store, the checks, the History entries), so the command and agents see the same files;
+/// this only adapts its calls to what the views use.
+/// </summary>
+public sealed class ScreenshotFiles(ProjectStore store)
 {
-    private readonly string root = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(storePath))!,
-        Path.GetFileName(storePath).Equals("OpenBoard.sqlite", StringComparison.OrdinalIgnoreCase)
-            ? "Screenshots" : Path.GetFileName(storePath) + ".screenshots");
+    public long ProjectBytes(string projectId) => store.AttachmentsSize(projectId);
 
-    private static string DirectoryKey(string id) => Guid.TryParseExact(id, "D", out var guid) && id == guid.ToString("D")
-        ? id : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
+    /// <summary>The item's images, newest first.</summary>
+    public IReadOnlyList<Attachment> List(TaskItem task) => store.Attachments(task.Id);
 
-    public long ProjectBytes(string projectId) => ResourceUsage.DirectoryBytes(Path.Combine(root, DirectoryKey(projectId)));
-
-    private string Folder(TaskItem task, bool create)
+    /// <summary>
+    /// Adds an image the caller writes (a pasted screenshot): it goes to a temporary file first, and
+    /// the core checks and copies it, so a failed write leaves nothing on the item.
+    /// </summary>
+    public async Task<Attachment> SaveAsync(TaskItem task, Func<Stream, Task> write)
     {
-        var project = Path.Combine(root, DirectoryKey(task.ProjectId));
-        var folder = Path.Combine(project, DirectoryKey(task.Id));
-        foreach (var directory in new[] { root, project, folder })
-        {
-            if (create) Directory.CreateDirectory(directory);
-            if (Directory.Exists(directory) && File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint))
-                throw new IOException("The screenshots folder cannot be a link.");
-        }
-        return folder;
-    }
-
-    private static bool IsScreenshot(string name) =>
-        name.EndsWith(".png", StringComparison.Ordinal) && Guid.TryParseExact(name[..^4], "N", out _);
-
-    public IReadOnlyList<string> List(TaskItem task)
-    {
-        var folder = Folder(task, create: false);
-        if (!Directory.Exists(folder)) return [];
-        return Directory.EnumerateFiles(folder, "*.png")
-            .Where(path => IsScreenshot(Path.GetFileName(path)))
-            .OrderByDescending(File.GetCreationTimeUtc)
-            .ToArray();
-    }
-
-    public async Task SaveAsync(TaskItem task, Func<Stream, Task> write)
-    {
-        var folder = Folder(task, create: true);
-        var path = Path.Combine(folder, $"{Guid.NewGuid():N}");
-        var pending = path + ".tmp";
+        var pending = Path.Combine(Path.GetTempPath(), $"openboard-paste-{Guid.NewGuid():N}.tmp");
         try
         {
             await using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 await write(stream);
-            File.Move(pending, path + ".png");
+            return store.AddAttachment(task.Id, pending);
         }
         finally
         {
@@ -57,10 +31,5 @@ public sealed class ScreenshotFiles(string storePath)
         }
     }
 
-    public void Delete(TaskItem task, string name)
-    {
-        if (!IsScreenshot(name)) throw new ArgumentException("Invalid screenshot file name.", nameof(name));
-        var folder = Folder(task, create: false);
-        if (Directory.Exists(folder)) File.Delete(Path.Combine(folder, name));
-    }
+    public void Delete(TaskItem task, string name) => store.RemoveAttachment(task.Id, name);
 }

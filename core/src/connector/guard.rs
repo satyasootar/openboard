@@ -12,9 +12,11 @@ use crate::error::CoreError;
 fn needs(tool: &str) -> Option<Permission> {
     Some(match tool {
         "list_projects" | "list_tasks" | "get_task" | "search_tasks" | "get_history" | "list_connections"
-        | "export_data" => Permission::Read,
+        | "export_data" | "get_attachment" | "list_attachments" => Permission::Read,
         "create_task" | "create_tasks" | "update_task" | "update_tasks" | "claim_task" | "release_task"
-        | "archive_task" | "restore_task" | "link_task" | "unlink_task" | "restore_change" => Permission::WriteTasks,
+        | "archive_task" | "restore_task" | "link_task" | "unlink_task" | "restore_change" | "remove_attachment" => {
+            Permission::WriteTasks
+        }
         "connect_task" | "set_connection_state" | "disconnect_task" => Permission::Links,
         "create_project" | "update_project" | "create_lane" | "update_lane" | "create_label" | "update_label"
         | "create_module" | "update_module" => Permission::Create,
@@ -95,6 +97,10 @@ mod tests {
             "The GitHub Issues connector may not update task: it didn't ask for \"write-tasks\" when it was added."
         );
         assert!(check_tool(&manifest, "delete_task", &json!({})).is_err());
+        // Images: reading needs read, removing needs write-tasks (adding is create_task or update_task).
+        check_tool(&manifest, "get_attachment", &json!({})).unwrap();
+        check_tool(&manifest, "list_attachments", &json!({})).unwrap();
+        assert!(check_tool(&manifest, "remove_attachment", &json!({})).is_err());
         assert!(check_tool(&manifest, "set_project_repository", &json!({})).is_err());
         check_tool(&manifest, "connector_state", &json!({ "connector": "GitHub" })).unwrap();
         assert!(check_tool(&manifest, "connector_state", &json!({ "connector": "sync" })).is_err());
