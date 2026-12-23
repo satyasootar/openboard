@@ -165,6 +165,28 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'overview-stats'
         Shot 'overview'
         Wait 'overview-description'
+        # A long description is cut with Show more, not scrolled in its card; a short one has no button.
+        # Before the field is typed in: editing a description shows it whole.
+        Gone 'overview-description-more' 3000
+        $before = Agent projects | ForEach-Object { $_ } | Where-Object key -eq 'WEB'
+        $short = if ($before.notes) { $before.notes } else { 'A short description.' }
+        $long = (1..40 | ForEach-Object { "Paragraph $_ of a long description, long enough to take a line of its own." }) -join "`n`n"
+        Agent project-edit WEB --notes $long | Out-Null
+        Wait 'overview-description-more'
+        $more = Ui get-property 'overview-description-more' --property Name
+        if ($more -notmatch 'Show more') { throw "expected Show more, got: $more" }
+        Shot 'overview-description-long'
+        Invoke-Ui 'overview-description-more'
+        Start-Sleep -Milliseconds 500
+        $more = Ui get-property 'overview-description-more' --property Name
+        if ($more -notmatch 'Show less') { throw "expected Show less, got: $more" }
+        Shot 'overview-description-whole'
+        Invoke-Ui 'overview-description-more'
+        Start-Sleep -Milliseconds 500
+        $more = Ui get-property 'overview-description-more' --property Name
+        if ($more -notmatch 'Show more') { throw "expected Show more again, got: $more" }
+        Agent project-edit WEB --notes $short | Out-Null
+        Gone 'overview-description-more'
         Ui focus 'overview-description-input' | Out-Null
         Ui send-keys 'ctrl+end' --target 'overview-description-input' --via send-input | Out-Null
         Ui send-keys ' OB18 description' --target 'overview-description-input' --verbatim --via send-input | Out-Null

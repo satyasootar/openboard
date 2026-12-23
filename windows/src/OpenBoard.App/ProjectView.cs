@@ -30,6 +30,13 @@ public sealed partial class ProjectView
     // The Overview is rebuilt on every change, so its description editor is kept and moved into each new page.
     private readonly MarkdownEditor description;
     private readonly Border descriptionCard;
+    /// A long description is cut here with a fade and Show more; the card doesn't scroll (OB-43).
+    private const double DescriptionFold = 320;
+    private readonly ScrollViewer descriptionClip;
+    private readonly Border descriptionFade = new() { Height = 64, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
+    private readonly Button descriptionMore;
+    /// The projects whose description is shown whole (Show more, or it was edited), until the app closes.
+    private readonly HashSet<string> descriptionOpen = new();
     private readonly DispatcherTimer descriptionPause = new() { Interval = TimeSpan.FromSeconds(2) };
     private string? descriptionProjectId;
     private readonly FrameAnimation listDoneMotion = new();
@@ -61,9 +68,29 @@ public sealed partial class ProjectView
         // A readable line length: on a wide window the card is wide, the text in it is not (OB-15).
         description.Element.MaxWidth = 900;
         description.Element.HorizontalAlignment = HorizontalAlignment.Left;
-        descriptionCard = Ui.Card(Ui.Column(10, Ui.Subtitle("Description"),
-            new ScrollViewer { Content = description.Element, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }), 20, 12)
+        // A viewer that never scrolls: it measures the whole text and shows the top of it, so the
+        // text's own height says whether there is more.
+        descriptionClip = new ScrollViewer
+        {
+            Content = description.Element,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            IsTabStop = false,
+        };
+        descriptionMore = Ui.Button("Show more", ToggleDescription).Id("overview-description-more", "Show more of the description");
+        descriptionMore.HorizontalAlignment = HorizontalAlignment.Left;
+        var descriptionText = new Grid();
+        descriptionText.Children.Add(descriptionClip);
+        descriptionText.Children.Add(descriptionFade);
+        descriptionCard = Ui.Card(Ui.Column(10, Ui.Subtitle("Description"), descriptionText, descriptionMore), 20, 12)
             .Id("overview-description", "Project description");
+        description.Element.SizeChanged += (_, _) => RefreshDescriptionFold();
+        // Editing shows the whole text, and it stays whole until Show less.
+        description.Element.GotFocus += (_, _) =>
+        {
+            if (description.IsFocused && descriptionProjectId is { } id && descriptionOpen.Add(id)) RefreshDescriptionFold();
+        };
         // Saved like a work item's notes: after a pause in typing and on leaving the field.
         description.Changed += () =>
         {
@@ -712,10 +739,47 @@ public sealed partial class ProjectView
             description.Text = project.Notes;
         }
         description.RefreshTheme();
+        RefreshDescriptionFold();
         (descriptionCard.Parent as Panel)?.Children.Remove(descriptionCard);
         content.Children.Add(descriptionCard);
         content.Children.Add(layout);
         return content;
+    }
+
+    /// Cuts a long description at the fold, or shows it whole, and names the button for what it does.
+    private void RefreshDescriptionFold()
+    {
+        var open = descriptionProjectId is { } id && descriptionOpen.Contains(id);
+        // A text a line or so over the fold is shown whole: no button to reveal one line.
+        var tall = description.Element.ActualHeight > DescriptionFold + 24;
+        var cut = tall && !open;
+        descriptionClip.MaxHeight = cut ? DescriptionFold : double.PositiveInfinity;
+        descriptionFade.Visibility = cut ? Visibility.Visible : Visibility.Collapsed;
+        descriptionMore.Visibility = tall ? Visibility.Visible : Visibility.Collapsed;
+        if (descriptionMore.Content is TextBlock label) label.Text = open ? "Show less" : "Show more";
+        AutomationProperties.SetName(descriptionMore, open ? "Show less of the description" : "Show more of the description");
+        if (!cut) return;
+        // ponytail: the fade ends in the card's color as it looks on the page (in dark, the card's 8 %
+        // white over the page layer), not a mask over the text; a Composition mask if a strong
+        // theme backdrop ever shows the band.
+        var surface = Ui.IsDark ? Windows.UI.Color.FromArgb(255, 0x30, 0x30, 0x33) : Windows.UI.Color.FromArgb(255, 255, 255, 255);
+        var fade = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(0, 1) };
+        fade.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(0, surface.R, surface.G, surface.B), Offset = 0 });
+        fade.GradientStops.Add(new GradientStop { Color = surface, Offset = 1 });
+        descriptionFade.Background = fade;
+    }
+
+    private void ToggleDescription()
+    {
+        if (descriptionProjectId is not { } id) return;
+        if (!descriptionOpen.Remove(id)) descriptionOpen.Add(id);
+        else
+        {
+            // Show less: the text from its top again, and the card back in view once the page is shorter.
+            descriptionClip.ChangeView(null, 0, null, true);
+            root.DispatcherQueue.TryEnqueue(() => descriptionCard.StartBringIntoView());
+        }
+        RefreshDescriptionFold();
     }
 
     private Project? EditedDescription() =>

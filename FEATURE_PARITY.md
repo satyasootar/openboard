@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (134 feature rows; a cell's first
+Counts generated mechanically from the tables below (135 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 18 | 134 |
-| Windows | 88 | 27 | 19 | 134 |
-| Linux | 32 | 51 | 51 | 134 |
+| macOS | 102 | 14 | 19 | 135 |
+| Windows | 89 | 27 | 19 | 135 |
+| Linux | 32 | 51 | 52 | 135 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -160,6 +160,7 @@ Headline gaps:
 | Home blocks: overdue, due this week, in progress, projects grid | ◐ blocks exist; task rows and project tiles have no context menus | ✅ rows and tiles have context menus | ◐ blocks exist; rows/tiles have no context menus |
 | Overview page | ✅ stat tiles (incl. Overdue), progress, due-soon and completed cards, clickable label/module cards, Edit Project… | ◐ no stat tiles (progress card with open/in-progress captions); labels card has no per-label progress | ◐ display-only: progress + lane counts, nothing clickable |
 | Project description on the Overview (Markdown, edited in place) | ✅ Live Preview card; saved after a 2 s pause and on leaving the field | ✅ same editor as work item notes; saved after a 2 s pause and on leaving the field | ✅ saved on leaving the field |
+| Long project description: cut at about 12 lines with a fade and Show more / Show less, no scrolling inside the card; lines at most 900 px long | ❌ | ✅ editing shows it whole; kept per project until the app closes | ❌ |
 | Filters Type/Priority/Labels/Module | ✅ | ✅ one Filters button, accent colored while a filter is on | ✅ |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
 | Active module scope chip with clear | ✅ module chip (no label chip) | ✅ a chip with ✕ in the filter row, like every other filter in use | ✅ pill with ✕ clears it (Filters button also tinted) |
