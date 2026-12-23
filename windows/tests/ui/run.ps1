@@ -687,6 +687,25 @@ foreach ($theme in @('light', 'dark')) {
             $header = Ui get-property 'sheet-header-priority' --property Name
             if ($header -notmatch $state) { throw "expected the Priority header $state, got: $header" }
         }
+        # The arrow in a header opens its menu: sort either way, and Hide column (which also ends a sort by it).
+        Invoke-Ui 'sheet-menu-due'
+        Invoke-Ui 'sheet-sort-down-due'
+        Start-Sleep -Milliseconds 500
+        $header = Ui get-property 'sheet-header-due' --property Name
+        if ($header -notmatch 'sorted descending') { throw "expected the Due date header sorted descending from its menu, got: $header" }
+        Invoke-Ui 'sheet-menu-due'
+        Invoke-Ui 'sheet-sort-up-due'
+        Start-Sleep -Milliseconds 500
+        $header = Ui get-property 'sheet-header-due' --property Name
+        if ($header -notmatch 'sorted ascending') { throw "expected the Due date header sorted ascending from its menu, got: $header" }
+        Invoke-Ui 'sheet-menu-due'
+        Invoke-Ui 'sheet-hide-due'
+        Gone 'sheet-header-due'
+        Invoke-Ui 'sheet-columns'
+        Invoke-Ui 'sheet-column-due'
+        Wait 'sheet-header-due'
+        $header = Ui get-property 'sheet-header-due' --property Name
+        if ($header -notmatch 'not sorted') { throw "expected board order after hiding the sorted column, got: $header" }
         # The Columns button hides a column and shows it again.
         Invoke-Ui 'sheet-columns'
         Invoke-Ui 'sheet-column-commit'

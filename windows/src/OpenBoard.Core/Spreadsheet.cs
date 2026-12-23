@@ -37,7 +37,8 @@ public static class Spreadsheet
         SheetColumn.Title => 340,
         SheetColumn.Labels => 200,
         SheetColumn.Module or SheetColumn.Status => 150,
-        SheetColumn.Commit => 170,
+        // Seven characters of the hash and a date ("1c8d998 · Dec 23, 2026") in the fixed-width font.
+        SheetColumn.Commit => 210,
         _ => 130,
     };
 
