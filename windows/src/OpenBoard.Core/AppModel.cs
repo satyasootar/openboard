@@ -590,8 +590,21 @@ public sealed class AppModel : INotifyPropertyChanged
     private HashSet<string> FoldedLaneIds() =>
         Settings.String(SettingKey.FoldedLanes).Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
 
-    /// What the Work Items count chip shows: the project's open items that pass the filters.
-    /// Archived items are never loaded, so they are never counted.
+    /// What the Work Items count chip shows: the items the view shows, with the filters on. Kanban
+    /// and List leave out what Display hides there (the Done lane when hidden, done items older
+    /// than the done window, the Kanban's backlog column); a folded or collapsed lane still counts,
+    /// its band shows the number. Calendar, Spreadsheet, and Gantt show every item that passes the
+    /// filters, done ones too. Archived items are never loaded, so they are never counted.
+    public int ShownTaskCount(WorkLayout layout)
+    {
+        if (layout is not (WorkLayout.Kanban or WorkLayout.List)) return Tasks.Count(MatchesFilters);
+        IEnumerable<Lane> lanes = layout == WorkLayout.Kanban && !Settings.Bool(SettingKey.ShowBacklogColumn) ? BoardLanes : Lanes;
+        if (Settings.Choice(SettingKey.DoneDisplay, DoneDisplay.Expanded) == DoneDisplay.Hidden) lanes = lanes.Where(lane => lane.Status != TaskStatus.Done);
+        var cutoff = Settings.Choice(SettingKey.DoneWindow, DoneWindow.Month).CutoffMillis();
+        return lanes.Sum(lane => VisibleTasks(lane, cutoff).Count);
+    }
+
+    /// The project's open items that pass the filters, for the count chip's tooltip.
     public int OpenTaskCount => Tasks.Count(task => task.Status != TaskStatus.Done && MatchesFilters(task));
 
     /// One entry per filter in use, in the order the Filters menu lists them, each with what takes it off.

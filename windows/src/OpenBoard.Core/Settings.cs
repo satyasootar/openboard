@@ -23,7 +23,6 @@ public static class SettingKey
     public const string GanttScale = "ganttScale";
     public const string FoldedLanes = "foldedLanes";
     public const string CalendarLayout = "calendarLayout";
-    public const string CalendarWeekends = "calendarWeekends";
     public const string CalendarFirstDay = "calendarFirstDay";
     public const string SheetSort = "sheetSort";
     public const string SheetHidden = "sheetHidden";
@@ -93,7 +92,6 @@ public static class BoardSettings
         SettingKey.GanttScale,
         SettingKey.FoldedLanes,
         SettingKey.CalendarLayout,
-        SettingKey.CalendarWeekends,
         SettingKey.CalendarFirstDay,
         SettingKey.SheetSort,
         SettingKey.SheetHidden,
@@ -125,7 +123,6 @@ public sealed class AppSettings
         [SettingKey.ShowBacklogColumn] = true,
         [SettingKey.DoneDisplay] = "expanded",
         [SettingKey.WorkLayout] = "kanban",
-        [SettingKey.CalendarWeekends] = true,
         [SettingKey.DoneWindow] = "month",
         [SettingKey.Swimlanes] = "none",
         [SettingKey.LaunchPage] = "lastProject",

@@ -51,7 +51,6 @@ public static class Gantt
     {
         culture ??= CultureInfo.CurrentCulture;
         from = from.Date;
-        static DateTime Monday(DateTime day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
         static int Quarter(DateTime day) => (day.Month + 2) / 3;
         string Month(DateTime day) => day.ToString("MMM yyyy", culture);
 
@@ -88,6 +87,42 @@ public static class Gantt
                 Spans(day => (day.Year, day.Month), day => (day.ToString("MMM", culture), ""))),
         };
     }
+
+    private static DateTime Monday(DateTime day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
+
+    /// The first day of the header cell (a day, a week, or a month, by the scale) that `day` is in,
+    /// counted from `from` as `day` is; 0 for a cell that starts before the timeline. The view opens
+    /// with its left edge there, so the cell's text ("W51", "Dec") isn't cut by the edge (OB-14).
+    public static int CellStart(GanttScale scale, DateTime from, int day)
+    {
+        var date = from.Date.AddDays(day);
+        var start = scale switch
+        {
+            GanttScale.Week => date,
+            GanttScale.Month => Monday(date),
+            _ => new DateTime(date.Year, date.Month, 1),
+        };
+        return Math.Max(0, (start - from.Date).Days);
+    }
+
+    /// How near an open item's deadline is, as how red its bar is: 0 with more than a week to go,
+    /// rising a step a day over the last 7 days to 0.875 on the due date, and 1 once overdue.
+    /// A done item, and one without a due date, is 0.
+    public static double Urgency(TaskItem task, DateTime today)
+    {
+        if (task.Status == TaskStatus.Done || Day.Date(task.DueDate) is not { } due) return 0;
+        var left = (due - today.Date).Days;
+        return left < 0 ? 1 : left >= 7 ? 0 : (7 - left) / 8.0;
+    }
+
+    /// A bar's color: the status color (gray without one) blended towards red by `Urgency`.
+    public static string BarColor(TaskItem task, DateTime today) =>
+        Hsb.Mix(task.Status.Color() ?? Palette.Hex("gray"), Palette.Hex("red"), Urgency(task, today));
+
+    /// Whether the left table, `width` wide, has room for the Duration column beside a readable
+    /// title. Under 240 px (a page narrower than about 700 px) the column goes, or the kind icon,
+    /// the id, and the duration leave the title one to three letters.
+    public static bool ShowsDuration(double width) => width >= 240;
 
     /// How many days the timeline draws: the chart's own, and at least enough to fill `room` to the
     /// right of `left`, where its left edge is scrolled to. With that, the left edge can stay on

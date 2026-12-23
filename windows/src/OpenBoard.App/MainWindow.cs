@@ -824,7 +824,7 @@ public sealed class MainWindow : Window
     }
 
     public void ShowAbout() => _ = presenter.Alert("About OpenBoard",
-        $"Version {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}\n\nA local project manager. Your data stays in\n{Model.StorePath}");
+        $"Version {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}\n\nA local project manager. Your data stays in\n{Model.StorePath}\n\nTrademarks: the Cursor and Mistral AI logos belong to their owners. They are shown only to name the agent that did the work.");
 
     private static readonly HttpClient UpdateHttp = new();
     private bool isCheckingForUpdates;

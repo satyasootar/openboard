@@ -279,12 +279,13 @@ public sealed partial class ProjectView
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
-                Padding = new Thickness(column == SheetColumn.Title ? 12 : 10, 0, 10, 0),
+                // The right side is the menu arrow's and the width grip's.
+                Padding = new Thickness(column == SheetColumn.Title ? 12 : 10, 0, 30, 0),
                 Background = Ui.Transparent,
                 BorderThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(0),
             }.Id($"sheet-header-{column.Key()}", $"{column.Title()}, {(sorted ? sort!.Descending ? "sorted descending" : "sorted ascending" : "not sorted")}");
-            ToolTipService.SetToolTip(button, "Click to sort; right-click for more. Drag the right edge to change the width.");
+            ToolTipService.SetToolTip(button, "Click to sort; the arrow has more. Drag the right edge to change the width.");
             void SortBy(SheetSort? next) => Settings.Set(SettingKey.SheetSort, Spreadsheet.FormatSort(next));
             button.Click += (_, _) => SortBy(Spreadsheet.NextSort(sort, column));
             if (sheetFocusWanted && sheetFocus == new SheetCellId("", column))
@@ -293,7 +294,8 @@ public sealed partial class ProjectView
                 sheetFocusWanted = false;
                 button.Loaded += (_, _) => button.Focus(FocusState.Programmatic);
             }
-            button.ContextFlyout = Ui.LazyMenu(() => Ui.Menu(
+            // The header's menu, from its arrow and from a right-click.
+            MenuFlyout HeaderMenu() => Ui.LazyMenu(() => Ui.Menu(
                 Ui.Item("Sort ascending", () => SortBy(new SheetSort(column, false)), "\uE74A", $"sheet-sort-up-{column.Key()}"),
                 Ui.Item("Sort descending", () => SortBy(new SheetSort(column, true)), "\uE74B", $"sheet-sort-down-{column.Key()}"),
                 Ui.Item("Board order", () => SortBy(null), null, $"sheet-sort-none-{column.Key()}", enabled: sort is not null),
@@ -305,9 +307,26 @@ public sealed partial class ProjectView
                 }, "\uED1A", $"sheet-hide-{column.Key()}"),
                 widths.ContainsKey(column) ? Ui.Item("Default width", () => Settings.Set(SettingKey.SheetWidths,
                     Spreadsheet.FormatWidths(widths.Where(pair => pair.Key != column).ToDictionary(pair => pair.Key, pair => pair.Value))), null, $"sheet-width-default-{column.Key()}") : null));
+            button.ContextFlyout = HeaderMenu();
+            var arrow = new Button
+            {
+                Content = Ui.Icon("\uE70D", 8, Ui.TextTertiary),
+                Width = 20,
+                Padding = new Thickness(0),
+                MinWidth = 0,
+                MinHeight = 0,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Margin = new Thickness(0, 6, 8, 6),
+                Background = Ui.Transparent,
+                BorderThickness = new Thickness(0),
+                Flyout = HeaderMenu(),
+            }.Id($"sheet-menu-{column.Key()}", column == SheetColumn.Title ? $"Sort by {column.Title()}" : $"Sort or hide {column.Title()}");
+            ToolTipService.SetToolTip(arrow, column == SheetColumn.Title ? "Sort" : "Sort or hide this column");
 
             var cell = new Grid { Width = width, Height = SheetHeaderHeight, BorderBrush = Ui.Divider, BorderThickness = new Thickness(0, 0, 1, 1), Tag = new SheetCellId("", column).Tag };
             cell.Children.Add(button);
+            cell.Children.Add(arrow);
             // The right edge changes the width: the header follows the pointer, the rows when it lets go.
             var grip = new SheetGrip().Id($"sheet-grip-{column.Key()}", $"Width of {column.Title()}");
             double from = 0, startWidth = width;

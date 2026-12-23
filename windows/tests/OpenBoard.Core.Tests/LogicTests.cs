@@ -239,6 +239,39 @@ public class BasicsTests
     }
 }
 
+public class ChipFitTests
+{
+    [Fact]
+    public void ANarrowRowKeepsTheOverdueDateAndTheAgentAndDropsTheStatusFirst()
+    {
+        // As drawn: two empty chips, then status, priority, an overdue date, the agent marks.
+        var chips = new (double Width, int Keep)[]
+        {
+            (70, ChipFit.Empty), (60, ChipFit.Empty), (80, ChipFit.GroupedStatus), (90, ChipFit.Priority), (120, ChipFit.Overdue), (40, ChipFit.AgentMarks),
+        };
+        Assert.Equal(new[] { true, true, true, true, true, true }, ChipFit.Shown(chips, 490, 6));
+        // A pixel short: the last of the two empty chips goes.
+        Assert.Equal(new[] { true, false, true, true, true, true }, ChipFit.Shown(chips, 489, 6));
+        // No room for the status: the date, the marks, and the priority stay; the empty ones don't take its place.
+        Assert.Equal(new[] { false, false, false, true, true, true }, ChipFit.Shown(chips, 300, 6));
+        Assert.Equal(new[] { false, false, false, false, true, true }, ChipFit.Shown(chips, 166, 6));
+        Assert.Equal(new[] { false, false, false, false, true, false }, ChipFit.Shown(chips, 165, 6));
+        Assert.Equal(new[] { false, false, false, false, false, false }, ChipFit.Shown(chips, 119, 6));
+        Assert.Empty(ChipFit.Shown(Array.Empty<(double, int)>(), 100, 6));
+    }
+
+    [Fact]
+    public void WhereTheListIsNotGroupedByStatusTheStatusOutlastsTheOtherProperties()
+    {
+        var order = new[] { ChipFit.Empty, ChipFit.GroupedStatus, ChipFit.Labels, ChipFit.Module, ChipFit.Dates, ChipFit.Priority, ChipFit.Status, ChipFit.AgentMarks, ChipFit.AgentClaim, ChipFit.Overdue };
+        Assert.Equal(order.OrderBy(keep => keep), order);
+        Assert.Equal(order.Length, order.Distinct().Count());
+        // Status, labels: room for one. Grouped, the labels stay; not grouped, the status does.
+        Assert.Equal(new[] { false, true }, ChipFit.Shown(new[] { (80.0, ChipFit.GroupedStatus), (80.0, ChipFit.Labels) }, 100, 6));
+        Assert.Equal(new[] { true, false }, ChipFit.Shown(new[] { (80.0, ChipFit.Status), (80.0, ChipFit.Labels) }, 100, 6));
+    }
+}
+
 public class AppIconTests
 {
     private static string Repository()
@@ -492,6 +525,59 @@ public class GanttTests
     {
         Assert.True(BoardSettings.IsKey(SettingKey.GanttScale));
         Assert.Equal(GanttScale.Week, AppSettings.InMemory().Choice(SettingKey.GanttScale, GanttScale.Week));
+    }
+
+    [Fact]
+    public void TheTimelineOpensAtTheStartOfAHeaderCell()
+    {
+        // From Monday 2026-12-14. Day 9 is Wednesday the 23rd.
+        var from = new DateTime(2026, 12, 14);
+        Assert.Equal(9, Gantt.CellStart(GanttScale.Week, from, 9));
+        // Month scale: a cell is a week, so the edge goes to that week's Monday.
+        Assert.Equal(7, Gantt.CellStart(GanttScale.Month, from, 9));
+        Assert.Equal(7, Gantt.CellStart(GanttScale.Month, from, 7));
+        Assert.Equal(0, Gantt.CellStart(GanttScale.Month, from, 6));
+        // Quarter scale: a cell is a month. December started before the timeline; January starts on day 18.
+        Assert.Equal(0, Gantt.CellStart(GanttScale.Quarter, from, 9));
+        Assert.Equal(18, Gantt.CellStart(GanttScale.Quarter, from, 30));
+        Assert.Equal(18, Gantt.CellStart(GanttScale.Quarter, from, 18));
+    }
+
+    [Fact]
+    public void ABarGetsRedderAsItsDueDateComesNearer()
+    {
+        var today = new DateTime(2026, 12, 23);
+        double Red(string? due, TaskStatus status = TaskStatus.Todo) => Gantt.Urgency(new TaskItem { DueDate = due, Status = status }, today);
+        Assert.Equal(0, Red("2027-01-10"));
+        Assert.Equal(0, Red("2026-12-31"));
+        Assert.Equal(0, Red("2026-12-30"));
+        Assert.Equal(0.125, Red("2026-12-29"));
+        Assert.Equal(0.5, Red("2026-12-26"));
+        Assert.Equal(0.875, Red("2026-12-23"));
+        Assert.Equal(1, Red("2026-12-22"));
+        Assert.Equal(1, Red("2025-01-01", TaskStatus.Doing));
+        Assert.Equal(0, Red("2026-12-22", TaskStatus.Done));
+        Assert.Equal(0, Red(null));
+        Assert.Equal(0, Gantt.Urgency(new TaskItem { StartDate = "2026-12-01" }, today));
+        // Each day nearer is redder.
+        var week = Enumerable.Range(0, 9).Select(days => Red(Day.String(today.AddDays(8 - days)))).ToList();
+        Assert.Equal(week.OrderBy(value => value), week);
+
+        // The color: the status color far from the due date, red once overdue, between the two in between.
+        var gray = Palette.Hex("gray");
+        Assert.Equal(Hsb.Mix(gray, gray, 0), Gantt.BarColor(new TaskItem { DueDate = "2027-02-01" }, today));
+        Assert.Equal(Hsb.Mix(Palette.Hex("red"), gray, 0), Gantt.BarColor(new TaskItem { DueDate = "2026-12-01" }, today));
+        Assert.Equal(Hsb.Mix(Palette.Hex("green"), gray, 0), Gantt.BarColor(new TaskItem { DueDate = "2026-12-01", Status = TaskStatus.Done }, today));
+        Assert.Equal(Hsb.Mix(Palette.Hex("orange"), Palette.Hex("red"), 0.5), Gantt.BarColor(new TaskItem { DueDate = "2026-12-26", Status = TaskStatus.Doing }, today));
+    }
+
+    [Fact]
+    public void ANarrowLeftTableHasNoDurationColumn()
+    {
+        Assert.True(Gantt.ShowsDuration(340));
+        Assert.True(Gantt.ShowsDuration(240));
+        Assert.False(Gantt.ShowsDuration(239));
+        Assert.False(Gantt.ShowsDuration(170));
     }
 
     [Fact]

@@ -232,6 +232,12 @@ public sealed class HomeView
             task.Priority != Priority.None ? Parts.PriorityIcon(task.Priority) : null,
             task.DueDate is { } due ? Parts.DueChip(due, isDone: false) : null));
 
+    /// A project's icon in the project's color (OB-35), a shade lighter in dark and darker in light
+    /// as the type and status icons are, so it reads on the card. An emoji or a picture keeps its
+    /// own colors; a project without a color keeps the text color.
+    private static FrameworkElement ProjectIcon(Project? project, double size) =>
+        Parts.ProjectIcon(project, size, foreground: project is { Color.Length: > 0 } ? Parts.SymbolColor(project.Color.StartsWith('#') ? project.Color : Palette.Hex(project.Color)) : null);
+
     /// A row of any list: the project's icon in its color, the id, the title, and what the list adds
     /// (a short chip at the end, or a second line under the title). The title takes the room that is left.
     private Border Row(string prefix, TaskItem task, FrameworkElement? below, FrameworkElement? trailing)
@@ -239,7 +245,7 @@ public sealed class HomeView
         var project = Model.ProjectOf(task);
         var title = Ui.Text(task.Title, 14, null, task.Status == TaskStatus.Done ? Ui.TextSecondary : Ui.TextPrimary);
         var grid = Ui.Columns("auto,auto,*,auto",
-            Parts.ProjectIcon(project, 14).Tip(project?.Name ?? "").Margin(0, 0, 10, 0),
+            ProjectIcon(project, 14).Tip(project?.Name ?? "").Margin(0, 0, 10, 0),
             Ui.Text(Model.Identifier(task), 12, FontWeights.Medium, Ui.TextSecondary).Width(64),
             below is null ? title : Ui.Column(1, title, below),
             trailing?.Margin(8, 0, 0, 0));
@@ -256,7 +262,7 @@ public sealed class HomeView
         var changed = Day.Relative(numbers.ChangedAt);
         var content = Ui.Column(10,
             Ui.Columns("auto,*,auto",
-                Parts.ProjectIcon(project, 18).Margin(0, 0, 8, 0),
+                ProjectIcon(project, 18).Margin(0, 0, 8, 0),
                 Ui.Text(project.Name, 14, FontWeights.SemiBold),
                 Ui.Text(project.Key, 11, FontWeights.SemiBold, Ui.TextTertiary).Margin(8, 0, 0, 0)),
             StatusBar(numbers),

@@ -10,9 +10,14 @@ public enum CalendarLayout { Month, Week }
 /// `StartsBefore` and `EndsAfter` say that it goes on beyond this one.
 public sealed record CalendarBar(TaskItem Task, int Column, int Span, int Line, bool StartsBefore, bool EndsAfter);
 
-/// A row of the calendar: its days (five without weekends) and the bars on them.
+/// A row of the calendar: its seven days and the bars on them.
 public sealed record CalendarWeek(IReadOnlyList<DateTime> Days, IReadOnlyList<CalendarBar> Bars)
 {
+    /// The row's week number, by the Gantt's rule (ISO: 52 or 53 weeks a year). An ISO week runs
+    /// Monday to Sunday; a row that starts on a Sunday or a Saturday takes the week of its
+    /// Thursday, the week most of its days are in.
+    public int Number => Gantt.Week(Days.First(day => day.DayOfWeek == DayOfWeek.Thursday)).Week;
+
     public int Lines => Bars.Count == 0 ? 0 : Bars.Max(bar => bar.Line) + 1;
 
     /// How many of a day's items sit below the first `limit` lines, for "+2 more".
@@ -43,9 +48,9 @@ public static class CalendarPlanner
 
     /// Lays out `tasks` (in board order, already filtered) on the month, or the week, that `anchor`
     /// is in. An item shows on its due date; with a start date before it, as one bar from the start
-    /// to the due date, in every week it touches. An item without a due date is unscheduled. Without
-    /// weekends, Saturday and Sunday have no column, and an item that is only on those has no bar.
-    public static CalendarPlan Plan(IEnumerable<TaskItem> tasks, DateTime anchor, CalendarLayout layout, DayOfWeek firstDay, bool weekends)
+    /// to the due date, in every week it touches. An item without a due date is unscheduled. Every
+    /// week has all seven days, so no item can fall on a day that isn't shown.
+    public static CalendarPlan Plan(IEnumerable<TaskItem> tasks, DateTime anchor, CalendarLayout layout, DayOfWeek firstDay)
     {
         anchor = anchor.Date;
         var from = layout == CalendarLayout.Week ? WeekStart(anchor, firstDay) : WeekStart(new DateTime(anchor.Year, anchor.Month, 1), firstDay);
@@ -71,8 +76,7 @@ public static class CalendarPlanner
         var weeks = new List<CalendarWeek>();
         for (var first = from; first <= to; first = first.AddDays(7))
         {
-            var days = Enumerable.Range(0, 7).Select(offset => first.AddDays(offset))
-                .Where(day => weekends || day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).ToList();
+            var days = Enumerable.Range(0, 7).Select(offset => first.AddDays(offset)).ToList();
             var bars = new List<CalendarBar>();
             foreach (var (task, start, end) in ordered)
             {
@@ -101,6 +105,14 @@ public static class CalendarPlanner
         var moved = (day - (grabbed ?? due).Date).Days;
         return (start is { } first ? Day.String(first.AddDays(moved)) : null, Day.String(due.AddDays(moved)));
     }
+
+    /// Whether the grid (the week column and the seven days) is wide enough for the long forms: a
+    /// bar's id beside its title, and "Week 51" for "W51". Narrower (the 800 px window), a day is
+    /// under about 105 px and the id gives way to the title.
+    public static bool HasRoom(double gridWidth) => gridWidth >= 800;
+
+    /// A row's week number as the grid shows it: "Week 51", or "W51" where it is narrow.
+    public static string WeekLabel(int number, bool wide) => wide ? $"Week {number}" : $"W{number}";
 
     /// The month, or the week, before (-1) or after (1) the one `anchor` is in.
     public static DateTime Step(DateTime anchor, CalendarLayout layout, int by) =>

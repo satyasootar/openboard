@@ -122,6 +122,8 @@ public class SpreadsheetTests
         Assert.Equal("Work item", SheetColumn.Title.Title());
         Assert.Equal("Due date", SheetColumn.Due.Title());
         Assert.All(Enum.GetValues<SheetColumn>(), column => Assert.InRange(column.DefaultWidth(), Spreadsheet.MinWidth, Spreadsheet.MaxWidth));
+        // Room for "1c8d998 · Dec 23, 2026" in the fixed-width font: 22 characters of about 7 px and the cell's 20 px.
+        Assert.True(SheetColumn.Commit.DefaultWidth() >= 22 * 7.5 + 20);
         Assert.False(SheetColumn.Commit.IsEditable());
         Assert.True(SheetColumn.Labels.IsEditable());
         Assert.Equal("1c8d998", Spreadsheet.ShortCommit("1c8d998abcdef0123456789"));

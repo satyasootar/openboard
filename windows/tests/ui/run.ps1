@@ -687,7 +687,18 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'gantt-count'
         $duration = Ui get-property "gantt-duration-$($dated.id)" --property Name
         if ($duration -notmatch '8 days') { throw "expected a duration of 8 days, got: $duration" }
+        # An open item past its due date has a red bar that says so; the one due in 9 days does not.
+        $lateStart = (Get-Date).AddDays(-6).ToString('yyyy-MM-dd')
+        $lateDue = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd')
+        $late = Agent add WEB 'Late on the timeline' --start $lateStart --due $lateDue
+        Wait "gantt-bar-$($late.id)" 5000
+        $lateName = Ui get-property "gantt-bar-$($late.id)" --property Name
+        if ($lateName -notmatch 'overdue') { throw "expected the late bar to say overdue, got: $lateName" }
+        $datedName = Ui get-property "gantt-bar-$($dated.id)" --property Name
+        if ($datedName -match 'overdue') { throw "a bar due in 9 days says overdue: $datedName" }
         Shot 'gantt'
+        Agent archive $late.id | Out-Null
+        Gone "gantt-bar-$($late.id)"
         # The three scales draw the same rows; the choice is kept per project.
         Invoke-Ui 'gantt-scale-month'
         Wait "gantt-bar-$($dated.id)"
@@ -720,6 +731,17 @@ foreach ($theme in @('light', 'dark')) {
         Wait "calendar-day-$due"
         # Items without a due date are listed under the grid.
         Wait 'calendar-no-date'
+        # Every row has its week number (ISO: the week its Thursday is in), and the weekend is always there.
+        $firstWeekday = [int][cultureinfo]::CurrentCulture.DateTimeFormat.FirstDayOfWeek
+        $rowStart = (Get-Date).Date.AddDays(-((([int](Get-Date).DayOfWeek) - $firstWeekday + 7) % 7))
+        $thursday = $rowStart.AddDays((4 - [int]$rowStart.DayOfWeek + 7) % 7)
+        $weekNumber = [cultureinfo]::InvariantCulture.Calendar.GetWeekOfYear($thursday, 'FirstFourDayWeek', 'Monday')
+        $weekName = Ui get-property "calendar-week-$($rowStart.ToString('yyyy-MM-dd'))" --property Name
+        if ($weekName -notmatch "Week $weekNumber\b") { throw "expected this week's row to read Week $weekNumber, got: $weekName" }
+        foreach ($offset in 0..6) {
+            $day = $rowStart.AddDays($offset)
+            if ($day.DayOfWeek -in 'Saturday', 'Sunday') { Wait "calendar-day-$($day.ToString('yyyy-MM-dd'))" }
+        }
         Shot 'calendar'
         # A click opens the item in the task panel.
         Click "calendar-item-$($single.id)"
@@ -795,6 +817,25 @@ foreach ($theme in @('light', 'dark')) {
             $header = Ui get-property 'sheet-header-priority' --property Name
             if ($header -notmatch $state) { throw "expected the Priority header $state, got: $header" }
         }
+        # The arrow in a header opens its menu: sort either way, and Hide column (which also ends a sort by it).
+        Invoke-Ui 'sheet-menu-due'
+        Invoke-Ui 'sheet-sort-down-due'
+        Start-Sleep -Milliseconds 500
+        $header = Ui get-property 'sheet-header-due' --property Name
+        if ($header -notmatch 'sorted descending') { throw "expected the Due date header sorted descending from its menu, got: $header" }
+        Invoke-Ui 'sheet-menu-due'
+        Invoke-Ui 'sheet-sort-up-due'
+        Start-Sleep -Milliseconds 500
+        $header = Ui get-property 'sheet-header-due' --property Name
+        if ($header -notmatch 'sorted ascending') { throw "expected the Due date header sorted ascending from its menu, got: $header" }
+        Invoke-Ui 'sheet-menu-due'
+        Invoke-Ui 'sheet-hide-due'
+        Gone 'sheet-header-due'
+        Invoke-Ui 'sheet-columns'
+        Invoke-Ui 'sheet-column-due'
+        Wait 'sheet-header-due'
+        $header = Ui get-property 'sheet-header-due' --property Name
+        if ($header -notmatch 'not sorted') { throw "expected board order after hiding the sorted column, got: $header" }
         # The Columns button hides a column and shows it again.
         Invoke-Ui 'sheet-columns'
         Invoke-Ui 'sheet-column-commit'

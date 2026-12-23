@@ -98,8 +98,19 @@ fn folder(store_path: &str, project_id: &str, task_id: &str, create: bool) -> Re
     Ok(folder)
 }
 
+/// The first folder on the way to `path` that is a link (a junction, a symbolic link), if any.
+/// macOS keeps `/tmp`, `/var`, and `/etc` as links into `/private`, and its temporary folder is
+/// under `/var`: those three are the system's own and don't count.
+fn linked_folder(path: &Path) -> Option<&Path> {
+    path.ancestors().skip(1).find(|folder| {
+        let system = cfg!(target_os = "macos") && ["/tmp", "/var", "/etc"].iter().any(|own| *folder == Path::new(own));
+        !system && is_link(folder)
+    })
+}
+
 /// Reads an image to attach and checks it: an absolute path to a PNG, JPEG, WebP, or GIF file (by
-/// its first bytes) of at most 10 MB, not a link. Returns its bytes and the extension it gets.
+/// its first bytes) of at most 10 MB, not a link and not reached through a linked folder, so the
+/// path names the one file that is read. Returns its bytes and the extension it gets.
 pub(crate) fn check(source: &str) -> Result<(Vec<u8>, &'static str), CoreError> {
     let path = Path::new(source);
     if !path.is_absolute() {
@@ -109,6 +120,12 @@ pub(crate) fn check(source: &str) -> Result<(Vec<u8>, &'static str), CoreError> 
         std::fs::symlink_metadata(path).map_err(|_| CoreError::invalid(format!("There is no file at '{source}'.")))?;
     if found.file_type().is_symlink() {
         return Err(CoreError::invalid(format!("'{source}' is a link. Give the path of the image itself.")));
+    }
+    if let Some(folder) = linked_folder(path) {
+        return Err(CoreError::invalid(format!(
+            "'{source}' goes through '{}', which is a link to another folder. Give the path the image is really at.",
+            folder.display()
+        )));
     }
     if !found.is_file() {
         return Err(CoreError::invalid(format!("'{source}' is not a file.")));
@@ -393,6 +410,45 @@ pub(crate) mod tests {
         add(&other, "project", "task", &file(&folder, "ok.png", PNG)).unwrap();
         assert!(folder.join("test.sqlite.screenshots").is_dir());
         assert!(add(crate::store::IN_MEMORY, "project", "task", &file(&folder, "ok.png", PNG)).is_err());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Makes `link` a link to the folder `target`: a junction on Windows (it needs no privilege,
+    /// unlike a symbolic link there), a symbolic link elsewhere.
+    fn link_folder(target: &Path, link: &Path) {
+        #[cfg(windows)]
+        {
+            let made =
+                std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+            assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        }
+        #[cfg(not(windows))]
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
+    #[test]
+    fn a_source_through_a_linked_folder_is_refused() {
+        let (folder, store) = scratch("attachments-source-link");
+        let real = folder.join("real");
+        std::fs::create_dir_all(real.join("deeper")).unwrap();
+        let image = file(&real, "ok.png", PNG);
+        file(&real.join("deeper"), "ok.png", PNG);
+        let link = folder.join("link");
+        link_folder(&real, &link);
+        // The file is there through the link, and it is an image: only the way to it is wrong.
+        assert_eq!(std::fs::read(link.join("ok.png")).unwrap(), PNG);
+        for through in [link.join("ok.png"), link.join("deeper").join("ok.png")] {
+            let error = add(&store, "project", "task", &through.to_string_lossy()).unwrap_err().to_string();
+            assert!(error.contains("which is a link to another folder"), "{error}");
+            assert!(error.contains(&*link.to_string_lossy()), "the message names the linked folder: {error}");
+        }
+        assert!(!folder.join("Screenshots").exists(), "nothing is made for a refused image");
+        // The same file by its real path is taken.
+        add(&store, "project", "task", &image).unwrap();
+        #[cfg(windows)]
+        std::fs::remove_dir(&link).unwrap();
+        #[cfg(not(windows))]
+        std::fs::remove_file(&link).unwrap();
         std::fs::remove_dir_all(folder).unwrap();
     }
 

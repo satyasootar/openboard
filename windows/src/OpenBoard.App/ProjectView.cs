@@ -437,10 +437,13 @@ public sealed partial class ProjectView
         if (countText is null || countChip is null || filtersButton is null || filterRow is null) return;
         var filters = Model.ActiveFilters();
         var active = filters.Count > 0;
+        // The number of items the current view shows; the tooltip splits the project's into open and done.
+        var layout = Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban);
+        var shown = Model.ShownTaskCount(layout);
         var open = Model.OpenTaskCount;
-        countText.Text = open.ToString(CultureInfo.InvariantCulture);
+        countText.Text = shown.ToString(CultureInfo.InvariantCulture);
         var all = Model.Tasks.Count(Model.MatchesFilters);
-        ToolTipService.SetToolTip(countChip, $"{open} open, {all - open} done" + (active ? ", with the filters on" : ""));
+        ToolTipService.SetToolTip(countChip, $"{shown} in the {layout.Title()} view. {open} open, {all - open} done" + (active ? ", with the filters on" : ""));
 
         var brush = active ? Ui.AccentText : Ui.TextPrimary;
         var icon = Ui.Icon("\uE71C", 14, brush);
@@ -895,29 +898,37 @@ public sealed partial class ProjectView
         return button;
     }
 
-    private FrameworkElement WorkItemRow(TaskItem task)
+    /// `byStatus`: the row is under its lane's band (the List), so its status chip only repeats the
+    /// band and is the first chip with a value to give way on a narrow row.
+    private FrameworkElement WorkItemRow(TaskItem task, bool byStatus = true)
     {
         var selected = Model.SelectedTaskId == task.Id;
         var done = task.Status == TaskStatus.Done;
         var id = Model.Identifier(task);
-        // The properties, in one order on every row: status, priority, dates, module, labels. Each
-        // chip changes its value in place (`TaskChips`); the Display menu decides which ones show.
-        // A chip for a value the item doesn't have stays out of sight until the row is hovered or focused.
-        var chips = Ui.Row(6);
+        // The properties, in one order on every row: status, priority, dates, module, labels, then
+        // the agent. Each chip changes its value in place (`TaskChips`); the Display menu decides
+        // which ones show. A chip for a value the item doesn't have stays out of sight until the row
+        // is hovered or focused; those sit before the others, so the chips with a value end the row
+        // with even gaps and none moves when the empty ones appear.
         var quiet = new List<Button>();
-        void Add(Button? chip, bool empty = false)
+        var valued = new List<(FrameworkElement Chip, int Keep)>();
+        void Add(FrameworkElement? chip, int keep, bool empty = false)
         {
             if (chip is null) return;
-            chips.Children.Add(chip);
-            if (empty) quiet.Add(chip);
+            if (empty) quiet.Add((Button)chip);
+            else valued.Add((chip, keep));
         }
-        Add(TaskChips.Status(shell, task));
-        if (Settings.Bool(SettingKey.ShowPriority)) Add(TaskChips.Priority(shell, task), task.Priority == Priority.None);
-        if (Settings.Bool(SettingKey.ShowDueDate)) Add(TaskChips.Dates(shell, task), task.StartDate is null && task.DueDate is null);
-        if (Settings.Bool(SettingKey.ShowModule)) Add(TaskChips.Module(shell, task), task.ModuleId is null);
-        if (Settings.Bool(SettingKey.ShowLabels)) Add(TaskChips.Labels(shell, task, named: 2), task.LabelIds.Count == 0);
-        if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
-        if (AgentMarks.OnCard(Model, task) is { } agents) chips.Children.Add(agents);
+        var overdue = !done && task.DueDate is { } dueDay && Day.IsOverdue(dueDay);
+        Add(TaskChips.Status(shell, task), byStatus ? ChipFit.GroupedStatus : ChipFit.Status);
+        if (Settings.Bool(SettingKey.ShowPriority)) Add(TaskChips.Priority(shell, task), ChipFit.Priority, task.Priority == Priority.None);
+        if (Settings.Bool(SettingKey.ShowDueDate)) Add(TaskChips.Dates(shell, task), overdue ? ChipFit.Overdue : ChipFit.Dates, task.StartDate is null && task.DueDate is null);
+        if (Settings.Bool(SettingKey.ShowModule)) Add(TaskChips.Module(shell, task), ChipFit.Module, task.ModuleId is null);
+        if (Settings.Bool(SettingKey.ShowLabels)) Add(TaskChips.Labels(shell, task, named: 2), ChipFit.Labels, task.LabelIds.Count == 0);
+        if (task.AgentSession.Holds()) Add(Parts.AgentChip(task), ChipFit.AgentClaim);
+        Add(AgentMarks.OnCard(Model, task), ChipFit.AgentMarks);
+        var chips = Ui.Row(6);
+        var keeps = quiet.Select(_ => ChipFit.Empty).Concat(valued.Select(chip => chip.Keep)).ToArray();
+        foreach (var chip in quiet.Concat(valued.Select(chip => chip.Chip))) chips.Children.Add(chip);
 
         void Select()
         {
@@ -958,17 +969,15 @@ public sealed partial class ProjectView
         var widths = new double[chips.Children.Count];
         grid.SizeChanged += (_, args) =>
         {
-            // Whole chips only: the ones that don't fit beside the title are left out, not cut.
-            var room = args.NewSize.Width - besidesChips - titleRoom;
-            double used = 0;
+            // Whole chips only: the ones that don't fit beside the title are left out, not cut, the
+            // least telling first (`ChipFit`), so a red date and the agent outlast the status.
             for (var index = 0; index < widths.Length; index++)
             {
-                var chip = (FrameworkElement)chips.Children[index];
-                if (chip.DesiredSize.Width > 0) widths[index] = chip.DesiredSize.Width;
-                used += widths[index];
-                chip.Visibility = used <= room ? Visibility.Visible : Visibility.Collapsed;
-                used += chips.Spacing;
+                if (chips.Children[index].DesiredSize.Width > 0) widths[index] = chips.Children[index].DesiredSize.Width;
             }
+            var shown = ChipFit.Shown(widths.Zip(keeps).ToArray(), args.NewSize.Width - besidesChips - titleRoom, chips.Spacing);
+            for (var index = 0; index < shown.Length; index++)
+                chips.Children[index].Visibility = shown[index] ? Visibility.Visible : Visibility.Collapsed;
         };
         var row = new Border
         {
