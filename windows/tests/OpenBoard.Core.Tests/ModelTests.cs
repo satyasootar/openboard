@@ -153,6 +153,53 @@ public class ModelTests
     }
 
     [Fact]
+    public void TheCountIsWhatTheViewShows()
+    {
+        using var temp = new TempStore(seeded: true);
+        var model = temp.Model();
+        model.Destination = Destination.Project(model.Projects[0].Id);
+        model.Settings.Set(SettingKey.DoneWindow, DoneWindow.All);
+        var all = model.Tasks.Count;
+        var done = model.Tasks.Count(task => task.Status == TaskStatus.Done);
+        var backlog = model.Tasks.Count(task => task.Status == TaskStatus.Backlog);
+        Assert.True(done > 0 && backlog > 0 && all > done + backlog);
+
+        // Every view shows done items until Display hides them, so the chip is not the open count.
+        foreach (var layout in Enum.GetValues<WorkLayout>()) Assert.Equal(all, model.ShownTaskCount(layout));
+        Assert.Equal(all - done, model.OpenTaskCount);
+
+        // Hiding the Done lane takes its items out of Kanban and List; the other views have no such switch.
+        model.Settings.Set(SettingKey.DoneDisplay, DoneDisplay.Hidden);
+        Assert.Equal(all - done, model.ShownTaskCount(WorkLayout.Kanban));
+        Assert.Equal(all - done, model.ShownTaskCount(WorkLayout.List));
+        Assert.Equal(all, model.ShownTaskCount(WorkLayout.Spreadsheet));
+        Assert.Equal(all, model.ShownTaskCount(WorkLayout.Gantt));
+        Assert.Equal(all, model.ShownTaskCount(WorkLayout.Calendar));
+        // Collapsed is still on the page, with its number on the band.
+        model.Settings.Set(SettingKey.DoneDisplay, DoneDisplay.Collapsed);
+        Assert.Equal(all, model.ShownTaskCount(WorkLayout.List));
+
+        // The Kanban without its backlog column; the List always has the backlog group.
+        model.Settings.Set(SettingKey.ShowBacklogColumn, false);
+        Assert.Equal(all - backlog, model.ShownTaskCount(WorkLayout.Kanban));
+        Assert.Equal(all, model.ShownTaskCount(WorkLayout.List));
+
+        // Done items older than the done window are not on the Kanban or in the List.
+        model.Settings.Set(SettingKey.ShowBacklogColumn, true);
+        model.Settings.Set(SettingKey.DoneWindow, DoneWindow.Week);
+        var cutoff = DoneWindow.Week.CutoffMillis();
+        var recent = model.Tasks.Count(task => task.Status != TaskStatus.Done || task.CompletedAt is not { } at || at >= cutoff);
+        Assert.Equal(recent, model.ShownTaskCount(WorkLayout.Kanban));
+        Assert.Equal(all, model.ShownTaskCount(WorkLayout.Spreadsheet));
+
+        // Filters count in every view.
+        model.PriorityFilter = new() { Priority.Urgent };
+        var urgent = model.Tasks.Count(task => task.Priority == Priority.Urgent);
+        Assert.True(urgent > 0 && urgent < all);
+        Assert.Equal(urgent, model.ShownTaskCount(WorkLayout.Spreadsheet));
+    }
+
+    [Fact]
     public void AStartAfterTheDueDateIsRefusedAndShown()
     {
         using var temp = new TempStore(seeded: true);

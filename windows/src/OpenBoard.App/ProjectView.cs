@@ -436,10 +436,13 @@ public sealed partial class ProjectView
         if (countText is null || countChip is null || filtersButton is null || filterRow is null) return;
         var filters = Model.ActiveFilters();
         var active = filters.Count > 0;
+        // The number of items the current view shows; the tooltip splits the project's into open and done.
+        var layout = Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban);
+        var shown = Model.ShownTaskCount(layout);
         var open = Model.OpenTaskCount;
-        countText.Text = open.ToString(CultureInfo.InvariantCulture);
+        countText.Text = shown.ToString(CultureInfo.InvariantCulture);
         var all = Model.Tasks.Count(Model.MatchesFilters);
-        ToolTipService.SetToolTip(countChip, $"{open} open, {all - open} done" + (active ? ", with the filters on" : ""));
+        ToolTipService.SetToolTip(countChip, $"{shown} in the {layout.Title()} view. {open} open, {all - open} done" + (active ? ", with the filters on" : ""));
 
         var brush = active ? Ui.AccentText : Ui.TextPrimary;
         var icon = Ui.Icon("\uE71C", 14, brush);
