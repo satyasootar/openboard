@@ -400,11 +400,11 @@ public sealed partial class ProjectView
         sheetFooter.Children.Clear();
         sheetFooter.BorderBrush = Ui.Divider;
         sheetFooter.BorderThickness = new Thickness(0, 1, 0, 0);
-        if (Model.AddingTaskInLaneId is null) (listDraft, listDraftLaneId) = (null, null);
+        if (Model.AddingTaskInLaneId is null) (listDraft, listDraftLaneId, listDraftIn) = (null, null, null);
         if ((Model.Lanes.FirstOrDefault(lane => lane.Status == TaskStatus.Todo) ?? Model.Lanes.FirstOrDefault()) is not { } lane) return;
         if (Model.AddingTaskInLaneId == lane.Id)
         {
-            sheetFooter.Children.Add(ListQuickAdd(lane));
+            AddListQuickAdd(sheetFooter, lane);
             return;
         }
         var add = new Button

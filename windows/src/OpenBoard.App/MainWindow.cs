@@ -473,7 +473,25 @@ public sealed class MainWindow : Window
     {
         if (renderQueued) return;
         renderQueued = true;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, RenderNow);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, RenderQueued);
+    }
+
+    /// The render the queue runs. An exception that left this callback closed the app without
+    /// `App.UnhandledException` hearing of it (exit code 0xC000027B, nothing in `app.log`, no error
+    /// bar; OB-43): that event is XAML's, for what its own events call, and the dispatcher queue is
+    /// not XAML. It is handed the error and ends the process. So a render that throws is caught
+    /// here, logged, and shown in the error bar.
+    private void RenderQueued()
+    {
+        try
+        {
+            RenderNow();
+        }
+        catch (Exception error)
+        {
+            Program.Log($"render failed: {error}");
+            ShowError(error.Message);
+        }
     }
 
     private void SyncShortcuts()

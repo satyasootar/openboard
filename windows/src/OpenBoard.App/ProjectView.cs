@@ -27,9 +27,20 @@ public sealed partial class ProjectView
     };
     private (string?, ProjectTab) lastPage;
     private Flyout? openFilter;
-    // The Overview is rebuilt on every change, so its description editor is kept and moved into each new page.
+    // The Overview is rebuilt on every change, so its description editor is kept. Its card is the
+    // first child of the Overview's page for good, and only what is under it is built again: a kept
+    // element is not moved from one rebuilt page to the next. Once a page has been dropped, the
+    // `Parent` of what was in it reads null while it is still that page's child, and adding it to
+    // another panel then throws (OB-43). Staying where it is also keeps the keyboard on Show more
+    // through a render.
     private readonly MarkdownEditor description;
     private readonly Border descriptionCard;
+    private readonly StackPanel overviewPage = new()
+    {
+        Spacing = 20,
+        Padding = new Thickness(24, 24, 24, 32),
+        HorizontalAlignment = HorizontalAlignment.Left,
+    };
     /// A long description is cut here with a fade and Show more; the card doesn't scroll (OB-43).
     private const double DescriptionFold = 320;
     private readonly ScrollViewer descriptionClip;
@@ -86,6 +97,7 @@ public sealed partial class ProjectView
         descriptionText.Children.Add(descriptionFade);
         descriptionCard = Ui.Card(Ui.Column(10, Ui.Subtitle("Description"), description.Toolbar, descriptionText, descriptionMore), 20, 12)
             .Id("overview-description", "Project description");
+        overviewPage.Children.Add(descriptionCard);
         description.Element.SizeChanged += (_, _) => RefreshDescriptionFold();
         // Editing shows the whole text, and it stays whole until Show less.
         description.Element.GotFocus += (_, _) =>
@@ -733,13 +745,7 @@ public sealed partial class ProjectView
         Arrange(scroll.ActualWidth);
         layout.SizeChanged += (_, args) => Arrange(args.NewSize.Width);
 
-        var content = new StackPanel
-        {
-            Spacing = 20,
-            Padding = new Thickness(24, 24, 24, 32),
-            Width = OverviewWidth(scroll.ActualWidth),
-            HorizontalAlignment = HorizontalAlignment.Left,
-        };
+        overviewPage.Width = OverviewWidth(scroll.ActualWidth);
         if (descriptionProjectId != project.Id)
         {
             // Another project's page: what was typed for the last one is saved once this render is over.
@@ -754,10 +760,10 @@ public sealed partial class ProjectView
         }
         description.RefreshTheme();
         RefreshDescriptionFold();
-        (descriptionCard.Parent as Panel)?.Children.Remove(descriptionCard);
-        content.Children.Add(descriptionCard);
-        content.Children.Add(layout);
-        return content;
+        // Under the card: this render's lists and summary in place of the last one's.
+        while (overviewPage.Children.Count > 1) overviewPage.Children.RemoveAt(1);
+        overviewPage.Children.Add(layout);
+        return overviewPage;
     }
 
     /// Cuts a long description at the fold, or shows it whole, and names the button for what it does.
@@ -1019,6 +1025,10 @@ public sealed partial class ProjectView
     private TextBox? listDraft;
     private string? listDraftLaneId;
     private long listDraftMovedAt;
+    /// The panel the kept field was last put in. It is remembered, not asked of the field: once the
+    /// page that held it has been dropped, the field's `Parent` reads null while it is still that
+    /// page's child, and adding it to the next page then throws (OB-43).
+    private Panel? listDraftIn;
 
     // ponytail: a selected item past the first 50 of its lane isn't brought into the rows; raise the limit to its index if that is missed.
     private int ListShown(Lane lane) => Math.Max(ListPage, listShown.GetValueOrDefault(lane.Id));
@@ -1097,8 +1107,19 @@ public sealed partial class ProjectView
                 Render();
             }));
         }
-        if (Model.AddingTaskInLaneId == lane.Id) column.Children.Add(ListQuickAdd(lane));
+        if (Model.AddingTaskInLaneId == lane.Id) AddListQuickAdd(column, lane);
         else column.Children.Add(Quiet("\uE710", "New work item", $"list-new-{lane.Name}", () => StartListAdd(lane)).Tip("Type a title and press Return; Shift-click for the full form"));
+    }
+
+    /// Puts the lane's quick-add field at the end of `panel`: the List's group, the Spreadsheet's
+    /// footer. A kept field is taken out of the panel it was put in last; taking it out of a panel
+    /// it has already left (the footer is cleared first) does nothing.
+    private void AddListQuickAdd(Panel panel, Lane lane)
+    {
+        var box = ListQuickAdd(lane);
+        listDraftIn?.Children.Remove(box);
+        panel.Children.Add(box);
+        listDraftIn = panel;
     }
 
     private FrameworkElement ListQuickAdd(Lane lane)
@@ -1107,7 +1128,6 @@ public sealed partial class ProjectView
         {
             // The focus it loses on the way to the new page comes back as it loads there.
             listDraftMovedAt = Environment.TickCount64;
-            (kept.Parent as Panel)?.Children.Remove(kept);
             return kept;
         }
         var box = new TextBox
@@ -1119,7 +1139,7 @@ public sealed partial class ProjectView
         listDraftLaneId = lane.Id;
         void Close()
         {
-            if (ReferenceEquals(listDraft, box)) (listDraft, listDraftLaneId) = (null, null);
+            if (ReferenceEquals(listDraft, box)) (listDraft, listDraftLaneId, listDraftIn) = (null, null, null);
             Model.AddingTaskInLaneId = null;
         }
         box.KeyDown += (_, e) =>
@@ -1173,7 +1193,7 @@ public sealed partial class ProjectView
 
         var column = Ui.Column(0);
         column.Padding = new Thickness(16, 4, 16, 24);
-        if (Model.AddingTaskInLaneId is null) (listDraft, listDraftLaneId) = (null, null);
+        if (Model.AddingTaskInLaneId is null) (listDraft, listDraftLaneId, listDraftIn) = (null, null, null);
         if (!Model.Tasks.Any(Model.MatchesFilters))
         {
             column.Children.Add((Model.HasActiveFilters
