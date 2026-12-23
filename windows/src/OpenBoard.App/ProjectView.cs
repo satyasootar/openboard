@@ -909,7 +909,9 @@ public sealed partial class ProjectView
         // the agent. Each chip changes its value in place (`TaskChips`); the Display menu decides
         // which ones show. A chip for a value the item doesn't have stays out of sight until the row
         // is hovered or focused; those sit before the others, so the chips with a value end the row
-        // with even gaps and none moves when the empty ones appear.
+        // with even gaps and none moves when the empty ones appear. They lie over the end of the
+        // title's column and take no room of their own: the title runs up to the chips with a value,
+        // and gives way to the empty ones only while they show (OB-29).
         var quiet = new List<Button>();
         var valued = new List<(FrameworkElement Chip, int Keep)>();
         void Add(FrameworkElement? chip, int keep, bool empty = false)
@@ -926,9 +928,11 @@ public sealed partial class ProjectView
         if (Settings.Bool(SettingKey.ShowLabels)) Add(TaskChips.Labels(shell, task, named: 2), ChipFit.Labels, task.LabelIds.Count == 0);
         if (task.AgentSession.Holds()) Add(Parts.AgentChip(task), ChipFit.AgentClaim);
         Add(AgentMarks.OnCard(Model, task), ChipFit.AgentMarks);
-        var chips = Ui.Row(6);
+        var (empties, chips) = (Ui.Row(6), Ui.Row(6));
         var keeps = quiet.Select(_ => ChipFit.Empty).Concat(valued.Select(chip => chip.Keep)).ToArray();
-        foreach (var chip in quiet.Concat(valued.Select(chip => chip.Chip))) chips.Children.Add(chip);
+        var all = quiet.Concat(valued.Select(chip => chip.Chip)).ToArray();
+        foreach (var chip in quiet) empties.Children.Add(chip);
+        foreach (var chip in valued) chips.Children.Add(chip.Chip);
 
         void Select()
         {
@@ -964,20 +968,22 @@ public sealed partial class ProjectView
         var more = Ui.IconButton("\uE712", "More", () => { }, 14).Id($"row-menu-{id}", $"More for {id}");
         more.Flyout = Parts.TaskMenu(shell, task);
 
-        var grid = Ui.Columns("*,auto,auto", open, chips.Margin(8, 0, 0, 0), more.Margin(2, 0, 0, 0));
+        var grid = Ui.Columns("*,auto,auto", open, chips.Margin(6, 0, 0, 0), more.Margin(2, 0, 0, 0));
+        // In the title's column, at its end, and after the title for Tab.
+        grid.Children.Insert(1, empties.Align(HorizontalAlignment.Right, VerticalAlignment.Center));
         const double besidesChips = 44, titleRoom = 260;
-        var widths = new double[chips.Children.Count];
+        var widths = new double[all.Length];
         grid.SizeChanged += (_, args) =>
         {
             // Whole chips only: the ones that don't fit beside the title are left out, not cut, the
             // least telling first (`ChipFit`), so a red date and the agent outlast the status.
             for (var index = 0; index < widths.Length; index++)
             {
-                if (chips.Children[index].DesiredSize.Width > 0) widths[index] = chips.Children[index].DesiredSize.Width;
+                if (all[index].DesiredSize.Width > 0) widths[index] = all[index].DesiredSize.Width;
             }
             var shown = ChipFit.Shown(widths.Zip(keeps).ToArray(), args.NewSize.Width - besidesChips - titleRoom, chips.Spacing);
             for (var index = 0; index < shown.Length; index++)
-                chips.Children[index].Visibility = shown[index] ? Visibility.Visible : Visibility.Collapsed;
+                all[index].Visibility = shown[index] ? Visibility.Visible : Visibility.Collapsed;
         };
         var row = new Border
         {
@@ -989,7 +995,9 @@ public sealed partial class ProjectView
             Background = selected ? Ui.SubtleSecondary : Ui.Transparent,
         }.Id($"row-{id}", task.Title);
         SidebarView.Hover(row, selected);
-        TaskChips.RevealOnHover(row, quiet);
+        // While the empty chips show, the title ends before them; the row keeps its height.
+        TaskChips.RevealOnHover(row, quiet, shown =>
+            title.Margin = new Thickness(0, 0, shown && empties.ActualWidth > 0 ? empties.ActualWidth + chips.Spacing : 0, 0));
         // A tap on a chip or the menu is that button's own; anywhere else on the row selects the item.
         row.Tapped += (_, e) =>
         {

@@ -183,11 +183,17 @@ public static class TaskChips
 
     /// Chips for values an item doesn't have ("Due date", "Module") stay out of sight until the
     /// pointer is over their row or the keyboard is on them, so a list of plain items isn't a wall of empty chips.
-    public static void RevealOnHover(FrameworkElement row, IReadOnlyList<Button> quiet)
+    /// `revealed` hears whether any of them shows: a row that draws them over the end of its text
+    /// makes room there only then, so the text has that room while they are out of sight.
+    public static void RevealOnHover(FrameworkElement row, IReadOnlyList<Button> quiet, Action<bool>? revealed = null)
     {
         if (quiet.Count == 0) return;
         var inside = false;
-        void Show(Button chip, bool shown) => chip.Opacity = shown ? 1 : 0;
+        void Show(Button chip, bool shown)
+        {
+            chip.Opacity = shown ? 1 : 0;
+            revealed?.Invoke(quiet.Any(each => each.Opacity > 0));
+        }
         foreach (var chip in quiet)
         {
             Show(chip, false);
