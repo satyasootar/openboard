@@ -972,6 +972,8 @@ public sealed class MainWindow : Window
         "claude mcp add openboard -- openboard mcp\n\nTurn on Settings › General › “Add openboard to PATH” to use it from any terminal. " +
         "Every change shows in the app within a second, and each edit is kept in the work item's History.");
 
+    public void ReloadPrototype() => projectView.ReloadPrototype();
+
     public void ShowShortcuts()
     {
         var body = Ui.Column(12);

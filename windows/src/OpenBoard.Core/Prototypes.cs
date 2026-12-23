@@ -1,0 +1,318 @@
+using System.Text.Json;
+
+namespace OpenBoard.Core;
+
+/// One file of a prototype's version: the path the page asks for it by, the hash that names its
+/// stored content, its size in bytes.
+public sealed record PrototypeFile
+{
+    public string Path { get; set; } = "";
+    public string Hash { get; set; } = "";
+    public long Size { get; set; }
+}
+
+/// A prototype as the core stores it (<c>core/src/prototype.rs</c>): a small clickable web page
+/// that belongs to a project. The app only shows it and records what the user decides.
+public sealed record Prototype
+{
+    public string Id { get; set; } = "";
+    public string ProjectId { get; set; } = "";
+    /// 3 in WEB-P3.
+    public long Number { get; set; }
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    /// draft, review, or approved.
+    public string State { get; set; } = "draft";
+    public long? ApprovedVersion { get; set; }
+    /// The values the user left the tweaks at, by knob name.
+    public JsonElement Tweaks { get; set; }
+    /// The variant picked of the newest version; empty when none was.
+    public string Variant { get; set; } = "";
+    public string? TaskId { get; set; }
+    /// The JavaScript errors of the last run: version, variant, at, messages.
+    public JsonElement Errors { get; set; }
+    public long CreatedAt { get; set; }
+    public long UpdatedAt { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public long? ArchivedAt { get; set; }
+    /// The newest version, its variants, and the comments still open.
+    public long Version { get; set; }
+    public List<string> Variants { get; set; } = new();
+    public long OpenComments { get; set; }
+
+    public string StateTitle => State switch
+    {
+        "review" => "In review",
+        "approved" => "Approved",
+        _ => "Draft",
+    };
+
+    /// The messages of the last run's errors; empty when it ran clean.
+    public IReadOnlyList<string> ErrorMessages
+    {
+        get
+        {
+            if (Errors.ValueKind != JsonValueKind.Object || !Errors.TryGetProperty("messages", out var messages)
+                || messages.ValueKind != JsonValueKind.Array) return Array.Empty<string>();
+            return messages.EnumerateArray().Where(message => message.ValueKind == JsonValueKind.String)
+                .Select(message => message.GetString()!).ToList();
+        }
+    }
+}
+
+public sealed record PrototypeVersion
+{
+    public string PrototypeId { get; set; } = "";
+    public long Number { get; set; }
+    public string Variant { get; set; } = "A";
+    public long At { get; set; }
+    public string Actor { get; set; } = "";
+    public string Note { get; set; } = "";
+    public List<PrototypeFile> Files { get; set; } = new();
+}
+
+public sealed record PrototypeComment
+{
+    public string Id { get; set; } = "";
+    public string PrototypeId { get; set; } = "";
+    public long Number { get; set; }
+    public long Version { get; set; }
+    public string Variant { get; set; } = "A";
+    public string Text { get; set; } = "";
+    /// The element it points at; all empty for general feedback.
+    public string Selector { get; set; } = "";
+    public string ElementText { get; set; } = "";
+    public string Place { get; set; } = "";
+    /// open or resolved.
+    public string State { get; set; } = "open";
+    public string Reply { get; set; } = "";
+    public long CreatedAt { get; set; }
+    public string Actor { get; set; } = "";
+    public long? ResolvedAt { get; set; }
+    public string ResolvedBy { get; set; } = "";
+}
+
+/// The three widths a prototype is shown at.
+public enum PrototypeWidth { Desktop, Tablet, Mobile }
+
+public static class PrototypeWidths
+{
+    public static readonly PrototypeWidth[] All = { PrototypeWidth.Desktop, PrototypeWidth.Tablet, PrototypeWidth.Mobile };
+
+    /// The page's width in pixels; null fills the room there is.
+    public static double? Pixels(this PrototypeWidth width) => width switch
+    {
+        PrototypeWidth.Tablet => 768,
+        PrototypeWidth.Mobile => 375,
+        _ => null,
+    };
+
+    public static string Title(this PrototypeWidth width) => width switch
+    {
+        PrototypeWidth.Tablet => "Tablet (768)",
+        PrototypeWidth.Mobile => "Mobile (375)",
+        _ => "Desktop",
+    };
+}
+
+/// <summary>
+/// Where a prototype runs and what it may ask for. Each prototype has its own address, so the web
+/// view keeps each one's stored data apart; the address never leaves the machine (<c>.example</c>
+/// is reserved: no such site can exist). Everything a page asks for is checked here, and only its
+/// own files and what it made itself (<c>data:</c>, <c>blob:</c>) pass.
+/// </summary>
+public static class PrototypeSite
+{
+    public const string Suffix = ".prototype.example";
+
+    /// The host name for a prototype's id; null when the id is not one a host name can carry (ids
+    /// are the core's: letters, digits, and dashes).
+    public static string? Host(string prototypeId) =>
+        prototypeId.Length is > 0 and <= 60 && prototypeId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')
+            && prototypeId[0] != '-' && prototypeId[^1] != '-'
+            ? prototypeId.ToLowerInvariant() + Suffix
+            : null;
+
+    public static string Origin(string host) => $"https://{host}";
+
+    /// The page a prototype opens with.
+    public static string Start(string host) => $"https://{host}/index.html";
+
+    /// Whether a page of <paramref name="host"/> may load this address as a file of its own, an
+    /// image, a script, a frame, a fetch: its own files over https, or data it holds itself.
+    public static bool Allows(string? address, string host)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri)) return false;
+        return uri.Scheme switch
+        {
+            "https" => IsOwn(uri, host),
+            "data" => true,
+            // A blob belongs to the page that made it: blob:https://<host>/<id>.
+            "blob" => Uri.TryCreate(uri.AbsolutePath, UriKind.Absolute, out var inner) && inner.Scheme == "https" && IsOwn(inner, host),
+            _ => false,
+        };
+    }
+
+    /// Whether the page itself, or a frame in it, may go to this address. A frame may also be
+    /// empty (<c>about:blank</c>, <c>about:srcdoc</c>); the page itself may not.
+    public static bool AllowsNavigation(string? address, string host, bool frame)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme == "https") return IsOwn(uri, host);
+        return frame && uri.Scheme == "about" && uri.AbsolutePath is "blank" or "srcdoc";
+    }
+
+    private static bool IsOwn(Uri uri, string host) =>
+        uri.IsDefaultPort && uri.UserInfo.Length == 0 && string.Equals(uri.IdnHost, host, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The folder for the web view's own data (its cache, the pages' stored data): under the user's
+    /// local app data, which is never synced or backed up, and never beside the store. A test run
+    /// keeps it with its test store, so it never touches the real one.
+    /// </summary>
+    public static string DataFolder(string storePath, bool isTest, string localAppData) => isTest
+        ? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(storePath))!, "WebView")
+        : Path.Combine(localAppData, "OpenBoard", "WebView");
+
+    /// The file of a run folder a version's path names, or null when the path would leave the
+    /// folder (the core never stores such a path; this is the second lock).
+    public static string? FileIn(string folder, string path)
+    {
+        var root = Path.GetFullPath(folder);
+        var full = Path.GetFullPath(Path.Combine(root, path));
+        return full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? full : null;
+    }
+
+    private static readonly string[] TextKinds = { ".html", ".css", ".js", ".json", ".svg" };
+
+    /// Whether Code shows a file as text (the others are pictures and fonts).
+    public static bool IsText(string path) => TextKinds.Contains(Path.GetExtension(path).ToLowerInvariant());
+
+    public static string Size(long bytes) => bytes < 1024 ? $"{bytes} B" : bytes < 1024 * 1024 ? $"{bytes / 1024.0:0.#} KB" : $"{bytes / 1048576.0:0.#} MB";
+}
+
+/// What to do with the web view now.
+public enum WebViewStep { Nothing, Suspend, Close }
+
+/// <summary>
+/// When the one web view exists. It is made the first time a prototype is opened, never at launch
+/// or for the list, and reused for every prototype after that. While no prototype is on screen
+/// (another tab, another project, the window minimized) it is suspended, and once the prototype
+/// page has been left for a minute it is closed, which gives its memory back. Ask
+/// <see cref="Next"/> often (the view does every second); it is only a comparison.
+/// </summary>
+public sealed class WebViewLifetime
+{
+    public static readonly TimeSpan CloseAfter = TimeSpan.FromSeconds(60);
+    private DateTime? leftAt;
+
+    public bool Exists { get; private set; }
+    public bool IsSuspended { get; private set; }
+
+    /// A prototype is about to show. True when the web view has to be made first.
+    public bool Open()
+    {
+        leftAt = null;
+        IsSuspended = false;
+        if (Exists) return false;
+        Exists = true;
+        return true;
+    }
+
+    /// The web view is gone (closed here, or its process ended).
+    public void Closed()
+    {
+        Exists = false;
+        IsSuspended = false;
+        leftAt = null;
+    }
+
+    /// <param name="onPage">A prototype's page is the page shown.</param>
+    /// <param name="visible">The window is on screen (not minimized).</param>
+    public WebViewStep Next(bool onPage, bool visible)
+    {
+        if (!Exists) return WebViewStep.Nothing;
+        if (onPage)
+        {
+            leftAt = null;
+            if (visible)
+            {
+                // Showing again resumes it by itself.
+                IsSuspended = false;
+                return WebViewStep.Nothing;
+            }
+        }
+        else
+        {
+            leftAt ??= Day.Now();
+            if (Day.Now() - leftAt >= CloseAfter)
+            {
+                Closed();
+                return WebViewStep.Close;
+            }
+        }
+        if (IsSuspended) return WebViewStep.Nothing;
+        IsSuspended = true;
+        return WebViewStep.Suspend;
+    }
+}
+
+public sealed partial class AppModel
+{
+    /// The selected project's prototypes, newest change first (the core's order).
+    public IReadOnlyList<Prototype> Prototypes { get; private set; } = Array.Empty<Prototype>();
+    /// The other projects' prototypes, read when first asked for and until the next reload.
+    private readonly Dictionary<string, IReadOnlyList<Prototype>> prototypesElsewhere = new(StringComparer.Ordinal);
+
+    private string? openPrototypeId;
+    /// The prototype whose page is open in the Prototypes tab; null shows the list.
+    public string? OpenPrototypeId { get => openPrototypeId; set => Set(ref openPrototypeId, value); }
+
+    public Prototype? OpenPrototype => openPrototypeId is { } id ? Prototypes.FirstOrDefault(prototype => prototype.Id == id) : null;
+
+    /// Whether a prototype's page is what the window shows: the one time the web view is needed.
+    public bool ShowsPrototype => !destination.IsHome && projectTab == ProjectTab.Prototypes && OpenPrototype is not null;
+
+    /// WEB-P3: the id agents and the command use.
+    public string Identifier(Prototype prototype) => $"{ProjectWithId(prototype.ProjectId)?.Key ?? ""}-P{prototype.Number}";
+
+    /// How many prototypes a project has, for the sidebar; read once until the data changes.
+    public int PrototypeCount(string projectId) => PrototypesOf(projectId).Count;
+
+    private IReadOnlyList<Prototype> PrototypesOf(string projectId)
+    {
+        if (projectId == destination.ProjectId) return Prototypes;
+        if (!prototypesElsewhere.TryGetValue(projectId, out var list))
+        {
+            try { list = Store.Prototypes(projectId); }
+            catch (CoreException) { list = Array.Empty<Prototype>(); }
+            prototypesElsewhere[projectId] = list;
+        }
+        return list;
+    }
+
+    /// Ctrl K: the prototypes of every project whose name or id (WEB-P3) has every word of the query.
+    public List<Prototype> FindPrototypes(string query, int limit = 8)
+    {
+        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return new List<Prototype>();
+        return Projects.SelectMany(project => PrototypesOf(project.Id))
+            .Where(prototype => words.All(word => prototype.Name.Contains(word, StringComparison.CurrentCultureIgnoreCase)
+                || Identifier(prototype).Contains(word, StringComparison.OrdinalIgnoreCase)))
+            .Take(limit).ToList();
+    }
+
+    public void ShowPrototype(Prototype prototype)
+    {
+        Destination = Destination.Project(prototype.ProjectId);
+        ProjectTab = ProjectTab.Prototypes;
+        OpenPrototypeId = prototype.Id;
+    }
+
+    private void ReloadPrototypes()
+    {
+        prototypesElsewhere.Clear();
+        Prototypes = destination.ProjectId is { } id ? Attempt(() => Store.Prototypes(id)) ?? new List<Prototype>() : Array.Empty<Prototype>();
+        if (openPrototypeId is { } open && Prototypes.All(prototype => prototype.Id != open)) OpenPrototypeId = null;
+    }
+}

@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (148 feature rows; a cell's first
+Counts generated mechanically from the tables below (152 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 32 | 148 |
-| Windows | 102 | 27 | 19 | 148 |
-| Linux | 32 | 51 | 65 | 148 |
+| macOS | 102 | 14 | 36 | 152 |
+| Windows | 105 | 28 | 19 | 152 |
+| Linux | 32 | 51 | 69 | 152 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -90,7 +90,7 @@ Headline gaps:
 | Git repository linking in GUI | ✅ path field + folder chooser | ❌ CLI (`repository` command); FFI could set it via `save_project_settings`, unwrapped in C# | ❌ CLI |
 | Project color as its own picker | ❌ color token assigned by rotation at creation, never editable; theme colors are separate | ◐ theme's first color becomes the project color | ❌ color token assigned by rotation at creation, never editable; theme colors are separate |
 | Project icon picker (emoji + symbols + clear) | ◐ search in emoji tab only; 111 SF Symbols (mostly filled) | ◐ search in emoji tab only; 19 symbols drawn from vector paths, rest mapped to Segoe glyphs (some shared) | ◐ search in emoji tab only; 111 symbols redrawn from Phosphor paths |
-| Tabs Overview/Work Items/Modules/Labels with shortcuts | ✅ ⌘1–4 (the tab is still named Board) | ✅ Ctrl+1–4 | ◐ tabs exist, no shortcuts (the tab is still named Board) |
+| Tabs Overview/Work Items/Modules/Labels with shortcuts | ✅ ⌘1–4 (the tab is still named Board) | ✅ Ctrl+1–5, with Prototypes after Work Items | ◐ tabs exist, no shortcuts (the tab is still named Board) |
 
 ## 3. Board, list & lanes
 
@@ -265,6 +265,18 @@ Headline gaps:
 | Install `openboard` on PATH from inside the app | ❌ `mac/build.sh` links `~/.local/bin/openboard` on local builds; DMG installs get none | ✅ Settings toggle edits user PATH | ❌ `install.sh` copies it to `~/.local/bin` (PATH not edited) |
 | App updates | ◐ OpenBoard › Check for Updates… and a daily check at launch (Settings › General); installs from `OpenBoard.dmg` after checking its SHA-256, but this repository's releases carry a DMG only when `MAC_RELEASE` is set; no progress or cancel | ✅ Help › Check for Updates…, a check at every launch and every hour while open (Settings › General); downloads the zip from GitHub releases, checks its SHA-256, replaces the app folder and restarts; progress and cancel | ✅ Settings › Updates and Ctrl K, a daily check at launch; downloads the archive, checks its SHA-256, replaces its own binary and restarts (release builds on x86-64; no progress or cancel) |
 | Toasts: an update is offered in a corner of the window, not a dialog (Install and Restart, Later for an hour, Don't show again until the next launch; progress and errors in the same toast) | ❌ alerts | ✅ `ToastHost`: bottom right, one at a time, 15 s (5 s for "up to date"), waits while a dialog is open, F6 and Esc, read by Narrator | ❌ a dialog |
+
+## 13. Prototypes
+
+Clickable HTML pages an agent writes into a project, to agree on how something works before it is
+built. The core keeps them (`core/src/prototype.rs`), so the command and MCP have them everywhere.
+
+| Feature | macOS | Windows | Linux |
+|---|---|---|---|
+| Prototypes tab: a project's prototypes as cards with state, version, open comments, errors of the last run, and who made it | ❌ GUI · ✅ CLI and MCP | ◐ no picture of the page on the card | ❌ GUI · ✅ CLI and MCP |
+| A prototype runs inside the app, shut in: its own address and stored data, no network, no new windows, downloads, or permissions | ❌ | ✅ WebView2, made on the first open, one reused for all, suspended off the page and closed a minute after it is left | ❌ |
+| Prototype toolbar: Reload, Desktop / Tablet / Mobile width, Page and Code (the version's files, read-only, in the syntax colors) | ❌ | ✅ also says when a newer version was saved and what the page was refused | ❌ |
+| ⌘K / Ctrl+K finds prototypes of every project by name or id | ❌ | ✅ | ❌ |
 
 ## Appendix A — Core capabilities with no (or CLI-only) GUI surface
 

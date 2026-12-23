@@ -213,6 +213,7 @@ public sealed class SidebarView
                 parts.Append("P").Append(item.Pin.Id).Append(':').Append(title).Append(':').Append(kind).Append(selected ? '*' : '.');
             }
             foreach (var m in Model.ModulesFor(currentId)) parts.Append("M").Append(m.Id).Append(':').Append(m.Name).Append(';');
+            parts.Append("R").Append(Model.PrototypeCount(currentId)).Append(';');
             // What the modules' progress rings count: each module's items by lane, and the lanes' names and order.
             // Only from tasks already in memory: this runs on every render, and another project's tasks are a store read.
             var loaded = currentId == Model.SelectedProject?.Id || Model.Destination.IsHome;
@@ -370,6 +371,7 @@ public sealed class SidebarView
             {
                 ProjectTab.WorkItems => (OpenCount(openTasks.Count, overdue),
                     $"{tab.Title()}, {openTasks.Count} open" + (overdue > 0 ? $", {overdue} overdue" : "")),
+                ProjectTab.Prototypes => (Count(Model.PrototypeCount(project.Id).ToString()), $"{tab.Title()}, {Model.PrototypeCount(project.Id)}"),
                 ProjectTab.Modules => (Count(modules.Count.ToString()), $"{tab.Title()}, {modules.Count}"),
                 ProjectTab.Labels => (Count(labels.Count.ToString()), $"{tab.Title()}, {labels.Count}"),
                 _ => ((UIElement?)null, tab.Title()),

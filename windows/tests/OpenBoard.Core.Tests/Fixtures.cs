@@ -20,7 +20,13 @@ public sealed class TempStore : IDisposable
     public void Dispose()
     {
         Store.Dispose();
-        try { Directory.Delete(Folder, recursive: true); }
+        try
+        {
+            // A prototype's stored files are read-only, and Directory.Delete refuses those.
+            foreach (var file in Directory.EnumerateFiles(Folder, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
+            Directory.Delete(Folder, recursive: true);
+        }
         catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 }

@@ -258,7 +258,7 @@ foreach ($theme in @('light', 'dark')) {
 
     Step 'sidebar: header, New work item, and pages with their counts' {
         foreach ($id in 'sidebar-project-switch', 'sidebar-project-name', 'sidebar-project-menu', 'sidebar-search', 'sidebar-hide',
-                'sidebar-new-item', 'sidebar-home', 'sidebar-tab-overview', 'sidebar-tab-workItems', 'sidebar-tab-modules',
+                'sidebar-new-item', 'sidebar-home', 'sidebar-tab-overview', 'sidebar-tab-workItems', 'sidebar-tab-prototypes', 'sidebar-tab-modules',
                 'sidebar-tab-labels', 'sidebar-section-modules', 'sidebar-section-labels', 'spacebar-settings', 'spacebar-new-project') {
             Wait $id
         }
@@ -992,7 +992,7 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'modules and labels' {
-        Keys 'ctrl+3'
+        Invoke-Ui 'sidebar-tab-modules'
         Wait 'modules-page'
         Shot 'modules'
         Invoke-Ui 'modules-view-menu'
@@ -1003,9 +1003,93 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'modules-view-menu'
         Invoke-Ui 'Cards' --type MenuItem
         Wait 'module-card-Launch'
-        Keys 'ctrl+4'
+        Invoke-Ui 'sidebar-tab-labels'
         Wait 'labels-page'
         Shot 'labels'
+    }
+
+    Step 'prototypes: the list, a page running, its widths, and its files' {
+        # An agent saves one with the command; the tab's count and the list show it.
+        $site = Join-Path $folder 'prototype'
+        New-Item -ItemType Directory -Force -Path (Join-Path $site 'css') | Out-Null
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        [IO.File]::WriteAllText((Join-Path $site 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><title>Checkout</title><link rel="stylesheet" href="css/site.css"></head><body><h1 id="title">Cart</h1><button id="next">Next</button><img src="https://example.com/outside.png" alt=""><script src="app.js"></script></body></html>', $utf8)
+        [IO.File]::WriteAllText((Join-Path $site 'css/site.css'), 'body { font: 16px system-ui; margin: 24px; } button { padding: 8px 16px; }', $utf8)
+        [IO.File]::WriteAllText((Join-Path $site 'app.js'), 'const steps = ["Cart", "Address", "Pay"]; let at = 0; document.getElementById("next").onclick = () => { at = (at + 1) % steps.length; document.getElementById("title").textContent = steps[at]; };', $utf8)
+        $made = Agent prototype-add WEB 'Checkout flow' --folder $site --description 'Three steps to pay'
+        if ($made.id -ne 'WEB-P1') { throw "prototype-add answered $($made | ConvertTo-Json -Compress)" }
+        Invoke-Ui 'sidebar-tab-prototypes'
+        Wait 'prototypes-page'
+        Wait 'prototype-card-1'
+        $says = NameOf 'sidebar-tab-prototypes'
+        if ($says -notmatch 'Prototypes, 1$') { throw "Prototypes says: $says" }
+        $says = NameOf 'prototype-card-1'
+        if ($says -notmatch 'WEB-P1 Checkout flow, Draft') { throw "The card says: $says" }
+        # The list alone starts no web view: that waits for a prototype to be opened.
+        $log = Join-Path $folder 'app.log'
+        if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'PROTOTYPE web view made' -Quiet)) { throw 'The list made a web view' }
+        Shot 'prototypes'
+
+        Invoke-Ui 'prototype-card-1'
+        Wait 'prototype-viewer'
+        Wait 'prototype-web' 30000
+        for ($try = 0; $try -lt 150 -and -not (Select-String -Path $log -Pattern 'PROTOTYPE opened' -Quiet); $try++) { Start-Sleep -Milliseconds 200 }
+        if (-not (Select-String -Path $log -Pattern 'PROTOTYPE opened' -Quiet)) { throw 'The page did not load' }
+        # The page asks for a picture on the network: refused, and the page's toolbar says so.
+        Wait 'prototype-notice-text'
+        $says = NameOf 'prototype-notice'
+        if ($says -notmatch 'refused' -or $says -notmatch 'example\.com') { throw "The notice says: $says" }
+        Shot 'prototype-page' -Screen
+        foreach ($width in 'mobile', 'tablet', 'desktop') {
+            Invoke-Ui "prototype-width-$width"
+            Wait "prototype-width-$width"
+            if ($width -eq 'mobile') { Shot 'prototype-mobile' -Screen }
+        }
+        # Code: the files of the version shown, as text.
+        Invoke-Ui 'prototype-mode-code'
+        Wait 'prototype-code'
+        Wait 'prototype-file-css/site.css'
+        Invoke-Ui 'prototype-file-app.js'
+        Wait 'prototype-code-text'
+        $says = NameOf 'prototype-code-text'
+        if ($says -ne 'app.js') { throw "The code shown is: $says" }
+        Shot 'prototype-code'
+        Invoke-Ui 'prototype-mode-page'
+        Gone 'prototype-code'
+
+        # An agent saves a new version while the page is open: the old one stays until asked.
+        [IO.File]::WriteAllText((Join-Path $site 'app.js'), 'document.getElementById("title").textContent = "Version two";', $utf8)
+        $saved = Agent prototype-save WEB-P1 --folder $site --note 'One screen'
+        if ($saved.version -ne 2) { throw "prototype-save answered $($saved | ConvertTo-Json -Compress)" }
+        Wait 'prototype-notice-newer'
+        Invoke-Ui 'prototype-notice-newer'
+        Gone 'prototype-notice-newer'
+        $says = NameOf 'prototype-version'
+        if ($says -notmatch 'Version 2') { throw "The page shows: $says" }
+        Invoke-Ui 'prototype-reload'
+        Invoke-Ui 'prototype-back'
+        Wait 'prototype-card-1'
+        # A second open uses the web view that is there.
+        Invoke-Ui 'prototype-card-1'
+        Wait 'prototype-viewer'
+        Start-Sleep -Milliseconds 1500
+        if (@(Select-String -Path $log -Pattern 'PROTOTYPE web view made').Count -ne 1) { throw 'The web view was made more than once' }
+        Invoke-Ui 'prototype-back'
+        Wait 'prototype-card-1'
+        # How long the opens took, for the ticket's numbers.
+        Select-String -Path $log -Pattern 'PROTOTYPE' | ForEach-Object { Write-Host "INFO $script:theme $($_.Line)" }
+
+        # Ctrl K finds it by name from another page.
+        Invoke-Ui 'sidebar-tab-overview'
+        Keys 'ctrl+k'
+        Wait 'search-palette'
+        Ui focus 'search-field' | Out-Null
+        Ui send-keys 'checkout' --target 'search-field' --via send-input | Out-Null
+        Wait 'search-r-WEB-P1'
+        Invoke-Ui 'search-r-WEB-P1'
+        Wait 'prototype-viewer'
+        Invoke-Ui 'prototype-back'
+        Wait 'prototype-card-1'
     }
 
     Step 'search palette' {
@@ -1155,7 +1239,7 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'module-editor' -Screen
         Keys 'enter'
         Gone 'module-editor'
-        Keys 'ctrl+3'
+        Invoke-Ui 'sidebar-tab-modules'
         Wait 'module-card-Accessibility'
     }
 

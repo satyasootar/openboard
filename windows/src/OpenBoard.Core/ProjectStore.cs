@@ -95,6 +95,41 @@ public sealed class ProjectStore : IDisposable
     public void RemoveAttachment(string taskId, string name) => Run("remove_attachment", new { task_id = taskId, name });
     public long AttachmentsSize(string projectId) => Call<long>("attachments_size", new { project_id = projectId });
 
+    // Prototypes (core/src/prototype.rs). A file is given as its text, or as `source`, a file on disk.
+    public sealed record PrototypeSource(string Path, string? Text = null, string? Source = null);
+    public List<Prototype> Prototypes(string projectId, bool archived = false) => Call<List<Prototype>>("prototypes", new { project_id = projectId, archived });
+    public Prototype Prototype(string id) => Call<Prototype>("prototype", new { id });
+    public List<PrototypeVersion> PrototypeVersions(string id) => Call<List<PrototypeVersion>>("prototype_versions", new { id });
+    public List<PrototypeComment> PrototypeComments(string id) => Call<List<PrototypeComment>>("prototype_comments", new { id });
+    public Prototype CreatePrototype(string projectId, string name, IEnumerable<PrototypeSource> files, string description = "", string note = "") =>
+        Call<Prototype>("create_prototype", new { project_id = projectId, name, description, files = Files(files), note });
+    /// A new version: the files given over the ones before, or with `variant` (B, C) another take on the newest.
+    public PrototypeVersion SavePrototypeVersion(string id, IEnumerable<PrototypeSource> files, string? variant = null, string note = "") =>
+        Call<PrototypeVersion>("save_prototype_version", new { id, change = new { files = Files(files), variant, note } });
+    public Prototype UpdatePrototype(string id, string? name = null, string? description = null) => Call<Prototype>("update_prototype", new { id, name, description });
+    public Prototype SetPrototypeState(string id, string state) => Call<Prototype>("set_prototype_state", new { id, state });
+    public Prototype SetPrototypeTask(string id, string? taskId) => Call<Prototype>("set_prototype_task", new { id, task_id = taskId });
+    public Prototype SetPrototypeArchived(string id, bool archived) => Call<Prototype>("set_prototype_archived", new { id, archived });
+    public Prototype SetPrototypeTweaks(string id, IReadOnlyDictionary<string, object> values) => Call<Prototype>("set_prototype_tweaks", new { id, values });
+    public Prototype PickPrototypeVariant(string id, string variant) => Call<Prototype>("pick_prototype_variant", new { id, variant });
+    public void SetPrototypeErrors(string id, long version, string variant, IEnumerable<string> messages) =>
+        Run("set_prototype_errors", new { id, version, variant, messages = messages.ToList() });
+    public PrototypeComment AddPrototypeComment(string id, string text, long version, string variant, string selector = "", string elementText = "", string place = "") =>
+        Call<PrototypeComment>("add_prototype_comment", new { id, text, selector, element_text = elementText, place, version, variant });
+    public PrototypeComment ResolvePrototypeComment(string id, long number, bool resolved, string reply = "") =>
+        Call<PrototypeComment>("resolve_prototype_comment", new { id, number, resolved, reply });
+    /// The folder a version runs from, made if it isn't there: ask before every load, since the core keeps one per prototype.
+    public string PrototypeFolder(string id, long? version = null, string? variant = null) => Call<string>("prototype_folder", new { id, version, variant });
+    public long PrototypesSize(string projectId) => Call<long>("prototypes_size", new { project_id = projectId });
+    // A file's unset half is left out: the core refuses what it doesn't know, and takes `text` or `source`.
+    private static List<Dictionary<string, string>> Files(IEnumerable<PrototypeSource> files) => files.Select(file =>
+    {
+        var entry = new Dictionary<string, string> { ["path"] = file.Path };
+        if (file.Text is not null) entry["text"] = file.Text;
+        if (file.Source is not null) entry["source"] = file.Source;
+        return entry;
+    }).ToList();
+
     public List<ItemLink> ItemLinks(string? taskId = null) => Call<List<ItemLink>>("item_links", new { task_id = taskId });
     public ItemLink CreateItemLink(string sourceItem, LinkKind kind, string? targetItem, string? targetRef) =>
         Call<ItemLink>("create_item_link", new { source_item = sourceItem, kind, target_item = targetItem, target_ref = targetRef });

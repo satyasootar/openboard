@@ -157,6 +157,10 @@ public sealed partial class ProjectView
                     board.Render();
                 }
                 break;
+            case ProjectTab.Prototypes:
+                if (Model.OpenPrototype is { } open) RenderPrototype(open);
+                else Show(PrototypeList(project), keepScroll);
+                break;
             case ProjectTab.Modules:
                 Show(Modules(project), keepScroll);
                 break;
@@ -285,6 +289,9 @@ public sealed partial class ProjectView
                     return;
                 }
                 actions.Children.Add(addButton);
+                break;
+            case ProjectTab.Prototypes:
+                // Agents make prototypes; a page's own buttons are in its toolbar.
                 break;
             case ProjectTab.Modules:
                 actions.Children.Add(ModulesViewMenu(compact));

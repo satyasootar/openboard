@@ -114,6 +114,8 @@ public static class Commands
             view.Add(C($"tab-{AppSettings.RawValue(tab)}", tab.Title(), tab.Glyph(), VirtualKey.Number1 + index, Ctrl, HasProject,
                 () => model.ProjectTab = tab));
         }
+        // The open prototype's page again, from its first screen.
+        view.Add(C("prototype-reload", "Reload Prototype", "\uE72C", VirtualKey.F5, None, () => model.ShowsPrototype, shell.ReloadPrototype));
         view.Add(null);
         for (var index = 0; index < WorkLayouts.All.Length; index++)
         {

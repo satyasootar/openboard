@@ -11,16 +11,17 @@ public sealed record Destination(string? ProjectId)
     public bool IsHome => ProjectId is null;
 }
 
-public enum ProjectTab { Overview, WorkItems, Modules, Labels }
+public enum ProjectTab { Overview, WorkItems, Prototypes, Modules, Labels }
 
 public static class ProjectTabs
 {
-    public static readonly ProjectTab[] All = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Modules, ProjectTab.Labels };
+    public static readonly ProjectTab[] All = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Prototypes, ProjectTab.Modules, ProjectTab.Labels };
 
     public static string Title(this ProjectTab tab) => tab switch
     {
         ProjectTab.Overview => "Overview",
         ProjectTab.WorkItems => "Work Items",
+        ProjectTab.Prototypes => "Prototypes",
         ProjectTab.Modules => "Modules",
         _ => "Labels",
     };
@@ -29,6 +30,7 @@ public static class ProjectTabs
     {
         ProjectTab.Overview => "",
         ProjectTab.WorkItems => "",
+        ProjectTab.Prototypes => "\uEB41",
         ProjectTab.Modules => "",
         _ => "",
     };
@@ -92,7 +94,7 @@ public sealed class InstantPager : IPager
     public string? CurrentId(AppModel model) => anchor ?? (model.ProjectDraft is not null ? AppModel.DraftId : model.SpaceId);
 }
 
-public sealed class AppModel : INotifyPropertyChanged
+public sealed partial class AppModel : INotifyPropertyChanged
 {
     public const string DraftId = "new-project";
 
@@ -167,6 +169,7 @@ public sealed class AppModel : INotifyPropertyChanged
         set
         {
             if (!Set(ref destination, value)) return;
+            OpenPrototypeId = null;
             SelectedTaskId = null;
             AddingTaskInLaneId = null;
             ClearFilters();
@@ -187,6 +190,7 @@ public sealed class AppModel : INotifyPropertyChanged
         set
         {
             if (!Set(ref projectTab, value)) return;
+            OpenPrototypeId = null;
             SelectedTaskId = null;
             AddingTaskInLaneId = null;
         }
@@ -501,6 +505,7 @@ public sealed class AppModel : INotifyPropertyChanged
         tasksByLane = Tasks.GroupBy(task => task.LaneId).ToDictionary(group => group.Key, group => group.ToList());
         blockedTaskIds = (Attempt(() => Store.BlockedTaskIds(destination.ProjectId)) ?? new List<string>()).ToHashSet();
         if (selectedTaskId is { } selected && Tasks.All(task => task.Id != selected)) SelectedTaskId = null;
+        ReloadPrototypes();
         Changed(nameof(Tasks));
         Changed(nameof(SelectedTask));
         Changed(nameof(ShowsInspector));
