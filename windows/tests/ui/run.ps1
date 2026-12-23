@@ -63,7 +63,14 @@ function NameOf([string] $selector) {
 }
 function Keys([string] $keys) {
     if ($keys.StartsWith('ctrl+') -and $keys -ne 'ctrl+enter') {
-        Ui send-keys $keys --target 'spacebar-settings' --via send-input | Out-Null
+        # The sidebar is built again when another process writes (the step before often does), and a
+        # target found a moment earlier is then gone: once more after it has settled.
+        try {
+            Ui send-keys $keys --target 'spacebar-settings' --via send-input | Out-Null
+        } catch {
+            Start-Sleep -Milliseconds 1500
+            Ui send-keys $keys --target 'spacebar-settings' --via send-input | Out-Null
+        }
     } else {
         Ui send-keys $keys --via send-input | Out-Null
     }
