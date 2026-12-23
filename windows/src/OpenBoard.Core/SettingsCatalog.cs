@@ -11,6 +11,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
     public const string LanesSection = "Lanes";
     public const string BackupsSection = "Backups";
     public const string MoveDataSection = "Move your data";
+    public const string PrototypesSection = "Prototypes";
     public const string AppIconSection = "App icon";
 
     public bool IsPane => Id == PaneId(Pane);
@@ -136,6 +137,10 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
         "transfer", SettingsTab.Data, "Import or export", MoveDataSection,
         Keywords: "json move copy another computer mac migrate");
 
+    public static readonly SettingEntry PrototypeData = new(
+        "prototypeData", SettingsTab.Data, "Clear prototype data", PrototypesSection,
+        Keywords: "web view webview2 cache stored pages pictures storage delete free space");
+
     public static readonly SettingEntry AppIconLook = new(
         SettingKey.AppIconLook, SettingsTab.Icon, "Look", AppIconSection,
         Keywords: "taskbar icon " + Options<OpenBoard.Core.AppIconLook>(v => v.Title()));
@@ -151,7 +156,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
             Appearance, Accent, Density, TintedOverlays, PageFrame, PageFrameWidth, PageCornerRadius, PageFrameInFullScreen,
             SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning, SidebarShowsUpNext,
             CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowAgents, ShowBacklogColumn, DoneDisplay, DoneWindow,
-            DataFile, AutomaticBackups, LastBackup, Transfer,
+            DataFile, AutomaticBackups, LastBackup, Transfer, PrototypeData,
             AppIconLook, AppIcon,
         })
         .ToList();

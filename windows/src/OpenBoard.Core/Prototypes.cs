@@ -174,6 +174,36 @@ public static class PrototypeSite
         ? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(storePath))!, "WebView")
         : Path.Combine(localAppData, "OpenBoard", "WebView");
 
+    /// A card's picture is at most this many bytes.
+    public const int PictureLimit = 30 * 1024;
+
+    /// Where the cards' pictures are kept, beside the web view's data: a cache, so the folder can
+    /// be deleted at any time, and a prototype's picture is made again when it is next opened.
+    public static string PicturesFolder(string storePath, bool isTest, string localAppData) =>
+        Path.Combine(Path.GetDirectoryName(DataFolder(storePath, isTest, localAppData))!, "PrototypePictures");
+
+    /// The picture of a prototype; null for an id that can't be a file name.
+    public static string? PictureFile(string folder, string prototypeId) =>
+        Host(prototypeId) is null ? null : Path.Combine(folder, prototypeId.ToLowerInvariant() + ".jpg");
+
+    /// A version's folder as one zip file, written whole or not at all.
+    public static void Zip(string folder, string destination)
+    {
+        var part = destination + ".tmp";
+        File.Delete(part);
+        System.IO.Compression.ZipFile.CreateFromDirectory(folder, part);
+        File.Move(part, destination, true);
+    }
+
+    /// Deletes a folder of data that is made again when needed (the web view's, the pictures').
+    /// A missing folder is fine; a file something still holds open throws, and nothing else is lost.
+    public static void Clear(string folder)
+    {
+        if (!Directory.Exists(folder)) return;
+        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
+        Directory.Delete(folder, recursive: true);
+    }
+
     /// The file of a run folder a version's path names, or null when the path would leave the
     /// folder (the core never stores such a path; this is the second lock).
     public static string? FileIn(string folder, string path)
@@ -489,6 +519,10 @@ public sealed partial class AppModel
     /// How many prototypes a project has, for the sidebar; read once until the data changes.
     public int PrototypeCount(string projectId) => PrototypesOf(projectId).Count;
 
+    /// The prototypes that say this work item is theirs, for the item's Links.
+    public IReadOnlyList<Prototype> PrototypesFor(TaskItem task) =>
+        PrototypesOf(task.ProjectId).Where(prototype => prototype.TaskId == task.Id).ToList();
+
     private IReadOnlyList<Prototype> PrototypesOf(string projectId)
     {
         if (projectId == destination.ProjectId) return Prototypes;
@@ -520,8 +554,30 @@ public sealed partial class AppModel
     {
         Destination = Destination.Project(prototype.ProjectId);
         ProjectTab = ProjectTab.Prototypes;
+        // The page takes the room: a work item's panel it was opened from closes.
+        SelectedTaskId = null;
         PrototypeOpens++;
         OpenPrototypeId = prototype.Id;
+    }
+
+    /// More › New work item from this: the new work item sheet, written about the prototype. The
+    /// item links to the prototype once it is made (<see cref="LinkPrototype"/>).
+    public void BeginTaskFromPrototype(Prototype prototype)
+    {
+        BeginNewTask();
+        if (TaskDraft is not { EditingTaskId: null } draft || draft.ProjectId != prototype.ProjectId) return;
+        var id = Identifier(prototype);
+        draft.Title = prototype.Name;
+        draft.Notes = $"Build what the prototype **{id} {prototype.Name}** shows.\n\n"
+            + $"Its brief (the approved version's files, the picked variant, the tweak values, and the comments): `openboard prototype-handoff {id}`";
+        draft.PrototypeId = prototype.Id;
+    }
+
+    /// A work item made from a prototype becomes the prototype's work item, unless it has one.
+    private void LinkPrototype(TaskDraft draft, TaskItem task)
+    {
+        if (draft.PrototypeId is not { } id) return;
+        if (Attempt(() => Store.Prototype(id)) is { TaskId: null }) Attempt(() => { Store.SetPrototypeTask(id, task.Id); });
     }
 
     /// After the app itself changed a prototype (a comment, its state, its errors): the list

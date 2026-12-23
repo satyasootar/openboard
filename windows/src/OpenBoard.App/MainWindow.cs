@@ -974,6 +974,8 @@ public sealed class MainWindow : Window
 
     public void ReloadPrototype() => projectView.ReloadPrototype();
 
+    public Task<string> ClearPrototypeData() => projectView.ClearPrototypeData();
+
     public void ShowShortcuts()
     {
         var body = Ui.Column(12);

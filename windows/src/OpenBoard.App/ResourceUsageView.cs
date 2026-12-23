@@ -35,6 +35,13 @@ internal static class ResourceUsageView
                     rows.Children.Add(Ui.Text($"{project.Name} · Screenshots {Size(images)} · Board data estimate {Size(estimate)}", 13)
                         .Id($"resource-project-{project.Key}"));
                 }
+                // Prototypes: their files beside the store (in local data above), and what the web view and the cards keep elsewhere.
+                var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                var launch = Program.Launch;
+                var files = model.Store.Projects(includeArchived: true).Sum(project => model.Store.PrototypesSize(project.Id));
+                var kept = await Task.Run(() => ResourceUsage.DirectoryBytes(PrototypeSite.DataFolder(launch.StorePath, launch.IsTest, local))
+                    + ResourceUsage.DirectoryBytes(PrototypePictures.Folder(launch)));
+                rows.Children.Add(Ui.Text($"Prototypes · Files {Size(files)} · Web view data and card pictures {Size(kept)}", 13).Id("resource-prototypes"));
                 rows.Children.Add(Ui.Text("Board data estimates use exported JSON sizes. The database, backups, and shared files are included once in local data.", 12, null, Ui.TextSecondary));
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or CoreException)

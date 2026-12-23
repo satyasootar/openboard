@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (158 feature rows; a cell's first
+Counts generated mechanically from the tables below (160 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 42 | 158 |
-| Windows | 110 | 29 | 19 | 158 |
-| Linux | 32 | 51 | 75 | 158 |
+| macOS | 102 | 14 | 44 | 160 |
+| Windows | 114 | 27 | 19 | 160 |
+| Linux | 32 | 51 | 77 | 160 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -273,7 +273,7 @@ built. The core keeps them (`core/src/prototype.rs`), so the command and MCP hav
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Prototypes tab: a project's prototypes as cards with state, version, open comments, errors of the last run, and who made it | ❌ GUI · ✅ CLI and MCP | ◐ no picture of the page on the card | ❌ GUI · ✅ CLI and MCP |
+| Prototypes tab: a project's prototypes as cards with state, version, open comments, errors of the last run, and who made it | ❌ GUI · ✅ CLI and MCP | ✅ with a picture of the page as it was last opened (a cache, 30 KB each at most) | ❌ GUI · ✅ CLI and MCP |
 | A prototype runs inside the app, shut in: its own address and stored data, no network, no new windows, downloads, or permissions | ❌ | ✅ WebView2, made on the first open, one reused for all, suspended off the page and closed a minute after it is left | ❌ |
 | Prototype toolbar: Reload, Desktop / Tablet / Mobile width, Page and Code (the version's files, read-only, in the syntax colors) | ❌ | ✅ also says when a newer version was saved and what the page was refused | ❌ |
 | ⌘K / Ctrl+K finds prototypes of every project by name or id | ❌ | ✅ | ❌ |
@@ -282,7 +282,9 @@ built. The core keeps them (`core/src/prototype.rs`), so the command and MCP hav
 | JavaScript errors of a prototype's last run: a marker on its page and card, and agents read them | ❌ | ✅ also files that did not load | ❌ |
 | Prototype tweaks: the knobs of its `tweaks.json` (number, color, switch, choice) move the running page; where they are left is saved and agents read it | ❌ GUI · ✅ CLI and MCP (read the values) | ✅ | ❌ GUI · ✅ CLI and MCP (read the values) |
 | Prototype variants: up to three takes (A, B, C) on a version, switched on the page, one picked to go on with | ❌ GUI · ✅ CLI and MCP (save a variant, read the pick) | ✅ | ❌ GUI · ✅ CLI and MCP (save a variant, read the pick) |
-| Prototype linked to a work item | ❌ GUI · ✅ CLI and MCP | ◐ from the prototype's page; the work item's panel doesn't show it | ❌ GUI · ✅ CLI and MCP |
+| Prototype hand-off: the approved version's files, picked variant, tweak values, comments, and work item in one call for the agent that builds it | ❌ GUI · ✅ CLI and MCP | ✅ More › Copy hand-off command; the call itself is the command's and MCP's | ❌ GUI · ✅ CLI and MCP |
+| Prototype extras: Save as zip, Show folder, Open in browser, New work item from this, Clear the page's stored data, and Settings › Clear prototype data | ❌ | ✅ | ❌ |
+| Prototype linked to a work item | ❌ GUI · ✅ CLI and MCP | ✅ set on the prototype's page; the work item's Links show it and open it | ❌ GUI · ✅ CLI and MCP |
 
 ## Appendix A — Core capabilities with no (or CLI-only) GUI surface
 

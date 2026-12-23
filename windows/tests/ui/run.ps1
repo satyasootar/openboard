@@ -1160,6 +1160,13 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'prototype-link-save'
         Wait 'prototype-task'
         if (-not (Agent prototype WEB-P1).task) { throw 'The prototype has no work item in the store' }
+        # The work item shows its prototype under Links, and that opens it again.
+        Invoke-Ui 'prototype-task'
+        Wait 'panel-prototype-1'
+        Shot 'panel-prototype'
+        Invoke-Ui 'panel-prototype-1'
+        Wait 'prototype-viewer'
+        Gone 'task-panel'
         Invoke-Ui 'prototype-back'
         Wait 'prototype-card-1'
     }
@@ -1200,6 +1207,54 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'prototype-variant' -Screen
         Invoke-Ui 'prototype-back'
         Wait 'prototype-card-1'
+    }
+
+    Step 'prototypes: the card picture, hand off, a work item from it, and a zip' {
+        Invoke-Ui 'prototype-card-1'
+        Wait 'prototype-viewer'
+        # Opening it takes its picture for the card: one small JPEG in a cache folder.
+        $pictures = Join-Path $folder 'PrototypePictures'
+        for ($try = 0; $try -lt 50 -and -not (Get-ChildItem $pictures -Filter *.jpg -ErrorAction SilentlyContinue); $try++) { Start-Sleep -Milliseconds 200 }
+        $picture = Get-ChildItem $pictures -Filter *.jpg -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $picture) { throw 'Opening the prototype took no picture for its card' }
+        if ($picture.Length -gt 30720) { throw "The card's picture is $($picture.Length) bytes" }
+
+        # Hand off: refused until the user approves, then the brief for building it.
+        try { Agent prototype-handoff WEB-P1 | Out-Null; $refused = $false } catch { $refused = $true }
+        if (-not $refused) { throw 'A prototype in review was handed off' }
+        Invoke-Ui 'prototype-state'
+        Invoke-Ui 'prototype-state-approved'
+        Start-Sleep -Milliseconds 600
+        $brief = Agent prototype-handoff WEB-P1
+        if ($brief.version -ne 3 -or $brief.variant -ne 'B' -or $brief.tweaks.Dense -ne $true -or @($brief.files).Count -lt 3) {
+            throw "The hand-off answered $($brief | ConvertTo-Json -Compress -Depth 4)"
+        }
+        Invoke-Ui 'prototype-more'
+        Shot 'prototype-more' -Screen
+        Invoke-Ui 'prototype-menu-handoff'
+        Wait 'prototype-handoff'
+
+        # Save as zip (the test's file picker answers), with the version's files in it.
+        Invoke-Ui 'prototype-more'
+        Invoke-Ui 'prototype-menu-zip'
+        $zip = [IO.Path]::ChangeExtension($env:APP_PICK_FILE, '.zip')
+        for ($try = 0; $try -lt 50 -and -not (Test-Path $zip); $try++) { Start-Sleep -Milliseconds 200 }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+        try { $names = @($archive.Entries | ForEach-Object FullName) } finally { $archive.Dispose() }
+        if ($names -notcontains 'index.html' -or $names -notcontains 'tweaks.json') { throw "The zip holds: $($names -join ', ')" }
+
+        # New work item from this: the sheet opens about the prototype.
+        Invoke-Ui 'prototype-more'
+        Invoke-Ui 'prototype-menu-task'
+        Wait 'task-sheet'
+        Shot 'prototype-work-item' -Screen
+        Keys 'ctrl+enter'
+        Gone 'task-sheet'
+        if (-not (@(Agent tasks WEB) | Where-Object title -eq 'Checkout flow')) { throw 'No work item was made from the prototype' }
+        Invoke-Ui 'prototype-back'
+        Wait 'prototype-card-1'
+        Shot 'prototypes-with-picture'
     }
 
     Step 'search palette' {

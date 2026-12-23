@@ -40,6 +40,30 @@ public static class DataTransfer
         }
     }
 
+    /// A prototype's files as one zip, where the user says.
+    public static async Task SaveZip(MainWindow shell, string name, string folder)
+    {
+        string? path = TestFile(shell) is { } test ? Path.ChangeExtension(test, ".zip") : null;
+        if (path is null)
+        {
+            var picker = new FileSavePicker { SuggestedFileName = Clean(name), SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+            picker.FileTypeChoices.Add("Zip", new List<string> { ".zip" });
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(shell));
+            var file = await picker.PickSaveFileAsync();
+            path = file?.Path;
+        }
+        if (path is null) return;
+        try
+        {
+            await Task.Run(() => PrototypeSite.Zip(folder, path));
+            shell.Model.Toasts.Show(new Toast { Id = "prototype-zip", Title = "Saved as zip", Text = path });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            shell.ShowError(error.Message);
+        }
+    }
+
     private static string Clean(string name) =>
         string.Concat(name.Select(character => Path.GetInvalidFileNameChars().Contains(character) ? '-' : character));
 

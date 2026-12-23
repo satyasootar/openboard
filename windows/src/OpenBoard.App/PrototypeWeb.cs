@@ -235,9 +235,11 @@ public sealed class PrototypeWeb
     }
 
     /// Loads a version of a prototype from its first page: opening it, Reload, another version.
-    public async Task Show(Prototype prototype, long version, string variant)
+    /// <param name="picture">Where to keep a picture of the page for its card; null takes none.</param>
+    public async Task Show(Prototype prototype, long version, string variant, string? picture = null)
     {
         var load = ++loads;
+        pictureFile = picture;
         var watch = Stopwatch.StartNew();
         Shown = (prototype.Id, version, variant);
         IsLoaded = false;
@@ -410,6 +412,8 @@ public sealed class PrototypeWeb
             {
                 started = null;
                 Program.Log($"PROTOTYPE opened in {load.Watch.ElapsedMilliseconds} ms{(load.First ? " (first open, with the web view's start)" : "")}");
+                // Of the first screen only, not of each page gone to after it.
+                TakePictureSoon();
             }
             Changed?.Invoke();
         };
@@ -519,6 +523,37 @@ public sealed class PrototypeWeb
         started = null;
         IsLoaded = false;
         errorsSettle.Stop();
+    }
+
+    private string? pictureFile;
+
+    private void TakePictureSoon() => _ = TakePicture(loads);
+
+    private async Task TakePicture(int load)
+    {
+        if (pictureFile is not { } file) return;
+        // Once the page has drawn itself.
+        await Task.Delay(700);
+        if (load != loads || !IsLoaded || commenting || host.Visibility != Visibility.Visible
+            || view is not { IsLoaded: true, CoreWebView2: { } core }) return;
+        try
+        {
+            // The card shows it the next time the list is drawn.
+            await PrototypePictures.Save(core, file);
+        }
+        catch (Exception error) when (IsBrowserError(error))
+        {
+            // No picture this time: the card keeps the one it had.
+        }
+    }
+
+    /// Settings › Clear prototype data, while a web view is there: everything every page kept and
+    /// the browser's cache. False when there is no web view, and the folder itself can go.
+    public async Task<bool> ClearAllData()
+    {
+        if (view?.CoreWebView2 is not { } core) return false;
+        await core.Profile.ClearBrowsingDataAsync();
+        return true;
     }
 
     private static async Task Protocol(CoreWebView2 core, string method, string parameters)

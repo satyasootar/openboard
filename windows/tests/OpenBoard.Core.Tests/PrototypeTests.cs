@@ -239,6 +239,63 @@ public sealed class PrototypeTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void APrototypeIsSavedAsAZipItsPicturesAreACacheAndAWorkItemMadeFromItLinksToIt()
+    {
+        // (the work item's side of the link is checked at the end)
+        using var temp = new TempStore();
+        var web = temp.Store.CreateProject("Website");
+        var made = temp.Store.CreatePrototype(web.Id, "Checkout", Three());
+
+        // The zip holds the version's files under their own paths, and saving again replaces it.
+        var zip = Path.Combine(temp.Folder, "checkout.zip");
+        for (var round = 0; round < 2; round++) PrototypeSite.Zip(temp.Store.PrototypeFolder(made.Id), zip);
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(zip))
+        {
+            Assert.Equal(["app.js", "index.html", "style.css"], archive.Entries.Select(entry => entry.FullName).Order());
+        }
+        Assert.False(File.Exists(zip + ".tmp"));
+
+        // Pictures sit beside the web view's data, never beside the real store, one file per prototype.
+        var pictures = PrototypeSite.PicturesFolder(@"C:\Users\me\AppData\Roaming\OpenBoard\OpenBoard.sqlite", false, @"C:\Users\me\AppData\Local");
+        Assert.Equal(@"C:\Users\me\AppData\Local\OpenBoard\PrototypePictures", pictures);
+        Assert.Equal(Path.Combine(temp.Folder, "PrototypePictures"), PrototypeSite.PicturesFolder(temp.Path, true, @"C:\Users\me\AppData\Local"));
+        Assert.Equal(Path.Combine(pictures, made.Id.ToLowerInvariant() + ".jpg"), PrototypeSite.PictureFile(pictures, made.Id));
+        Assert.Null(PrototypeSite.PictureFile(pictures, @"..\outside"));
+        // The cache goes in one call, read-only files and a missing folder included.
+        var cache = Path.Combine(temp.Folder, "PrototypePictures");
+        Directory.CreateDirectory(Path.Combine(cache, "deep"));
+        File.WriteAllText(Path.Combine(cache, "deep", "one.jpg"), "picture");
+        File.SetAttributes(Path.Combine(cache, "deep", "one.jpg"), FileAttributes.ReadOnly);
+        PrototypeSite.Clear(cache);
+        PrototypeSite.Clear(cache);
+        Assert.False(Directory.Exists(cache));
+
+        // New work item from this: the sheet is written about the prototype, and the item it makes is the prototype's.
+        var model = temp.Model();
+        model.Reload();
+        model.Destination = Destination.Project(web.Id);
+        model.BeginTaskFromPrototype(model.Prototypes.Single());
+        var draft = Assert.IsType<TaskDraft>(model.TaskDraft);
+        Assert.Equal(("Checkout", made.Id), (draft.Title, draft.PrototypeId));
+        Assert.Contains("openboard prototype-handoff WEB-P1", draft.Notes);
+        Assert.True(model.Create(draft));
+        var item = Assert.Single(model.Tasks, task => task.Title == "Checkout");
+        Assert.Equal(item.Id, model.Prototypes.Single().TaskId);
+        // A second item made from it leaves the first as the prototype's.
+        model.BeginTaskFromPrototype(model.Prototypes.Single());
+        Assert.True(model.Create(model.TaskDraft! with { Title = "Checkout, part two" }));
+        Assert.Equal(item.Id, model.Prototypes.Single().TaskId);
+        // The work item's Links show it, and no other item's.
+        Assert.Equal("Checkout", Assert.Single(model.PrototypesFor(item)).Name);
+        Assert.Empty(model.PrototypesFor(model.Tasks.Single(task => task.Title == "Checkout, part two")));
+        // Opening it from the item's panel closes the panel.
+        model.Open(item);
+        model.ShowPrototype(model.PrototypesFor(item).Single());
+        Assert.Null(model.SelectedTaskId);
+        Assert.True(model.ShowsPrototype);
+    }
+
+    [Fact]
     public void WhatAPageSendsIsReadAsAStrangersText()
     {
         Assert.Equal(new PageMessage(PageMessage.Escape), PageMessage.Read("{\"kind\":\"escape\",\"more\":[1,2]}"));

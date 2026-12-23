@@ -20,6 +20,8 @@ public sealed partial class ProjectView
     private readonly Border prototypeNotice = new();
     private readonly Grid prototypeBody = new();
     private readonly Border prototypeCodeHost = new();
+    private readonly Border prototypeLoading = new();
+    private int prototypeLoadedOpen = -1;
     private string? prototypeCodeKey;
     private Button? prototypeReload;
     private Button? prototypeMore;
@@ -54,7 +56,12 @@ public sealed partial class ProjectView
             description = Ui.Text(prototype.Description, 13, null, Ui.TextSecondary, wrap: true);
             description.MaxLines = 2;
         }
+        // The page as it looked when it was last opened; a prototype never opened has none yet.
+        Border? picture = PrototypePictures.Of(shell.Launch, prototype.Id) is { } image
+            ? new Border { Child = image, Height = 132, CornerRadius = new CornerRadius(4), Background = Ui.SubtleSecondary, BorderBrush = Ui.CardStroke, BorderThickness = new Thickness(1) }
+            : null;
         var column = Ui.Column(8,
+            picture,
             Ui.Columns("auto,*,auto", Ui.Icon(ProjectTab.Prototypes.Glyph(), 16, Ui.TextSecondary).Margin(0, 0, 8, 0), name, StateChip(prototype).Margin(8, 0, 0, 0)),
             description,
             Ui.Caption(string.Join(" \u00B7 ", facts)),
@@ -108,10 +115,67 @@ public sealed partial class ProjectView
             {
                 menu.Items.Add(Ui.Item($"Unlink {Model.Identifier(task)}", () => SetPrototypeTask(prototype, null), "\uE711", "prototype-menu-unlink"));
             }
+            menu.Items.Add(Ui.Item("New work item from this\u2026", () => Model.BeginTaskFromPrototype(prototype), "\uE710", "prototype-menu-task"));
+            // The brief for building it is the agent's to read; this is the command that gives it.
+            menu.Items.Add(Ui.Item("Copy hand-off command", () => CopyHandOff(prototype), "\uE8C8", "prototype-menu-handoff", enabled: prototype.State == "approved"));
+            menu.Items.Add(Ui.Separator());
+            menu.Items.Add(Ui.Item("Save as zip\u2026", () => WithPrototypeFolder(prototype, folder => _ = DataTransfer.SaveZip(shell, $"{Model.Identifier(prototype)} {prototype.Name}", folder)), "\uE74E", "prototype-menu-zip"));
+            menu.Items.Add(Ui.Item("Show folder", () => WithPrototypeFolder(prototype, folder => Explorer.Select(Path.Combine(folder, "index.html"))), "\uE838", "prototype-menu-folder"));
+            // Outside the app nothing holds the page in: the browser lets it reach the network.
+            menu.Items.Add(Ui.Item("Open in browser", () => WithPrototypeFolder(prototype, folder =>
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(folder, "index.html")) { UseShellExecute = true })), "\uE774", "prototype-menu-browser"));
         }
         menu.Items.Add(Ui.Separator());
         menu.Items.Add(Ui.Item("Archive", () => ArchivePrototype(prototype), "\uE7B8", "prototype-menu-archive"));
         return menu;
+    }
+
+    /// The folder of the version on screen, for the actions that leave the app with it.
+    private void WithPrototypeFolder(Prototype prototype, Action<string> action)
+    {
+        var shown = ShownOf(prototype);
+        if (Model.Attempt(() => Model.Store.PrototypeFolder(prototype.Id, shown.Version, shown.Variant)) is not { } folder) return;
+        try
+        {
+            action(folder);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            shell.ShowError(error.Message);
+        }
+    }
+
+    private void CopyHandOff(Prototype prototype)
+    {
+        var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        package.SetText($"openboard prototype-handoff {Model.Identifier(prototype)}");
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+        Model.Toasts.Show(new Toast
+        {
+            Id = "prototype-handoff",
+            Title = "Hand-off command copied",
+            Text = "Give it to your agent: it answers with the approved version's files, the picked variant, the tweak values, the comments, and the work item.",
+        });
+    }
+
+    /// Settings › Clear prototype data: what the pages stored, the web view's cache, and the cards' pictures.
+    public async Task<string> ClearPrototypeData()
+    {
+        var launch = shell.Launch;
+        try
+        {
+            if (prototypeWeb is null || !await prototypeWeb.ClearAllData())
+            {
+                PrototypeSite.Clear(PrototypeSite.DataFolder(launch.StorePath, launch.IsTest, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)));
+            }
+            PrototypeSite.Clear(PrototypePictures.Folder(launch));
+            Model.PrototypesChanged();
+            return "Cleared.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            return "Some of it is in use right now. Try again in a moment.";
+        }
     }
 
     /// Archiving hides it and keeps everything; the toast takes it back, and so does `openboard prototype-restore`.
@@ -143,7 +207,9 @@ public sealed partial class ProjectView
             prototypeWeb = new PrototypeWeb(shell);
             prototypeWeb.Changed += () =>
             {
-                if (Model.OpenPrototype is { } open && ReferenceEquals(content.Content, prototypePage)) RenderPrototypeNotice(open);
+                if (Model.OpenPrototype is not { } open || !ReferenceEquals(content.Content, prototypePage)) return;
+                RenderPrototypeNotice(open);
+                RenderPrototypeLoading(open);
             };
             // Esc in the page gives the keyboard back to the toolbar.
             prototypeWeb.Escaped += () => prototypeReload?.Focus(FocusState.Keyboard);
@@ -179,7 +245,7 @@ public sealed partial class ProjectView
             }
             web.Commenting = false;
             web.SetWidth(prototypeWidth.Pixels());
-            _ = web.Show(prototype, prototype.Version, variant);
+            _ = web.Show(prototype, prototype.Version, variant, PrototypePictures.File(shell.Launch, prototype.Id));
         }
         RenderPrototypeBar(prototype);
         RenderPrototypeNotice(prototype);
@@ -269,11 +335,21 @@ public sealed partial class ProjectView
         if (Model.OpenPrototype is { } open && prototypeWeb is not null) ReloadPrototype(open);
     }
 
+    /// The version and variant on screen again, from the first screen.
     private void ReloadPrototype(Prototype prototype)
     {
-        // The newest there is now: a version an agent saved meanwhile shows with this.
         var current = Model.OpenPrototype ?? prototype;
-        _ = prototypeWeb!.Show(current, current.Version, current.Variant.Length > 0 ? current.Variant : "A");
+        var shown = ShownOf(current);
+        // The card's picture is of the newest version only.
+        _ = prototypeWeb!.Show(current, shown.Version, shown.Variant, shown.Version == current.Version ? PrototypePictures.File(shell.Launch, current.Id) : null);
+        RedrawPrototype();
+    }
+
+    /// The newest version there is now, in the variant picked of it: what a new open shows.
+    private void ShowNewestPrototype(Prototype prototype)
+    {
+        var current = Model.OpenPrototype ?? prototype;
+        _ = prototypeWeb!.Show(current, current.Version, current.Variant.Length > 0 ? current.Variant : "A", PrototypePictures.File(shell.Launch, current.Id));
         prototypeCodeFile = null;
         RedrawPrototype();
     }
@@ -303,7 +379,7 @@ public sealed partial class ProjectView
         else if (web.Shown is { } shown && shown.Id == prototype.Id && shown.Version < prototype.Version)
         {
             text = $"Version {prototype.Version} was saved. This is version {shown.Version}.";
-            action = Ui.Button($"Show version {prototype.Version}", () => ReloadPrototype(prototype), accent: true).Id("prototype-notice-newer");
+            action = Ui.Button($"Show version {prototype.Version}", () => ShowNewestPrototype(prototype), accent: true).Id("prototype-notice-newer");
         }
         else if (web.Refused > 0)
         {
@@ -338,6 +414,7 @@ public sealed partial class ProjectView
             prototypeBody.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             prototypeBody.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             prototypeBody.Children.Add(web.Element);
+            prototypeBody.Children.Add(prototypeLoading);
             prototypeBody.Children.Add(prototypeCodeHost);
             prototypeBody.Children.Add(CommentsPane());
         }
@@ -357,7 +434,37 @@ public sealed partial class ProjectView
             if (key != prototypeCodeKey || prototypeCodeHost.Child is null) prototypeCodeHost.Child = PrototypeCode(prototype);
             prototypeCodeKey = key;
         }
+        RenderPrototypeLoading(prototype);
         RenderComments(prototype);
+    }
+
+    /// Until the page is there (the first open also starts the web view), its place shows the
+    /// card's picture under a moving bar, so a click on a card is answered at once.
+    private void RenderPrototypeLoading(Prototype prototype)
+    {
+        var web = prototypeWeb!;
+        // Only until an open's first screen is there: Reload and another version or variant swap
+        // the page in a moment, and a picture between them would only flicker.
+        if (web.IsLoaded) prototypeLoadedOpen = prototypeOpenSeen;
+        var loading = prototypeMode == PrototypeMode.Page && !web.IsLoaded && web.Problem is null && prototypeLoadedOpen != prototypeOpenSeen;
+        if (!loading)
+        {
+            prototypeLoading.Visibility = Visibility.Collapsed;
+            prototypeLoading.Child = null;
+            return;
+        }
+        prototypeLoading.Background = Ui.Layer;
+        prototypeLoading.Visibility = Visibility.Visible;
+        if (prototypeLoading.Child is not null && prototypeLoading.Tag as string == prototype.Id) return;
+        prototypeLoading.Tag = prototype.Id;
+        var picture = PrototypePictures.Of(shell.Launch, prototype.Id);
+        if (picture is not null) picture.Stretch = Stretch.Uniform;
+        var bar = new ProgressBar { IsIndeterminate = true, VerticalAlignment = VerticalAlignment.Top };
+        AutomationProperties.SetName(bar, "Loading the page");
+        var layers = new Grid();
+        if (picture is not null) layers.Children.Add(picture);
+        layers.Children.Add(bar);
+        prototypeLoading.Child = layers;
     }
 
     /// The files of the version shown: their names on the left, the text of one on the right.

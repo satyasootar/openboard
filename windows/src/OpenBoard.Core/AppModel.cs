@@ -51,6 +51,8 @@ public sealed record TaskDraft
     public string? DueDate { get; set; }
     public string? ModuleId { get; set; }
     public string? EditingTaskId { get; set; }
+    /// The prototype this new item was started from (More › New work item from this).
+    public string? PrototypeId { get; set; }
 
     public static TaskDraft Editing(TaskItem task) => new()
     {
@@ -1346,6 +1348,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         };
         Attempt(() => Store.UpdateTask(edited));
         if (draft.LabelIds.Count > 0) Attempt(() => Store.SetTaskLabels(task.Id, draft.LabelIds));
+        LinkPrototype(draft, task);
         ReloadTasks();
         return true;
     }
