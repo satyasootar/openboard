@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (143 feature rows; a cell's first
+Counts generated mechanically from the tables below (146 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 27 | 143 |
-| Windows | 96 | 28 | 19 | 143 |
-| Linux | 32 | 51 | 60 | 143 |
+| macOS | 102 | 14 | 30 | 146 |
+| Windows | 99 | 28 | 19 | 146 |
+| Linux | 32 | 51 | 63 | 146 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -63,7 +63,7 @@ Headline gaps:
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
 | Single main window, custom chrome | ✅ hidden titlebar, traffic lights over sidebar | ✅ tall titlebar with menu bar and search button | ◐ hidden titlebar; only the sidebar top drags the window (own colored window-control dots, hidden with the sidebar) |
-| Sidebar resize by dragging its edge | ✅ 210–320pt, persisted | ✅ 210–320pt, persisted on release | ❌ fixed 240px minimum, no handle |
+| Sidebar resize by dragging its edge | ✅ 210–320pt, persisted | ✅ 240–320px, persisted on release | ❌ fixed 240px minimum, no handle |
 | Hide/show sidebar | ✅ ⌘S, animated | ✅ Ctrl+S, animated | ✅ Ctrl+S, not animated; below 1100px it also hides while a task is open |
 | Peek sidebar from the left edge when hidden | ✅ 6pt strip, 350ms grace | ✅ 8pt strip, closes as the pointer leaves (no grace) | ❌ |
 | Page frame (rounded card inset around the page) | ✅ width/corner/full-screen options | ✅ same options, Ctrl+Alt+F | ◐ fixed card (12px corners, 8px inset, none on the left beside the sidebar), always on; no options or shortcut |
@@ -81,7 +81,7 @@ Headline gaps:
 |---|---|---|---|
 | Create project | ✅ draft page slid in past last project | ✅ draft page slid in past last project | ◐ modal form |
 | Suggested/derived project key while typing | ✅ live suggestion + "Tasks show as KEY-1" preview | ◐ suggestion placeholder + live hint; key box takes 10 chars, core refuses over 5 on Create | ◐ no live suggestion; empty key derived by core at create; field capped at 5 chars |
-| Rename project inline | ✅ double-click title, ⌃⌘R, menu | ◐ sidebar header only (not page header) | ◐ project form only |
+| Rename project inline | ✅ double-click title, ⌃⌘R, menu | ◐ sidebar header only, from the project menu's Rename (no double-click; not on the page header) | ◐ project form only |
 | One project menu everywhere | ◐ identical from title, sidebar, dots, list, menu bar; Home tiles have none | ✅ same from sidebar header, dots, Home tiles, list (page header has none) | ◐ shorter menu (no Rename, New Module, Manage Projects; adds Move left/right); page-header ⋯ and dot right-click only; Home tiles have none |
 | Manage projects (list, reorder, archive/restore, delete) | ✅ sheet, drag reorder | ◐ ↑↓ reorder, no drag | ◐ no manage page; restore only inside Settings |
 | Archive / restore project | ✅ | ✅ | ◐ restore via Settings list only |
@@ -179,6 +179,9 @@ Headline gaps:
 | Pin task/module to sidebar + reorder pins | ✅ drag reorder | ✅ native drag + Move up/down | ◐ Move up/down via context menu only |
 | Progress ring on sidebar modules (Done, then each In Progress lane) | ✅ pinned modules too; numbers in the tooltip | ✅ pinned modules too; numbers in the tooltip | ✅ pinned modules too; numbers in the tooltip |
 | Foldable sidebar sections (Pinned/Modules/Labels) | ✅ remembered globally by name | ✅ remembered globally by key | ❌ sections always expanded |
+| Counts on the sidebar's page rows (open and overdue work items, modules, labels; open items per label) | ❌ | ✅ | ❌ |
+| Progress by lane in the sidebar (a bar by status, a row per lane that shows that lane in Work Items) | ❌ | ✅ a Lane filter chip in the Work Items header takes it off | ❌ |
+| Up next card in the sidebar (the item an agent is working on, else the top To Do item) | ❌ | ✅ can be turned off in Settings › Sidebar | ❌ |
 | Cycles tab/page/picker/pins | ❌ | ❌ | ❌ (core store CRUD exists, no CLI either; see Appendix A) |
 
 ## 7. Search & command palette (⌘K / Ctrl+K)
@@ -323,7 +326,7 @@ binary on all three platforms, and the GUIs above simply don't expose them.
 8. **Drag-to-reorder projects does not exist** — Manage Projects uses ↑↓ buttons; dots have no drag handlers (§3.9 wrong; §15.2's Windows column says only Ctrl+Alt+P).
 9. The New Project key box allows 10 chars with casing only (core validates ≤5 alphanumerics on submit); the hint reads `KEY-12`, not `KEY-1`.
 10. Theme swatch pages are **unlabelled** chevron cycles; "No color" exists only on page 3.
-11. Page-header icon-click and name-double-click rename are **not wired** there; both gestures exist only on the sidebar header.
+11. Page-header icon-click and name-double-click rename are **not wired** there. The sidebar header has the icon click; its name is a button that opens the project list, and Rename is in the project menu.
 12. Overview has **no stat tiles at all** (a Progress card with open/in-progress captions; Overdue only as a heading in the Due dates card), and the Overview labels card has **no per-label progress** (progress lives on the Labels tab).
 13. Lane width clamp is **240–380**, not 240–300.
 14. Card titles wrap to **4 lines**, not 3; the "glass" card style is a translucent brush labelled Acrylic, translucent only in dark mode — **no `AcrylicBrush` is used anywhere**.
