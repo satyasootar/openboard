@@ -433,7 +433,20 @@ foreach ($theme in @('light', 'dark')) {
         if ($dated.start -ne $start) { throw "start is $($dated.start)" }
         Wait "gantt-row-$($dated.id)" 5000
         Wait 'gantt-unscheduled'
+        Wait 'gantt-count'
+        $duration = Ui get-property "gantt-duration-$($dated.id)" --property Name
+        if ($duration -notmatch '8 days') { throw "expected a duration of 8 days, got: $duration" }
         Shot 'gantt'
+        # The three scales draw the same rows; the choice is kept per project.
+        Invoke-Ui 'gantt-scale-month'
+        Wait "gantt-bar-$($dated.id)"
+        Shot 'gantt-month'
+        Invoke-Ui 'gantt-scale-quarter'
+        Wait "gantt-bar-$($dated.id)"
+        Shot 'gantt-quarter'
+        Invoke-Ui 'gantt-scale-week'
+        Invoke-Ui 'gantt-today'
+        Wait "gantt-row-$($dated.id)"
         Invoke-Ui 'view-kanban'
         Wait 'board'
     }

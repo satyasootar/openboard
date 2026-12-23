@@ -268,24 +268,35 @@ public sealed partial class ProjectView
     private FrameworkElement ViewSwitcher()
     {
         var current = Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban);
+        return Segments("view-switcher", "View", WorkLayouts.All.Select(layout => new Segment(
+            $"view-{AppSettings.RawValue(layout)}", $"{layout.Title()} view", $"{layout.Title()} ({layout.Shortcut()})",
+            ViewIcon(layout, layout == current ? Ui.TextPrimary : Ui.TextSecondary), layout == current,
+            () => Settings.Set(SettingKey.WorkLayout, layout))));
+    }
+
+    private sealed record Segment(string Id, string Name, string Tip, UIElement Content, bool Current, Action Click);
+
+    /// Buttons drawn as one control, of which the current one is filled: the view switcher, the Gantt's scale.
+    private static Border Segments(string id, string name, IEnumerable<Segment> segments)
+    {
         var group = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        foreach (var layout in WorkLayouts.All)
+        foreach (var segment in segments)
         {
-            var isCurrent = layout == current;
             var button = new Button
             {
-                Content = ViewIcon(layout, isCurrent ? Ui.TextPrimary : Ui.TextSecondary),
+                Content = segment.Content,
                 Padding = new Thickness(8, 5, 8, 5),
                 MinWidth = 32,
                 MinHeight = 26,
                 CornerRadius = new CornerRadius(3),
                 BorderThickness = new Thickness(0),
-                Background = isCurrent ? Ui.SubtleSecondary : Ui.Transparent,
-            }.Id($"view-{AppSettings.RawValue(layout)}", $"{layout.Title()} view");
-            ToolTipService.SetToolTip(button, $"{layout.Title()} ({layout.Shortcut()})");
+                Background = segment.Current ? Ui.SubtleSecondary : Ui.Transparent,
+            }.Id(segment.Id, segment.Name);
+            ToolTipService.SetToolTip(button, segment.Tip);
             // What a screen reader says for the pressed look.
-            if (isCurrent) AutomationProperties.SetItemStatus(button, "Current view");
-            button.Click += (_, _) => Settings.Set(SettingKey.WorkLayout, layout);
+            if (segment.Current) AutomationProperties.SetItemStatus(button, "Current");
+            var click = segment.Click;
+            button.Click += (_, _) => click();
             group.Children.Add(button);
         }
         return new Border
@@ -297,7 +308,7 @@ public sealed partial class ProjectView
             BorderBrush = Ui.CardStroke,
             BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center,
-        }.Id("view-switcher", "View");
+        }.Id(id, name);
     }
 
     /// One button for every filter. Its flyout is built as it opens, so it shows the filters as they are then.

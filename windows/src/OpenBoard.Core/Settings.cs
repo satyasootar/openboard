@@ -19,6 +19,7 @@ public static class SettingKey
     public const string ShowBacklogColumn = "showBacklogColumn";
     public const string DoneDisplay = "doneDisplay";
     public const string WorkLayout = "workLayout";
+    public const string GanttScale = "ganttScale";
     public const string DoneWindow = "doneWindow";
     public const string Swimlanes = "swimlanes";
     public const string LaunchPage = "launchPage";
@@ -74,6 +75,7 @@ public static class BoardSettings
         SettingKey.ShowBacklogColumn,
         SettingKey.DoneDisplay,
         SettingKey.WorkLayout,
+        SettingKey.GanttScale,
         SettingKey.DoneWindow,
         SettingKey.Swimlanes,
         SettingKey.CardStyle,
@@ -319,6 +321,16 @@ public enum LaunchPage { Home, LastProject }
 public enum ModulesView { Cards, List }
 
 public enum WorkLayout { Kanban, List, Gantt }
+
+public static class GanttScales
+{
+    public static string Tip(this GanttScale scale) => scale switch
+    {
+        GanttScale.Week => "A column per day, with week numbers",
+        GanttScale.Month => "A column per week",
+        _ => "A column per month",
+    };
+}
 
 public static class WorkLayouts
 {
