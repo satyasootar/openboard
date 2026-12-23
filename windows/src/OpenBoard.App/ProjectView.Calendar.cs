@@ -40,14 +40,38 @@ public sealed partial class ProjectView
         }
         calendarProjectId = Model.SelectedProject?.Id;
         var layout = Settings.Choice(SettingKey.CalendarLayout, CalendarLayout.Month);
-        var weekends = Settings.Bool(SettingKey.CalendarWeekends);
         var firstDay = CalendarPlanner.FirstDay(Settings.String(SettingKey.CalendarFirstDay));
-        var plan = CalendarPlanner.Plan(Model.Lanes.SelectMany(lane => Model.VisibleTasks(lane)), calendarAnchor, layout, firstDay, weekends);
+        var plan = CalendarPlanner.Plan(Model.Lanes.SelectMany(lane => Model.VisibleTasks(lane)), calendarAnchor, layout, firstDay);
         var culture = CultureInfo.CurrentCulture;
 
         var page = Ui.Column(12).Id("calendar", "Calendar");
         page.Padding = new Thickness(16, 12, 16, 24);
-        page.Children.Add(CalendarToolbar(layout, weekends, today));
+        page.Children.Add(CalendarToolbar(layout, today));
+
+        // The week number, the ids on the bars, and the width of the week column follow the grid's
+        // own width, each time it changes: the page is built before it has a width, and it is not
+        // built again when the window is resized (OB-31).
+        var gutters = new List<ColumnDefinition>();
+        var weekNumbers = new List<(TextBlock Text, int Number)>();
+        var ids = new List<TextBlock>();
+        FrameworkElement WithWeekColumn(FrameworkElement? label, FrameworkElement days)
+        {
+            var row = new Grid();
+            gutters.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(gutters[^1]);
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(new Border { Child = label, BorderBrush = Ui.Divider, BorderThickness = new Thickness(0, 0, 1, label is null ? 0 : 1) });
+            Grid.SetColumn(days, 1);
+            row.Children.Add(days);
+            return row;
+        }
+        void Fit(double width)
+        {
+            var wide = CalendarPlanner.HasRoom(width);
+            foreach (var gutter in gutters) gutter.Width = new GridLength(wide ? 64 : 36);
+            foreach (var (text, number) in weekNumbers) text.Text = CalendarPlanner.WeekLabel(number, wide);
+            foreach (var id in ids) id.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+        }
 
         var names = new Grid();
         foreach (var day in plan.Weeks[0].Days)
@@ -63,16 +87,28 @@ public sealed partial class ProjectView
         weeks.TabFocusNavigation = KeyboardNavigationMode.Once;
         var cells = new Dictionary<DateTime, Control>();
         var named = new HashSet<string>();
-        foreach (var week in plan.Weeks) weeks.Children.Add(CalendarWeekRow(week, plan, layout, weekends, today, cells, named));
+        foreach (var week in plan.Weeks)
+        {
+            // Top right of its cell, on the line of the day numbers.
+            var number = Ui.Text("", 11, FontWeights.Medium, Ui.TextTertiary).Margin(0, 8, 6, 0).Id($"calendar-week-{Day.String(week.Days[0])}", $"Week {week.Number}");
+            number.HorizontalAlignment = HorizontalAlignment.Right;
+            number.VerticalAlignment = VerticalAlignment.Top;
+            weekNumbers.Add((number, week.Number));
+            weeks.Children.Add(WithWeekColumn(number, CalendarWeekRow(week, plan, layout, today, cells, named, ids)));
+        }
         if (calendarFocus is { } wanted && cells.TryGetValue(wanted, out var focused))
             focused.Loaded += (_, _) => focused.Focus(FocusState.Keyboard);
         calendarFocus = null;
-        page.Children.Add(new Border
+        var grid = new Border
         {
-            Child = Ui.Column(0, names, weeks),
+            Child = Ui.Column(0, WithWeekColumn(null, names), weeks),
             BorderBrush = Ui.Divider,
             BorderThickness = new Thickness(1, 1, 0, 0),
-        }.Id("calendar-grid", CalendarPlanner.Title(calendarAnchor, layout, firstDay)));
+        }.Id("calendar-grid", CalendarPlanner.Title(calendarAnchor, layout, firstDay));
+        // The page's width until the grid has its own, so a redraw at the same width doesn't flicker.
+        Fit(scroll.ActualWidth - 32);
+        grid.SizeChanged += (_, e) => Fit(e.NewSize.Width);
+        page.Children.Add(grid);
 
         if (plan.Weeks.All(week => week.Bars.Count == 0) && plan.Unscheduled.Count == 0)
             page.Children.Add(Ui.Caption(Model.HasActiveFilters ? "No work item passes the filters." : "Nothing here yet. Point at a day and press + to add a work item due that day.", Ui.TextTertiary).Id("calendar-empty"));
@@ -88,7 +124,7 @@ public sealed partial class ProjectView
     }
 
     /// The arrows and the month in large type on the left; Today and Options on the right.
-    private FrameworkElement CalendarToolbar(CalendarLayout layout, bool weekends, DateTime today)
+    private FrameworkElement CalendarToolbar(CalendarLayout layout, DateTime today)
     {
         var setting = Settings.String(SettingKey.CalendarFirstDay);
         if (setting is not ("monday" or "sunday" or "saturday")) setting = "";
@@ -105,21 +141,18 @@ public sealed partial class ProjectView
             Ui.Radio("Month", "calendar-layout", layout == CalendarLayout.Month, () => Settings.Set(SettingKey.CalendarLayout, CalendarLayout.Month)).Id("calendar-layout-month"),
             Ui.Radio("Week", "calendar-layout", layout == CalendarLayout.Week, () => Settings.Set(SettingKey.CalendarLayout, CalendarLayout.Week)).Id("calendar-layout-week"),
             Ui.Separator(),
-            Ui.Toggle("Show weekends", weekends, on => Settings.Set(SettingKey.CalendarWeekends, on)).Id("calendar-weekends"),
             Ui.Submenu("First day of the week", null, new[] { ("", "From the region"), ("monday", "Monday"), ("sunday", "Sunday"), ("saturday", "Saturday") }.Select(choice =>
                 (MenuFlyoutItemBase)Ui.Radio(choice.Item2, "calendar-first-day", choice.Item1 == setting, () => Settings.Set(SettingKey.CalendarFirstDay, choice.Item1))
                     .Id($"calendar-first-{(choice.Item1.Length > 0 ? choice.Item1 : "region")}")).ToArray()).Id("calendar-first-day"));
         return Ui.Columns("auto,auto,*,auto,auto", previous, next, title, goToday.Margin(8, 0, 8, 0), options);
     }
 
-    private FrameworkElement CalendarWeekRow(CalendarWeek week, CalendarPlan plan, CalendarLayout layout, bool weekends, DateTime today,
-        Dictionary<DateTime, Control> cells, HashSet<string> named)
+    private FrameworkElement CalendarWeekRow(CalendarWeek week, CalendarPlan plan, CalendarLayout layout, DateTime today,
+        Dictionary<DateTime, Control> cells, HashSet<string> named, List<TextBlock> ids)
     {
         var columns = week.Days.Count;
         var open = layout == CalendarLayout.Week || calendarOpenWeeks.Contains(week.Days[0]);
         var lines = open ? week.Lines : Math.Min(week.Lines, CalendarLines);
-        // The id gives way to the title when the days are narrow (the 800 px window, seven columns).
-        var showsId = Settings.Bool(SettingKey.ShowTaskId) && scroll.ActualWidth / columns >= 110;
         var grid = new Grid { AllowDrop = true, Background = Ui.Transparent, MinHeight = layout == CalendarLayout.Week ? 300 : 0 };
         for (var column = 0; column < columns; column++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
@@ -203,7 +236,6 @@ public sealed partial class ProjectView
                 if (step != 0)
                 {
                     var target = day.AddDays(step);
-                    while (!weekends && target.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) target = target.AddDays(Math.Sign(step));
                     if (cells.TryGetValue(target, out var there)) there.Focus(FocusState.Keyboard);
                     else CalendarShow(target, focus: true);
                 }
@@ -240,12 +272,19 @@ public sealed partial class ProjectView
             var overdue = !done && task.DueDate is { } due && Day.IsOverdue(due);
             var title = Ui.Text(task.Title, 12, null, Ui.TextPrimary).Margin(6, 0, 6, 0);
             title.TextTrimming = TextTrimming.CharacterEllipsis;
+            // The id gives way to the title when the days are narrow (the 800 px window): `Fit` in `CalendarPage`.
+            TextBlock? idText = null;
+            if (Settings.Bool(SettingKey.ShowTaskId))
+            {
+                idText = Ui.Text(id, 11, FontWeights.Medium, overdue ? Ui.Critical : Ui.TextTertiary).Margin(6, 0, 0, 0);
+                ids.Add(idText);
+            }
             // The edge is the lane's status color; a bar that goes on into the next week has a square end there.
             var element = new Border
             {
                 Child = Ui.Columns("auto,auto,*",
                     new Border { Width = 3, Background = Ui.HexBrush(task.Status.Color() ?? Palette.Hex("gray")), CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 3, 0, 3) },
-                    showsId ? Ui.Text(id, 11, FontWeights.Medium, overdue ? Ui.Critical : Ui.TextTertiary).Margin(6, 0, 0, 0) : null,
+                    idText,
                     title),
                 Height = CalendarLineHeight - 3,
                 Margin = new Thickness(bar.StartsBefore ? 0 : 4, 0, bar.EndsAfter ? 1 : 5, 3),
@@ -258,7 +297,7 @@ public sealed partial class ProjectView
                 CanDrag = true,
             }.Id(named.Add(task.Id) ? $"calendar-item-{id}" : $"calendar-item-{id}-{Day.String(week.Days[bar.Column])}", $"{id} {task.Title}, {Day.Range(task.StartDate, task.DueDate)}");
             ToolTipService.SetToolTip(element, $"{id} {task.Title}\n{Day.Range(task.StartDate, task.DueDate)}" + (overdue ? " (overdue)" : ""));
-            element.Tapped += (_, e) =>
+            element.Hand().Tapped += (_, e) =>
             {
                 Model.SelectedTaskId = task.Id;
                 e.Handled = true;

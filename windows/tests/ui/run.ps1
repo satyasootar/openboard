@@ -590,6 +590,17 @@ foreach ($theme in @('light', 'dark')) {
         Wait "calendar-day-$due"
         # Items without a due date are listed under the grid.
         Wait 'calendar-no-date'
+        # Every row has its week number (ISO: the week its Thursday is in), and the weekend is always there.
+        $firstWeekday = [int][cultureinfo]::CurrentCulture.DateTimeFormat.FirstDayOfWeek
+        $rowStart = (Get-Date).Date.AddDays(-((([int](Get-Date).DayOfWeek) - $firstWeekday + 7) % 7))
+        $thursday = $rowStart.AddDays((4 - [int]$rowStart.DayOfWeek + 7) % 7)
+        $weekNumber = [cultureinfo]::InvariantCulture.Calendar.GetWeekOfYear($thursday, 'FirstFourDayWeek', 'Monday')
+        $weekName = Ui get-property "calendar-week-$($rowStart.ToString('yyyy-MM-dd'))" --property Name
+        if ($weekName -notmatch "Week $weekNumber\b") { throw "expected this week's row to read Week $weekNumber, got: $weekName" }
+        foreach ($offset in 0..6) {
+            $day = $rowStart.AddDays($offset)
+            if ($day.DayOfWeek -in 'Saturday', 'Sunday') { Wait "calendar-day-$($day.ToString('yyyy-MM-dd'))" }
+        }
         Shot 'calendar'
         # A click opens the item in the task panel.
         Click "calendar-item-$($single.id)"
