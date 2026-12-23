@@ -650,6 +650,109 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'board'
     }
 
+    Step 'analytics' {
+        # What a number of the panel reads, from its name: "Total: 18. Show in Work Items".
+        function Read-Number([string] $id) {
+            $name = Ui get-property "analytics-number-$id" --property Name
+            if ("$name" -notmatch ':\s*(\d+)\.') { throw "can't read the number $id from: $name" }
+            [int] $Matches[1]
+        }
+        # The header button opens it; Esc closes it.
+        Invoke-Ui 'analytics-button'
+        Wait 'analytics'
+        Wait 'analytics-number-total'
+        Shot 'analytics' -Screen
+        # The six numbers are the store's: every item that isn't archived, by status.
+        $all = @(Agent tasks WEB --all)
+        $today = (Get-Date).ToString('yyyy-MM-dd')
+        $expected = [ordered]@{
+            total = $all.Count
+            backlog = @($all | Where-Object { $_.status -eq 'backlog' }).Count
+            todo = @($all | Where-Object { $_.status -eq 'todo' }).Count
+            doing = @($all | Where-Object { $_.status -eq 'doing' }).Count
+            done = @($all | Where-Object { $_.status -eq 'done' }).Count
+            overdue = @($all | Where-Object { $_.status -ne 'done' -and $_.due -and $_.due -lt $today }).Count
+        }
+        foreach ($id in $expected.Keys) {
+            $shown = Read-Number $id
+            if ($shown -ne $expected[$id]) { throw "Analytics shows $shown for $id, the store has $($expected[$id])" }
+        }
+        # Created vs Done: a point per week with its numbers, by month from the menu, and the table one click away.
+        Wait 'analytics-chart'
+        Wait 'analytics-legend-lines'
+        $week = Ui get-property 'analytics-span' --property Name
+        if ("$week" -notmatch 'Weekly') { throw "expected the chart by week first, got: $week" }
+        Invoke-Ui 'analytics-span'
+        Invoke-Ui 'analytics-span-month'
+        Start-Sleep -Milliseconds 400
+        $thisMonth = (Get-Date).ToString('yyyy-MM-01')
+        Wait "analytics-point-created-$thisMonth"
+        $point = Ui get-property "analytics-point-created-$thisMonth" --property Name
+        if ("$point" -notmatch "$($expected.total) created") { throw "this month's point doesn't say $($expected.total) created: $point" }
+        Invoke-Ui 'analytics-table-toggle'
+        Wait 'analytics-table'
+        $cell = Ui get-property "analytics-table-created-$thisMonth" --property Name
+        if ("$cell" -ne "$($expected.total)") { throw "the table says $cell created this month, the chart $($expected.total)" }
+        Wait 'analytics-table-copy'
+        Shot 'analytics-table' -Screen
+        Invoke-Ui 'analytics-table-toggle'
+        Gone 'analytics-table'
+        Invoke-Ui 'analytics-span'
+        Invoke-Ui 'analytics-span-week'
+        # The breakdown by each property; by label it says an item can count twice.
+        Wait 'analytics-bars'
+        Wait 'analytics-bar-Urgent'
+        foreach ($by in 'type', 'label', 'module', 'lane') {
+            Invoke-Ui 'analytics-breakdown'
+            Invoke-Ui "analytics-breakdown-$by"
+            Start-Sleep -Milliseconds 300
+            $name = Ui get-property 'analytics-breakdown' --property Name
+            if ("$name" -notmatch $by) { throw "expected the breakdown by $by, got: $name" }
+        }
+        Wait 'analytics-bar-Backlog'
+        Invoke-Ui 'analytics-breakdown'
+        Invoke-Ui 'analytics-breakdown-label'
+        Wait 'analytics-label-note'
+        Shot 'analytics-by-label' -Screen
+        Invoke-Ui 'analytics-breakdown'
+        Invoke-Ui 'analytics-breakdown-priority'
+        # A module's ring and percentage.
+        Wait 'analytics-modules'
+        Wait 'analytics-module-Launch'
+        Keys 'esc'
+        Gone 'analytics'
+        # The menu item and the Ctrl K command open the same panel.
+        Invoke-Ui 'menu-project'
+        Invoke-Ui 'command-analytics'
+        Wait 'analytics'
+        Keys 'esc'
+        Gone 'analytics'
+        Keys 'ctrl+k'
+        Wait 'search-palette'
+        Ui focus 'search-field' | Out-Null
+        Ui send-keys 'analytics' --target 'search-field' --via send-input | Out-Null
+        Start-Sleep -Milliseconds 600
+        Invoke-Ui 'search-a-analytics'
+        Gone 'search-palette'
+        Wait 'analytics'
+        # A number closes the panel and shows its items in Work Items, as a filter the header shows.
+        Invoke-Ui 'analytics-number-doing'
+        Gone 'analytics'
+        Wait 'filter-chip-status-doing'
+        $doing = @(Agent tasks WEB --status doing)
+        Wait "card-$($doing[0].id)"
+        Shot 'analytics-in-progress-items'
+        Invoke-Ui 'filter-chip-remove-status-doing'
+        Gone 'filter-row'
+        Invoke-Ui 'analytics-button'
+        Wait 'analytics'
+        Invoke-Ui 'analytics-number-overdue'
+        Gone 'analytics'
+        Wait 'filter-chip-overdue'
+        Invoke-Ui 'filters-clear-all'
+        Gone 'filter-row'
+    }
+
     Step 'modules and labels' {
         Keys 'ctrl+3'
         Wait 'modules-page'

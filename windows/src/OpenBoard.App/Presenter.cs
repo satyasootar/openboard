@@ -41,6 +41,7 @@ public sealed class Presenter
         Presentation.NewTask => $"task:{Model.TaskDraft?.Id}",
         Presentation.ManageProjects => "manage",
         Presentation.Archive => $"archive:{Model.ArchiveProjectId}",
+        Presentation.Analytics => $"analytics:{Model.AnalyticsProjectId}",
         Presentation.ProjectSettings => $"settings:{Model.ProjectBeingEdited?.Id}",
         Presentation.ProjectDeletion => $"delete-project:{Model.ProjectPendingDeletion?.Id}",
         Presentation.LaneRename => $"rename-lane:{Model.LaneBeingRenamed?.Id}",
@@ -73,6 +74,7 @@ public sealed class Presenter
         Presentation.NewTask when Model.TaskDraft is { } draft => TaskSheet.Build(shell, draft),
         Presentation.ManageProjects => Dialogs.ManageProjects(shell),
         Presentation.Archive when Model.ArchiveProjectId is { } id => Dialogs.Archive(shell, id),
+        Presentation.Analytics when Model.AnalyticsProjectId is { } id => AnalyticsPanel.Build(shell, id),
         Presentation.ProjectSettings when Model.ProjectBeingEdited is { } project => ProjectSettingsDialog.Build(shell, project),
         Presentation.ProjectDeletion when Model.ProjectPendingDeletion is { } project => Dialogs.DeleteProject(shell, project),
         Presentation.LaneRename when Model.LaneBeingRenamed is { } lane => Dialogs.RenameLane(shell, lane),
@@ -116,6 +118,7 @@ public sealed class Presenter
             case "task": Model.TaskDraft = null; break;
             case "manage": Model.IsManagingProjects = false; break;
             case "archive": Model.ArchiveProjectId = null; break;
+            case "analytics": Model.AnalyticsProjectId = null; break;
             case "settings": Model.ProjectBeingEdited = null; break;
             case "delete-project": Model.ProjectPendingDeletion = null; break;
             case "rename-lane": Model.LaneBeingRenamed = null; break;

@@ -162,6 +162,7 @@ public static class Commands
             C("new-module", "New Module…", "", VirtualKey.M, CtrlAlt, HasSpace, () => WithSpace(model.NewModule)),
             null,
             C("export-project", "Export Project…", "", VirtualKey.E, CtrlAlt, HasSpace, () => WithSpace(p => _ = DataTransfer.ExportProject(shell, p))),
+            C("analytics", "Analytics\u2026", "\uE9D2", VirtualKey.None, None, HasSpace, () => WithSpace(p => model.AnalyticsProjectId = p.Id)),
             C("archived-items", "Archived Work Items…", "", VirtualKey.None, None, HasSpace, () => WithSpace(p => model.ArchiveProjectId = p.Id)),
             C("manage-projects", "Manage Projects…", "", VirtualKey.P, CtrlAlt, Always, () => model.IsManagingProjects = true),
             null,

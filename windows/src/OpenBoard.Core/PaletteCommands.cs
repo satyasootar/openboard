@@ -60,6 +60,7 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
                 C("rename-project", $"Rename {name}", "", "Ctrl+Alt+R", "project", m => m.BeginRename(project)),
                 C("settings", $"Project Settings for {name}…", "", "Ctrl+Alt+,", "key labels", m => m.ProjectBeingEdited = project),
                 C("module", $"New Module in {name}…", "", "Ctrl+Alt+M", "create", m => m.NewModule(project)),
+                C("analytics", $"Analytics for {name}\u2026", "\uE9D2", null, "charts numbers statistics created done overdue breakdown progress", m => m.AnalyticsProjectId = project.Id),
                 C("archived-items", $"Archived Work Items in {name}…", "", null, "restore", m => m.ArchiveProjectId = project.Id),
                 C("archive", $"Archive {name}", "", "Ctrl+Alt+A", "", m => m.ArchiveProject(project)),
             });

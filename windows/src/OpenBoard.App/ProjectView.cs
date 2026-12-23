@@ -268,6 +268,10 @@ public sealed partial class ProjectView
                 actions.Children.Add(filtersButton);
                 if (SettledDoneButton() is { } settled) actions.Children.Add(settled);
                 actions.Children.Add(DisplayMenu(icons));
+                var analytics = icons
+                    ? Ui.IconButton("\uE9D2", "Analytics", () => Model.AnalyticsProjectId = project.Id, 14)
+                    : Ui.Button("Analytics", () => Model.AnalyticsProjectId = project.Id, glyph: "\uE9D2").Tip("Counts, created vs done, and module progress");
+                actions.Children.Add(analytics.Id("analytics-button", "Analytics"));
                 RefreshFilterState();
                 if (twoRow)
                 {
@@ -382,6 +386,8 @@ public sealed partial class ProjectView
         Checks("kind", Names.Kinds.Select(kind => (kind.Title(), kind)), () => Model.KindFilter, next => Model.KindFilter = next);
         Section("Priority");
         Checks("priority", Names.Priorities.Select(priority => (priority.Title(), priority)), () => Model.PriorityFilter, next => Model.PriorityFilter = next);
+        Section("Status");
+        Checks("status", Names.Statuses.Select(status => (status.Title(), status)), () => Model.StatusFilter, next => Model.StatusFilter = next);
         if (Model.Labels.Count > 0)
         {
             Section("Labels");

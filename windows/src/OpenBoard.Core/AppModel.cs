@@ -68,7 +68,7 @@ public sealed record ActiveFilter(string Id, string Kind, string Title, Action R
 public enum Presentation
 {
     Search, NewTask, ThemeEditor, IconEditor, ManageProjects, Archive, ProjectSettings,
-    ProjectDeletion, LaneRename, LaneDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList,
+    ProjectDeletion, LaneRename, LaneDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, Analytics,
 }
 
 public interface IPager
@@ -255,6 +255,8 @@ public sealed class AppModel : INotifyPropertyChanged
         TasksIn(lane).Where(task =>
         {
             if (!MatchesFilters(task)) return false;
+            // Asked for by status (a number of the Analytics panel), done items all show, old ones too.
+            if (StatusFilter.Contains(TaskStatus.Done)) return true;
             if (lane.Status != TaskStatus.Done || doneCutoff is not { } cutoff || task.CompletedAt is not { } completed) return true;
             return completed >= cutoff;
         }).ToList();
@@ -501,6 +503,11 @@ public sealed class AppModel : INotifyPropertyChanged
     public HashSet<TaskKind> KindFilter { get => kindFilter; set { kindFilter = value; FiltersChanged(); } }
     private string? moduleFilter;
     public string? ModuleFilter { get => moduleFilter; set { moduleFilter = value; FiltersChanged(); } }
+    private HashSet<TaskStatus> statusFilter = new();
+    public HashSet<TaskStatus> StatusFilter { get => statusFilter; set { statusFilter = value; FiltersChanged(); } }
+    private bool overdueFilter;
+    /// Only open items whose due date has passed.
+    public bool OverdueFilter { get => overdueFilter; set { overdueFilter = value; FiltersChanged(); } }
 
     private void FiltersChanged()
     {
@@ -508,7 +515,8 @@ public sealed class AppModel : INotifyPropertyChanged
         Changed("Filters");
     }
 
-    public bool HasActiveFilters => PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || ModuleFilter is not null;
+    public bool HasActiveFilters =>
+        PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || ModuleFilter is not null || StatusFilter.Count > 0 || OverdueFilter;
 
     /// The lanes folded in the List and Kanban views, kept per project (`foldedLanes`, lane ids
     /// with commas between). Done lanes fold by the Done lanes setting, not by this.
@@ -534,6 +542,9 @@ public sealed class AppModel : INotifyPropertyChanged
     public List<ActiveFilter> ActiveFilters()
     {
         var filters = new List<ActiveFilter>();
+        foreach (var status in Names.Statuses.Where(StatusFilter.Contains))
+            filters.Add(new ActiveFilter($"status-{AppSettings.RawValue(status)}", "Status", status.Title(), () => StatusFilter = StatusFilter.Where(value => value != status).ToHashSet()));
+        if (OverdueFilter) filters.Add(new ActiveFilter("overdue", "Due", "Overdue", () => OverdueFilter = false));
         foreach (var kind in Names.Kinds.Where(KindFilter.Contains))
             filters.Add(new ActiveFilter($"kind-{AppSettings.RawValue(kind)}", "Type", kind.Title(), () => KindFilter = KindFilter.Where(value => value != kind).ToHashSet()));
         foreach (var priority in Names.Priorities.Where(PriorityFilter.Contains))
@@ -551,6 +562,8 @@ public sealed class AppModel : INotifyPropertyChanged
         labelFilter = new();
         kindFilter = new();
         moduleFilter = null;
+        statusFilter = new();
+        overdueFilter = false;
         FiltersChanged();
     }
 
@@ -560,6 +573,8 @@ public sealed class AppModel : INotifyPropertyChanged
         if (LabelFilter.Count > 0 && !task.LabelIds.Any(LabelFilter.Contains)) return false;
         if (KindFilter.Count > 0 && !KindFilter.Contains(task.Kind)) return false;
         if (ModuleFilter is { } module && task.ModuleId != module) return false;
+        if (StatusFilter.Count > 0 && !StatusFilter.Contains(task.Status)) return false;
+        if (OverdueFilter && (task.Status == TaskStatus.Done || task.DueDate is not { } due || !Day.IsOverdue(due))) return false;
         return true;
     }
 
@@ -711,6 +726,31 @@ public sealed class AppModel : INotifyPropertyChanged
         set { if (Set(ref archiveProjectId, value) && value is not null) Opened(Presentation.Archive); }
     }
 
+    private string? analyticsProjectId;
+    /// The project whose Analytics panel is open.
+    public string? AnalyticsProjectId
+    {
+        get => analyticsProjectId;
+        set { if (Set(ref analyticsProjectId, value) && value is not null) Opened(Presentation.Analytics); }
+    }
+
+    /// The numbers of a project's Analytics panel, from the core, for today on this PC's clock.
+    public Analytics? ProjectAnalytics(string projectId) =>
+        Attempt(() => Store.ProjectAnalytics(projectId, Day.NowMillis, (int)TimeZoneInfo.Local.GetUtcOffset(Day.Now()).TotalMinutes));
+
+    /// From a number of the Analytics panel: closes it and shows those items in Work Items, as a
+    /// filter the header shows and clears. No status and not overdue shows every item.
+    public void ShowInWorkItems(string projectId, TaskStatus? status, bool overdue = false)
+    {
+        AnalyticsProjectId = null;
+        if (SelectedProject?.Id != projectId) Destination = Destination.Project(projectId);
+        ClearFilters();
+        if (status is { } only) statusFilter = new() { only };
+        overdueFilter = overdue;
+        FiltersChanged();
+        ProjectTab = ProjectTab.WorkItems;
+    }
+
     private Project? projectBeingEdited;
     public Project? ProjectBeingEdited
     {
@@ -777,6 +817,7 @@ public sealed class AppModel : INotifyPropertyChanged
         : IconEditorProjectId is not null ? Presentation.IconEditor
         : IsManagingProjects ? Presentation.ManageProjects
         : ArchiveProjectId is not null ? Presentation.Archive
+        : AnalyticsProjectId is not null ? Presentation.Analytics
         : ProjectBeingEdited is not null ? Presentation.ProjectSettings
         : ProjectPendingDeletion is not null ? Presentation.ProjectDeletion
         : LaneBeingRenamed is not null ? Presentation.LaneRename
@@ -802,6 +843,7 @@ public sealed class AppModel : INotifyPropertyChanged
             if (kept != Presentation.IconEditor) IconEditorProjectId = null;
             if (kept != Presentation.ManageProjects) IsManagingProjects = false;
             if (kept != Presentation.Archive) ArchiveProjectId = null;
+            if (kept != Presentation.Analytics) AnalyticsProjectId = null;
             if (kept != Presentation.ProjectSettings) ProjectBeingEdited = null;
             if (kept != Presentation.ProjectDeletion) ProjectPendingDeletion = null;
             if (kept != Presentation.LaneRename) LaneBeingRenamed = null;
@@ -827,6 +869,7 @@ public sealed class AppModel : INotifyPropertyChanged
         IconEditorProjectId = null;
         IsManagingProjects = false;
         ArchiveProjectId = null;
+        AnalyticsProjectId = null;
         ProjectBeingEdited = null;
         ProjectPendingDeletion = null;
         LaneBeingRenamed = null;

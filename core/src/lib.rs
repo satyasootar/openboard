@@ -1,6 +1,7 @@
 uniffi::setup_scaffolding!();
 
 pub mod agent;
+mod analytics;
 mod apply;
 pub mod cli;
 mod clock;
@@ -19,6 +20,7 @@ mod store;
 mod transfer;
 pub mod update;
 
+pub use analytics::{Analytics, AnalyticsModule, AnalyticsPeriod, AnalyticsProgressPart, AnalyticsSlice};
 pub use error::CoreError;
 pub use git::{CommitDetails, GitCommit};
 pub use model::{

@@ -219,6 +219,9 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
             a.optional("claim")?,
         )),
         "archived_tasks" => to_json(store.archived_tasks(a.get("project_id")?)),
+        "project_analytics" => {
+            to_json(store.project_analytics(a.get("project_id")?, a.get("now")?, a.get("utc_offset_minutes")?))
+        }
         "task_history" => to_json(store.task_history(a.get("task_id")?)),
         "restore_change" => to_json(store.restore_change(a.get("change")?)),
 
@@ -418,6 +421,37 @@ mod tests {
         let fresh = self::store();
         let summary = ok(call(&fresh, "import_json", &json!({ "json": exported, "mode": "replace" })));
         assert_eq!(summary, json!({ "projects": 1, "tasks": 1 }));
+    }
+
+    #[test]
+    fn counts_a_project_for_the_analytics_panel() {
+        let store = store();
+        let project = ok(call(&store, "create_project", &json!({"name": "Numbers"})));
+        let lanes = ok(call(&store, "lanes", &json!({"project_id": project["id"]})));
+        let todo = lanes.as_array().unwrap().iter().find(|lane| lane["status"] == "todo").unwrap();
+        let first = ok(call(&store, "create_task", &json!({"lane_id": todo["id"], "title": "One", "at_top": false})));
+        let second = ok(call(&store, "create_task", &json!({"lane_id": todo["id"], "title": "Two", "at_top": false})));
+        ok(call(&store, "set_task_status", &json!({"id": first["id"], "status": "done"})));
+        ok(call(&store, "archive_task", &json!({"id": second["id"]})));
+        ok(call(&store, "create_task", &json!({"lane_id": todo["id"], "title": "Three", "at_top": false})));
+        let now = first["created_at"].as_i64().unwrap();
+        let answer = ok(call(
+            &store,
+            "project_analytics",
+            &json!({"project_id": project["id"], "now": now, "utc_offset_minutes": 0}),
+        ));
+        // The archived item is not counted.
+        assert_eq!((&answer["total"], &answer["todo"], &answer["done"]), (&json!(2), &json!(1), &json!(1)));
+        assert_eq!(answer["weekly"].as_array().unwrap().len(), 12);
+        assert_eq!(answer["weekly"][11]["created"], 2);
+        assert_eq!(answer["weekly"][11]["done"], 1);
+        assert_eq!(answer["monthly"][11]["created"], 2);
+        assert_eq!(answer["by_priority"][4]["name"], "No priority");
+        assert_eq!(answer["by_priority"][4]["open"], 1);
+        assert_eq!(answer["by_priority"][4]["done"], 1);
+        assert_eq!(answer["by_lane"].as_array().unwrap().len(), lanes.as_array().unwrap().len());
+        let missing = call(&store, "project_analytics", &json!({"project_id": project["id"]}));
+        assert_eq!(missing["error"]["kind"], "bad_call");
     }
 
     #[test]

@@ -27,6 +27,9 @@ public static class SettingKey
     public const string SheetSort = "sheetSort";
     public const string SheetHidden = "sheetHidden";
     public const string SheetWidths = "sheetWidths";
+    // The Analytics panel's two choices, for every project: it also opens from Home, where no board is in use.
+    public const string AnalyticsSpan = "analyticsSpan";
+    public const string AnalyticsBreakdown = "analyticsBreakdown";
     public const string DoneWindow = "doneWindow";
     public const string Swimlanes = "swimlanes";
     public const string LaunchPage = "launchPage";

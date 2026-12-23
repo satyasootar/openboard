@@ -81,6 +81,11 @@ public sealed class ProjectStore : IDisposable
     public TaskItem SetAgentSession(string id, AgentSession session, string? agent = null, string? claim = null) =>
         Call<TaskItem>("set_agent_session", new { id, session = session == AgentSession.None ? "" : session.ToString().ToLowerInvariant(), agent, claim });
     public List<TaskItem> ArchivedTasks(string projectId) => Call<List<TaskItem>>("archived_tasks", new { project_id = projectId });
+    /// The numbers of the project's Analytics panel, counted by the core. `now` in milliseconds
+    /// since 1970 and the local clock's offset from UTC say which day, week, and month it is.
+    public Analytics ProjectAnalytics(string projectId, long now, int utcOffsetMinutes) =>
+        Call<Analytics>("project_analytics", new { project_id = projectId, now, utc_offset_minutes = utcOffsetMinutes });
+
     public List<TaskChange> TaskHistory(string taskId) => Call<List<TaskChange>>("task_history", new { task_id = taskId });
 
     public List<ItemLink> ItemLinks(string? taskId = null) => Call<List<ItemLink>>("item_links", new { task_id = taskId });

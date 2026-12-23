@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (137 feature rows; a cell's first
+Counts generated mechanically from the tables below (139 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 21 | 137 |
-| Windows | 91 | 27 | 19 | 137 |
-| Linux | 32 | 51 | 54 | 137 |
+| macOS | 102 | 14 | 23 | 139 |
+| Windows | 93 | 27 | 19 | 139 |
+| Linux | 32 | 51 | 56 | 139 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -115,6 +115,8 @@ Headline gaps:
 | Calendar: items without a due date listed under the grid, draggable onto a day | ❌ | ✅ first 60 shown | ❌ |
 | Spreadsheet view (a row per item, a column per property, fixed first column, values changed in the cell, title edited in place) | ❌ | ✅ Status, Priority, Type, Start date, Due date, Module, Labels, Created, Completed, Commit; rows made as they scroll into view; arrow keys between cells, F2 for the title; quick add under the rows | ❌ |
 | Spreadsheet: sort by a column (header click: up, down, board order), hide columns, change widths, kept per project | ❌ | ✅ | ❌ |
+| Analytics panel for a project (from the Work Items header, the Project menu, and the command bar): Total, Backlog, To Do, In Progress, Done, Overdue, each a button that shows those items in Work Items | ❌ | ✅ a dialog; the numbers come from the core (`project_analytics`); archived items are left out | ❌ |
+| Analytics charts: Created vs Done over the last 12 weeks or months with the same numbers as a table to copy; open and done items by priority, type, label, module, or lane; each module's progress ring | ❌ | ✅ drawn by the app; a tooltip per point and bar, a legend on each chart; the two menu choices are kept | ❌ |
 | List view grouped by lane | ◐ no drag; always shows backlog, ignores swimlanes | ◐ no drag; always shows backlog, ignores swimlanes | ◐ no drag; always shows backlog; opening a row clears active filters |
 | List rows: chips that change the value in place (status, priority, start and due date as one range, module, labels), every group folds (kept per project), quick add and Load more under each group | ❌ read-only chips; no folding, no quick add in the list | ✅ empty values show as quiet chips on hover or focus; Done groups fold by the Done lanes setting | ❌ read-only chips; no folding, no quick add in the list |
 | Task context menu (card and row) | ✅ rename, pin, status/priority/type/labels, copy ID, release, archive, delete | ✅ same + Open…, Add Link… | ◐ Move to lane (lands at its end), pin, release, archive, delete; no rename, copy ID, or field pickers |
@@ -163,7 +165,7 @@ Headline gaps:
 | Overview page | ✅ stat tiles (incl. Overdue), progress, due-soon and completed cards, clickable label/module cards, Edit Project… | ◐ no stat tiles (progress card with open/in-progress captions); labels card has no per-label progress | ◐ display-only: progress + lane counts, nothing clickable |
 | Project description on the Overview (Markdown, edited in place) | ✅ Live Preview card; saved after a 2 s pause and on leaving the field | ✅ same editor as work item notes; saved after a 2 s pause and on leaving the field | ✅ saved on leaving the field |
 | Long project description: cut at about 12 lines with a fade and Show more / Show less, no scrolling inside the card; lines at most 900 px long | ❌ | ✅ editing shows it whole; kept per project until the app closes | ❌ |
-| Filters Type/Priority/Labels/Module | ✅ | ✅ one Filters button, accent colored while a filter is on | ✅ |
+| Filters Type/Priority/Labels/Module | ✅ | ✅ one Filters button, accent colored while a filter is on; also by Status, and Overdue from an Analytics number | ✅ |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
 | Active module scope chip with clear | ✅ module chip (no label chip) | ✅ a chip with ✕ in the filter row, like every other filter in use | ✅ pill with ✕ clears it (Filters button also tinted) |
 | Display menu: card fields, backlog, density, done window | ✅ | ✅ (+ swimlanes here, not in Settings) | ✅ (+ card glass/solid; no swimlanes anywhere) |
@@ -347,5 +349,5 @@ binary on all three platforms, and the GUIs above simply don't expose them.
   via fontconfig; `GSK_RENDERER=cairo` default with measured rationale; `ob-` CSS class
   namespacing so desktop themes can't restyle the app; first-run hicolor icon installation
   and a rootless `install.sh` (binary + desktop entry).
-- **All platforms (by design):** no collaborators/members, no analytics, no notifications,
+- **All platforms (by design):** no collaborators/members, no notifications,
   no widgets — the apps are local-first and single-user.

@@ -82,6 +82,7 @@ public static class Names
 {
     public static readonly TaskStatus[] BoardKinds = { TaskStatus.Todo, TaskStatus.Doing, TaskStatus.Done };
     public static readonly TaskKind[] Kinds = { TaskKind.Task, TaskKind.Feature, TaskKind.Improvement, TaskKind.Bug };
+    public static readonly TaskStatus[] Statuses = { TaskStatus.Backlog, TaskStatus.Todo, TaskStatus.Doing, TaskStatus.Done };
     public static readonly Priority[] Priorities = { Priority.Urgent, Priority.High, Priority.Medium, Priority.Low, Priority.None };
 
     public static string Title(this TaskStatus status) => status switch
