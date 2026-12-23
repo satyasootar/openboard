@@ -307,7 +307,7 @@ public sealed class SidebarView
         column.Resources["ButtonBackgroundPointerOver"] = hoverFill;
         column.Resources["ButtonBackgroundPressed"] = selectedFill;
         column.Children.Add(Row("sidebar-home", "Home", Model.Destination.IsHome, () => Model.Destination = Destination.Home,
-            Ui.Icon("\uE80F", 16, primaryInk)));
+            Icons.Of(LineIcon.Home, primaryInk)));
         foreach (var tab in ProjectTabs.All)
         {
             var (trailing, says) = tab switch
@@ -322,7 +322,7 @@ public sealed class SidebarView
             {
                 Model.Destination = Destination.Project(project.Id);
                 Model.ProjectTab = tab;
-            }, Ui.Icon(tab.Glyph(), 16, primaryInk), trailing, says));
+            }, Icons.Of(tab.Icon(), primaryInk), trailing, says));
         }
         column.Children.Add(Progress(project, tasks, lanes, isCurrent));
         moduleLook = module =>
@@ -463,7 +463,7 @@ public sealed class SidebarView
             ? AgentMarks.Named(Model, task.Agent, 14, "sidebar-up-next-agent")
             : task.DueDate is { } due ? Ui.Text((overdue ? "Overdue \u00B7 " : "Due ") + Day.Label(due), 12, null, overdue ? Ui.Critical : secondaryInk) : null;
         var content = Ui.Column(4,
-            Ui.Columns("*,auto", caption, Ui.Icon("\uE8A7", 12, secondaryInk)),
+            Ui.Columns("*,auto", caption, Icons.Of(LineIcon.ArrowUpRight, secondaryInk, 14)),
             Ui.Text(task.Title, 14, FontWeights.SemiBold, primaryInk),
             Ui.Columns("auto,*", Count(id).Margin(0, 0, 10, 0), detail));
         var says = $"{(working ? "Working now" : "Up next")}: {id} {task.Title}"
@@ -538,7 +538,7 @@ public sealed class SidebarView
             {
                 Content = Ui.Columns("*,auto",
                     Ui.Text(shown, 15, FontWeights.SemiBold, primaryInk).Id("sidebar-project-name"),
-                    Ui.Icon("\uE70D", 9, tertiaryInk).Margin(6, 1, 0, 0)),
+                    Icons.Of(LineIcon.ChevronUpDown, tertiaryInk, 14).Margin(4, 1, 0, 0)),
                 Height = 32,
                 Padding = new Thickness(6, 0, 6, 0),
                 Background = Ui.Transparent,
@@ -551,11 +551,11 @@ public sealed class SidebarView
             name = switcher;
         }
         listAnchors[project.Id] = name;
-        var more = Quiet("\uE712", "Project menu", () => { }, "sidebar-project-menu");
+        var more = Quiet(LineIcon.More, "Project menu", () => { }, "sidebar-project-menu");
         more.Flyout = Parts.ProjectMenu(shell, project);
         var header = Ui.Columns("auto,*,auto,auto,auto", icon, name.Margin(2, 0, 0, 0), more,
-            Quiet("\uE721", "Search (Ctrl+K)", () => Model.IsSearching = true, "sidebar-search"),
-            Quiet("\uE89F", "Hide sidebar (Ctrl+S)", Model.ToggleSidebar, "sidebar-hide"));
+            Quiet(LineIcon.Search, "Search (Ctrl+K)", () => Model.IsSearching = true, "sidebar-search"),
+            Quiet(LineIcon.Sidebar, "Hide sidebar (Ctrl+S)", Model.ToggleSidebar, "sidebar-hide"));
         header.Margin = new Thickness(Pad, 6, 8, 8);
         header.Background = Ui.Transparent;
         header.ContextFlyout = Parts.ProjectMenu(shell, project);
@@ -565,13 +565,18 @@ public sealed class SidebarView
     }
 
     /// A small icon button in the secondary text color, for the header and the section titles.
-    private Button Quiet(string glyph, string tip, Action click, string id)
+    private Button Quiet(LineIcon icon, string tip, Action click, string id, double size = LineIcons.Grid)
     {
-        var button = Ui.IconButton(glyph, tip, click, 14).Id(id);
-        button.Padding = new Thickness(7, 6, 7, 6);
-        button.CornerRadius = new CornerRadius(8);
-        button.Foreground = secondaryInk;
-        button.VerticalAlignment = VerticalAlignment.Center;
+        var button = new Button
+        {
+            Content = Icons.Of(icon, secondaryInk, size),
+            Padding = new Thickness(6),
+            Background = Ui.Transparent,
+            BorderBrush = Ui.Transparent,
+            CornerRadius = new CornerRadius(8),
+            VerticalAlignment = VerticalAlignment.Center,
+        }.Tip(tip).Id(id);
+        button.Click += (_, _) => click();
         return button;
     }
 
@@ -581,7 +586,7 @@ public sealed class SidebarView
         var button = new Button
         {
             Content = Ui.Columns("auto,*,auto",
-                Ui.Icon("\uE710", 12, onStrongInk).Margin(0, 0, 10, 0),
+                Icons.Of(LineIcon.Plus, onStrongInk).Margin(0, 0, 10, 0),
                 Ui.Text("New work item", 14, FontWeights.SemiBold, onStrongInk),
                 new TextBlock
                 {
@@ -620,7 +625,7 @@ public sealed class SidebarView
         if (item.Task is { } task)
         {
             var selected = Model.SelectedTaskId == task.Id;
-            row = Row($"sidebar-pin-{Model.Identifier(task)}", task.Title, selected, () => Model.Open(task), Parts.KindIcon(task.Kind, 14).Width(16));
+            row = Row($"sidebar-pin-{Model.Identifier(task)}", task.Title, selected, () => Model.Open(task), Icons.Of(LineIcon.Pin, primaryInk));
             row.ContextFlyout = Ui.Menu(
                 Ui.Item("Open", () => Model.Open(task), ""),
                 Ui.Item("Unpin from Sidebar", () => Model.Unpin(PinKind.Task, task.Id), ""),
@@ -672,7 +677,7 @@ public sealed class SidebarView
     {
         var folded = shell.Settings.String(SettingKey.FoldedSidebarSections).Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
         var isFolded = folded.Contains(key);
-        var chevron = Ui.Icon("\uE70D", 8, tertiaryInk);
+        var chevron = Icons.Of(LineIcon.ChevronDown, tertiaryInk, 12);
         chevron.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
         chevron.RenderTransform = new RotateTransform { Angle = isFolded ? -90 : 0 };
         var caption = new TextBlock
@@ -703,8 +708,7 @@ public sealed class SidebarView
         Button? action = null;
         if (add is { } does)
         {
-            action = Quiet("\uE710", does.Tip, does.Run, does.Id);
-            ((FontIcon)action.Content).FontSize = 11;
+            action = Quiet(LineIcon.Plus, does.Tip, does.Run, does.Id, 14);
         }
         var header = Ui.Columns("*,auto", fold, action);
         header.Margin = new Thickness(0, 19, 0, 1);
@@ -735,10 +739,8 @@ public sealed class SidebarView
         spaceBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         spaceBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         spaceBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var settings = Ui.IconButton("\uE713", "Settings (Ctrl+,)", () => shell.OpenSettings(), 15).Id("spacebar-settings");
-        settings.Foreground = secondaryInk;
+        var settings = Quiet(LineIcon.Settings, "Settings (Ctrl+,)", () => shell.OpenSettings(), "spacebar-settings");
         settings.Margin = new Thickness(6, 0, 0, 0);
-        settings.VerticalAlignment = VerticalAlignment.Center;
         spaceBar.Children.Add(settings);
 
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
@@ -786,10 +788,8 @@ public sealed class SidebarView
         }.Id("spacebar-project-tabs", "Project tabs");
         Grid.SetColumn(scroller, 1);
         spaceBar.Children.Add(scroller);
-        var add = Ui.IconButton("", "New project (Ctrl+Shift+N)", Model.BeginNewProject, 15).Id("spacebar-new-project");
-        add.Foreground = secondaryInk;
+        var add = Quiet(LineIcon.Plus, "New project (Ctrl+Shift+N)", Model.BeginNewProject, "spacebar-new-project");
         add.Margin = new Thickness(0, 0, 6, 0);
-        add.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(add, 2);
         spaceBar.Children.Add(add);
         scroller.Loaded += (_, _) => selectedTab?.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });

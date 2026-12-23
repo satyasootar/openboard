@@ -298,7 +298,7 @@ public sealed partial class ProjectView
     }
 
     /// The one place a view's icon comes from, so a drawn icon set only has to change this.
-    private static FrameworkElement ViewIcon(WorkLayout layout, Brush brush) => Ui.Icon(layout.Glyph(), 14, brush);
+    private static FrameworkElement ViewIcon(WorkLayout layout, Brush brush) => Icons.Of(layout.Icon(), brush);
 
     /// The views of Work Items as one group of icon buttons. The current one is filled.
     private FrameworkElement ViewSwitcher()

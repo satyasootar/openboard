@@ -544,4 +544,36 @@ public class GanttTests
         Assert.Empty(chart.Groups);
         Assert.InRange(chart.Offset(new DateTime(2026, 12, 10)), 7, 13);
     }
+
+    [Fact]
+    public void EveryLineIconIsAnOutlineOnItsGrid()
+    {
+        var icons = Enum.GetValues<LineIcon>();
+        Assert.InRange(icons.Length, 19, 24);
+        foreach (var icon in icons)
+        {
+            var steps = icon.Steps();
+            Assert.True(steps.Count > 1, $"{icon} draws nothing");
+            Assert.Equal('M', steps[0].Kind);
+            Assert.NotEqual('M', steps[^1].Kind);
+            // Half the stroke stays inside the 16 px box, so no icon is cut at its edge.
+            foreach (var step in steps.Where(step => step.Kind != 'Z'))
+            {
+                Assert.InRange(step.X, LineIcons.Stroke / 2, LineIcons.Grid - LineIcons.Stroke / 2);
+                Assert.InRange(step.Y, LineIcons.Stroke / 2, LineIcons.Grid - LineIcons.Stroke / 2);
+                if (step.Kind == 'A') Assert.True(step.Radius > 0, $"{icon} has an arc without a radius");
+            }
+        }
+        // No two icons are one drawing, and each page and each view has its own.
+        Assert.Equal(icons.Length, icons.Select(icon => icon.Outline()).Distinct().Count());
+        Assert.Equal(ProjectTabs.All.Length, ProjectTabs.All.Select(tab => tab.Icon()).Distinct().Count());
+        Assert.Equal(WorkLayouts.All.Length, WorkLayouts.All.Select(layout => layout.Icon()).Distinct().Count());
+
+        // H and V are lines from where the stroke is; a mistake in an outline says so.
+        Assert.Equal(new[] { new IconStep('M', 1, 2), new IconStep('L', 5, 2), new IconStep('L', 5, 7), new IconStep('A', 8, 7, 1.5, false, true), new IconStep('Z') },
+            LineIcons.Parse("M1,2 H5 V7 A1.5,1.5 0 0 1 8,7 Z"));
+        Assert.Throws<FormatException>(() => LineIcons.Parse("M1,2 C3,4 5,6 7,8"));
+        Assert.Throws<FormatException>(() => LineIcons.Parse("M1,2 A1,2 0 0 1 8,7"));
+        Assert.Throws<FormatException>(() => LineIcons.Parse("M1"));
+    }
 }
