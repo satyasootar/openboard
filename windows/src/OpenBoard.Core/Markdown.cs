@@ -22,6 +22,15 @@ public sealed record MdSpan(int Start, int Length, MdStyle Style, MdColor? Color
 
 public enum MdSymbol { None, Bullet, Unchecked, Checked }
 
+internal enum MdInlineKind { Code, Bold, Italic, Strike, Link }
+
+/// <summary>One formatted run in a line: its markers and what is between them, as offsets in the line's text.</summary>
+internal readonly record struct MdInline(MdInlineKind Kind, int Start, int BodyStart, int BodyLength, int Length, string? Target = null)
+{
+    public int BodyEnd => BodyStart + BodyLength;
+    public int End => Start + Length;
+}
+
 public sealed record MdLine(int Start, int Length, bool IsActive)
 {
     public int HeadingLevel { get; init; }
@@ -49,16 +58,17 @@ public static class MarkdownStyler
 
     private static Regex R(string pattern) => new(pattern, RegexOptions.CultureInvariant);
 
-    private static readonly Regex Heading = R(@"^(#{1,6})\s+");
-    private static readonly Regex Check = R(@"^(\s*)([-*+])\s+\[([ xX])\]\s+");
-    private static readonly Regex Bullet = R(@"^(\s*)([-*+])\s+");
-    private static readonly Regex Numbered = R(@"^(\s*)\d+[.)]\s+");
-    private static readonly Regex Quote = R(@"^>\s?");
+    internal static readonly Regex Heading = R(@"^(#{1,6})\s+");
+    internal static readonly Regex Check = R(@"^(\s*)([-*+])\s+\[([ xX])\]\s+");
+    internal static readonly Regex Bullet = R(@"^(\s*)([-*+])\s+");
+    internal static readonly Regex Numbered = R(@"^(\s*)(\d+)([.)])\s+");
+    internal static readonly Regex Quote = R(@"^>\s?");
     private static readonly Regex Rule = R(@"^\s*(-{3,}|\*{3,}|_{3,})\s*$");
     private static readonly Regex InlineCode = R(@"`([^`\n]+)`");
-    private static readonly Regex Fence = R(@"^\s*(```)");
-    private static readonly Regex OneLineFence = R(@"^\s*(```)(.+?)(```)\s*$");
-    private static readonly Regex BoldPattern = R(@"(\*\*|__)(?=\S)(.+?)(?<=\S)\1");
+    internal static readonly Regex Fence = R(@"^\s*(```)");
+    internal static readonly Regex OneLineFence = R(@"^\s*(```)(.+?)(```)\s*$");
+    // The closing pair is the last one of a run of its character, so `***both***` is bold around italic.
+    private static readonly Regex BoldPattern = R(@"(([*_])\2)(?=\S)(.+?)(?<=\S)\1(?!\2)");
     private static readonly Regex ItalicPattern = R(@"(?<![*_\w])([*_])(?=[^\s*_])(.+?)(?<=[^\s*_])\1(?![*_\w])");
     private static readonly Regex StrikePattern = R(@"~~(?=\S)(.+?)(?<=\S)~~");
     private static readonly Regex LinkPattern = R(@"\[([^\]\n]+)\]\(([^)\s]+)\)");
@@ -204,65 +214,78 @@ public static class MarkdownStyler
         if (contentStart >= raw.Length) return line;
         var content = raw[contentStart..];
 
-        var codeRanges = new List<(int Start, int End)>();
-        foreach (Match match in InlineCode.Matches(content))
+        foreach (var found in Inlines(content))
         {
-            var at = contentStart + match.Index;
-            codeRanges.Add((at, at + match.Length));
-            spans.Add(new MdSpan(start + at + 1, match.Length - 2, MdStyle.Code));
-            foreach (var marker in new[] { at, at + match.Length - 1 })
+            var at = contentStart + found.Start;
+            var bodyAt = contentStart + found.BodyStart;
+            spans.Add(found.Kind switch
             {
-                Dim(marker, 1);
-                Hide(marker, 1);
-            }
-        }
-        bool OutsideCode(int at, int length) => !codeRanges.Any(range => at < range.End && at + length > range.Start);
-        void Markers(Match match, int inner)
-        {
-            var at = contentStart + match.Index;
-            var body = match.Groups[inner];
-            var bodyAt = contentStart + body.Index;
-            foreach (var (offset, count) in new[] { (at, bodyAt - at), (bodyAt + body.Length, at + match.Length - bodyAt - body.Length) })
-            {
-                Dim(offset, count);
-                Hide(offset, count);
-            }
-        }
-
-        foreach (Match match in BoldPattern.Matches(content))
-        {
-            if (!OutsideCode(contentStart + match.Index, match.Length)) continue;
-            spans.Add(new MdSpan(start + contentStart + match.Groups[2].Index, match.Groups[2].Length, MdStyle.Bold));
-            Markers(match, 2);
-        }
-        foreach (Match match in ItalicPattern.Matches(content))
-        {
-            if (!OutsideCode(contentStart + match.Index, match.Length)) continue;
-            spans.Add(new MdSpan(start + contentStart + match.Groups[2].Index, match.Groups[2].Length, MdStyle.Italic));
-            Markers(match, 2);
-        }
-        foreach (Match match in StrikePattern.Matches(content))
-        {
-            if (!OutsideCode(contentStart + match.Index, match.Length)) continue;
-            spans.Add(new MdSpan(start + contentStart + match.Groups[1].Index, match.Groups[1].Length, MdStyle.Strike));
-            Markers(match, 1);
-        }
-        foreach (Match match in LinkPattern.Matches(content))
-        {
-            if (!OutsideCode(contentStart + match.Index, match.Length)) continue;
-            var label = match.Groups[1];
-            var target = match.Groups[2].Value;
-            var link = Uri.TryCreate(target, UriKind.Absolute, out _) ? target : null;
-            spans.Add(new MdSpan(start + contentStart + label.Index, label.Length, MdStyle.None, MdColor.Link, link));
-            var at = contentStart + match.Index;
-            var labelEnd = contentStart + label.Index + label.Length;
-            foreach (var (offset, count) in new[] { (at, 1), (labelEnd, at + match.Length - labelEnd) })
+                MdInlineKind.Code => new MdSpan(start + bodyAt, found.BodyLength, MdStyle.Code),
+                MdInlineKind.Bold => new MdSpan(start + bodyAt, found.BodyLength, MdStyle.Bold),
+                MdInlineKind.Italic => new MdSpan(start + bodyAt, found.BodyLength, MdStyle.Italic),
+                MdInlineKind.Strike => new MdSpan(start + bodyAt, found.BodyLength, MdStyle.Strike),
+                _ => new MdSpan(start + bodyAt, found.BodyLength, MdStyle.None, MdColor.Link,
+                    Uri.TryCreate(found.Target, UriKind.Absolute, out _) ? found.Target : null),
+            });
+            foreach (var (offset, count) in new[] { (at, bodyAt - at), (bodyAt + found.BodyLength, at + found.Length - bodyAt - found.BodyLength) })
             {
                 Dim(offset, count);
                 Hide(offset, count);
             }
         }
         return line;
+    }
+
+    /// <summary>
+    /// The formatted runs of one line's text (after its heading or list marker): inline code first,
+    /// then bold, italic, strikethrough, and links outside it. The styler and the editing commands
+    /// (<see cref="MarkdownEdit"/>) both read a line with this, so a button changes what is shown.
+    /// </summary>
+    internal static List<MdInline> Inlines(string content)
+    {
+        var found = new List<MdInline>();
+        foreach (Match match in InlineCode.Matches(content))
+        {
+            found.Add(new MdInline(MdInlineKind.Code, match.Index, match.Index + 1, match.Length - 2, match.Length));
+        }
+        var codes = found.Count;
+        bool OutsideCode(Match match)
+        {
+            for (var index = 0; index < codes; index++)
+            {
+                if (match.Index < found[index].Start + found[index].Length && match.Index + match.Length > found[index].Start) return false;
+            }
+            return true;
+        }
+        void Add(MdInlineKind kind, Match match, Group body, string? target = null) =>
+            found.Add(new MdInline(kind, match.Index, body.Index, body.Length, match.Length, target));
+
+        // Italic is read with the bold markers blanked, so `**_both_**` and `***both***` find the
+        // italic inside the bold.
+        var withoutBold = content.ToCharArray();
+        foreach (Match match in BoldPattern.Matches(content))
+        {
+            if (!OutsideCode(match)) continue;
+            var body = match.Groups[3];
+            Add(MdInlineKind.Bold, match, body);
+            for (var index = match.Index; index < match.Index + match.Length; index++)
+            {
+                if (index < body.Index || index >= body.Index + body.Length) withoutBold[index] = '\u0001';
+            }
+        }
+        foreach (Match match in ItalicPattern.Matches(new string(withoutBold)))
+        {
+            if (OutsideCode(match)) Add(MdInlineKind.Italic, match, match.Groups[2]);
+        }
+        foreach (Match match in StrikePattern.Matches(content))
+        {
+            if (OutsideCode(match)) Add(MdInlineKind.Strike, match, match.Groups[1]);
+        }
+        foreach (Match match in LinkPattern.Matches(content))
+        {
+            if (OutsideCode(match)) Add(MdInlineKind.Link, match, match.Groups[1], match.Groups[2].Value);
+        }
+        return found;
     }
 
     public static string ToggleCheck(string text, int lineStart, int checkIndex)

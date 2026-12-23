@@ -41,11 +41,7 @@ public sealed class TaskPanel
     private readonly Button saveNotes;
     private readonly MarkdownEditor notes;
     private readonly StackPanel links = new() { Spacing = 6 };
-    private readonly TextBox howToTest = new()
-    {
-        AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
-        PlaceholderText = "Setup, steps, expected results, and edge cases", MinHeight = 100, MaxHeight = 220,
-    };
+    private readonly MarkdownEditor howToTest;
     private string loadedHowToTest = "";
     private readonly Button savePlan;
     private readonly TaskAttachments attachments;
@@ -73,6 +69,13 @@ public sealed class TaskPanel
         attachments = new TaskAttachments(shell);
         Model.Reloaded += () => dataRevision++;
         notes = new MarkdownEditor(shell) { Placeholder = "Add notes…" };
+        howToTest = new MarkdownEditor(shell, inputId: "panel-how-to-test", inputName: "How to test")
+        {
+            Placeholder = "Setup, steps, expected results, and edge cases",
+            MinEditorHeight = 72,
+        };
+        // The toolbar's Image button puts a picked image with the item's attachments.
+        notes.AttachImage = howToTest.AttachImage = attachments.AddImage;
         root.Id("task-panel", "Work item panel");
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -115,9 +118,8 @@ public sealed class TaskPanel
         title.LostFocus += (_, _) => SaveText();
         notes.Changed += TextEdited;
         notes.FocusLost += SaveText;
-        howToTest.Id("panel-how-to-test", "How to test");
-        howToTest.TextChanged += (_, _) => TextEdited();
-        howToTest.LostFocus += (_, _) => SaveText();
+        howToTest.Changed += TextEdited;
+        howToTest.FocusLost += SaveText;
         notes.Element.Id("panel-notes", "Notes");
         pause.Tick += (_, _) =>
         {
@@ -197,7 +199,7 @@ public sealed class TaskPanel
             Ui.Columns("*,auto", Ui.BodyStrong("Links"), addLink),
             links);
         var details = Ui.Column(10, Group(head), Group(properties), Group(notesGroup),
-            Group(Ui.Column(6, Ui.Columns("*,auto", Ui.BodyStrong("How to test"), savePlan), howToTest)),
+            Group(Ui.Column(6, Ui.Columns("*,auto", Ui.BodyStrong("How to test"), savePlan), howToTest.Element)),
             Group(attachments.Element), Group(linksGroup), Group(dates));
         details.Padding = new Thickness(0, 10, 0, 16);
         detailsScroll.Content = details;
@@ -327,11 +329,15 @@ public sealed class TaskPanel
                 loadedNotes = task.Notes;
                 notes.Text = task.Notes;
             }
-            if (themeChanged) notes.RefreshTheme();
-            if (isNew || (howToTest.Text == loadedHowToTest && howToTest.FocusState == FocusState.Unfocused))
+            if (isNew || (howToTest.Text == loadedHowToTest && !howToTest.IsFocused))
             {
                 loadedHowToTest = task.HowToTest;
                 howToTest.Text = task.HowToTest;
+            }
+            if (themeChanged)
+            {
+                notes.RefreshTheme();
+                howToTest.RefreshTheme();
             }
             if (isNew) detailsScroll.ChangeView(null, 0, null, true);
 

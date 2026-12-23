@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (143 feature rows; a cell's first
+Counts generated mechanically from the tables below (145 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 27 | 143 |
-| Windows | 96 | 28 | 19 | 143 |
-| Linux | 32 | 51 | 60 | 143 |
+| macOS | 102 | 14 | 29 | 145 |
+| Windows | 99 | 27 | 19 | 145 |
+| Linux | 32 | 51 | 62 | 145 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -148,13 +148,15 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Live Preview: caret line raw, other lines formatted | ✅ all lines formatted when unfocused | ◐ rendered preview surface when unfocused, the same sizes as the editing view; while editing a code block has no panel and a checkbox shows as `[ ]` | ✅ marks hidden off the caret line |
+| Live Preview: caret line raw, other lines formatted | ✅ all lines formatted when unfocused | ◐ rendered preview surface when unfocused, the same sizes as the editing view; while editing no line shows its markers, the caret's line included (a code block keeps its two ``` lines in gray, has no panel, and a checkbox shows as `[ ]`) | ✅ marks hidden off the caret line |
 | Block/inline subset (headings, lists, quotes, rules, bold, italic, strike, code, links) | ✅ | ✅ | ◐ h4–h6 render at h3 size; no nested inline marks; `__bold__` renders as italic; only `- [x]` counts as done; rules dimmed, not drawn (`***`/`___` unsupported); list markers and `[ ]` not redrawn |
-| Clickable checklist toggle | ❌ drawn glyphs; complete by editing text | ◐ works in preview surface only | ❌ not clickable |
+| Clickable checklist toggle | ❌ drawn glyphs; complete by editing text | ✅ a checkbox in the preview surface; a click on the `[ ]` while editing | ❌ not clickable |
 | Clickable links | ✅ in the editor (`.link` attribute, AppKit's own link click; no custom handler) | ◐ preview surface only; http/https/mailto only | ❌ underlined but not activated |
 | Fenced code panel + language label + copy button | ✅ one rounded panel per fence | ◐ panel + copy in preview; no panel/copy in edit mode | ❌ dimmed fences, single mono style |
 | Syntax highlighting in fences | ✅ 14 grammars, 41 fence aliases | ✅ same 14 grammars, 44 fence aliases | ❌ |
-| ⌘B / ⌘I wrap selection | ✅ (⌘B bold, ⌘I italic) | ✅ Ctrl+B/I | ◐ Ctrl+B/I, toggles off when the selection includes the marks; does nothing without a selection (macOS/Windows insert an empty pair) |
+| ⌘B / ⌘I wrap selection | ✅ (⌘B bold, ⌘I italic) | ✅ Ctrl+B/I; pressed again in bold or italic text they take it off; with nothing selected they take the word at the caret | ◐ Ctrl+B/I, toggles off when the selection includes the marks; does nothing without a selection (macOS/Windows insert an empty pair) |
+| Formatting toolbar on every description field (work item Notes and How to test, the sheet's Description and How to test, the project Description): paragraph, headings 1 to 3, bold, italic, strikethrough, bulleted, numbered, checklist, quote, link, image; More: inline code, code block, rule | ❌ | ✅ a `CommandBar` with a shortcut for each (Ctrl+Alt+0 to 3, Ctrl+Shift+X/7/8/9/./K, Ctrl+E); buttons that don't fit fold into More; a link's address is typed in the Link button's box; Image attaches a file to the work item (task panel only) and draws nothing in the text | ❌ |
+| List keys while editing: Enter starts the next item (numbers count on), Enter on an empty item ends the list, Backspace at the start of a heading, item, or quote removes its marker | ❌ | ✅ also Backspace and Delete step over hidden markers | ❌ |
 | Editor grows with text then scrolls | ✅ between min/max heights | ◐ grows in panel; capped with scroll in sheet | ◐ panel: fills the remaining height and scrolls; new-item dialog grows uncapped |
 
 ## 6. Home, overview, filters, modules, labels, pins

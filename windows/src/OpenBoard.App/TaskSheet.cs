@@ -42,18 +42,16 @@ public static class TaskSheet
             TextWrapping = TextWrapping.Wrap,
             MaxHeight = 110,
         }.Id("sheet-title");
-        var notes = new MarkdownEditor(shell, framedDescription: true) { Placeholder = "Add a description…", MinEditorHeight = 180 };
+        // The description scrolls in its frame, so its toolbar sits above the scrolling part.
+        var notes = new MarkdownEditor(shell, framedDescription: true, detachedToolbar: true) { Placeholder = "Add a description…", MinEditorHeight = 180 };
         notes.Text = draft.Notes;
         notes.Element.Id("sheet-notes");
-        var howToTest = new TextBox
+        var howToTest = new MarkdownEditor(shell, inputId: "sheet-how-to-test", inputName: "How to test")
         {
-            Text = draft.HowToTest,
-            PlaceholderText = "Setup, steps, expected results, and edge cases",
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
-            MinHeight = 100,
-            MaxHeight = 180,
-        }.Id("sheet-how-to-test", "How to test");
+            Placeholder = "Setup, steps, expected results, and edge cases",
+            MinEditorHeight = 72,
+        };
+        howToTest.Text = draft.HowToTest;
         var notesScroll = new ScrollViewer
         {
             Content = notes.Element,
@@ -65,7 +63,7 @@ public static class TaskSheet
         };
         var notesFrame = new Border
         {
-            Child = notesScroll,
+            Child = Ui.Column(0, notes.Toolbar, notesScroll),
             Background = Ui.CardBackground,
             BorderBrush = Ui.CardStroke,
             BorderThickness = new Thickness(1),
@@ -73,7 +71,7 @@ public static class TaskSheet
         }.Id("sheet-description-frame", "Description");
         void UpdateDescriptionBorder() => notesFrame.BorderBrush = notes.IsFocused ? Ui.AccentText : Ui.CardStroke;
         notes.Element.GotFocus += (_, _) => UpdateDescriptionBorder();
-        notes.Element.LostFocus += (_, _) => UpdateDescriptionBorder();
+        notes.FocusLost += UpdateDescriptionBorder;
         var description = Ui.Column(6, Ui.BodyStrong("Description"), notesFrame);
         var properties = new FlowPanel { Spacing = 6 };
         var createsMore = new ToggleSwitch { OnContent = "Create more", OffContent = "Create more", IsOn = false }.Id("sheet-create-more");
@@ -204,7 +202,7 @@ public static class TaskSheet
             header,
             title,
             description,
-            Ui.Column(6, Ui.BodyStrong("How to test"), howToTest),
+            Ui.Column(6, Ui.BodyStrong("How to test"), howToTest.Element),
             properties,
             new Border { Height = 1, Background = Ui.Divider },
             isEditing ? null : createsMore);

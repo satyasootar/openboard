@@ -12,6 +12,13 @@ using Windows.UI.Core;
 
 namespace OpenBoard.App;
 
+/// <summary>
+/// A description field: Markdown text under a toolbar. While it has the focus the text is edited in
+/// a <see cref="RichEditBox"/> that holds the Markdown itself with its markers hidden on every line
+/// (so what is saved is what is in the box, and a field that is only opened saves nothing new);
+/// otherwise the formatted view shows it, with its code panels, checkboxes, and links. What a
+/// button or a key does to the text is <see cref="MarkdownEdit"/> in Core; this only applies it.
+/// </summary>
 public sealed class MarkdownEditor
 {
     private const string BodyFont = "Segoe UI Variable Text, Segoe UI";
@@ -20,9 +27,26 @@ public sealed class MarkdownEditor
     // this the text grew by a third on the click that starts editing.
     private const float Points = 0.75f;
     private const float BulletTab = 12f;
+    private const VirtualKey Period = (VirtualKey)190;
+    private const MdFormats Blocks = MdFormats.Heading1 | MdFormats.Heading2 | MdFormats.Heading3 | MdFormats.Bullet
+        | MdFormats.Numbered | MdFormats.Check | MdFormats.Quote | MdFormats.CodeBlock;
 
     private readonly MainWindow shell;
+    private readonly string name;
     private readonly Grid root = new();
+    private readonly Grid surface = new();
+    // A click on a button leaves the focus, and so the selection, in the text; Tab reaches the bar
+    // and the arrow keys move along it. Buttons that don't fit fold into its More menu by themselves.
+    private readonly CommandBar bar = new()
+    {
+        DefaultLabelPosition = CommandBarDefaultLabelPosition.Collapsed,
+        HorizontalAlignment = HorizontalAlignment.Left,
+        Background = Ui.Transparent,
+    };
+    private readonly List<(AppBarToggleButton Button, MdFormats On)> toggles = new();
+    private readonly AppBarToggleButton paragraph;
+    private readonly AppBarButton image;
+    private Action? attachImage;
     private readonly RichEditBox box = new()
     {
         AcceptsReturn = true,
@@ -35,17 +59,32 @@ public sealed class MarkdownEditor
     private readonly Border preview = new() { Padding = new Thickness(11, 9, 11, 9), CornerRadius = new CornerRadius(4), MinHeight = 34 };
     private readonly List<(string Text, int Start, int Length)> undo = new();
     private readonly List<(string Text, int Start, int Length)> redo = new();
+    /// The Markdown being edited; its lines end with \n.
     private string text = "";
+    /// The text as it was set and what `text` was then: a field nobody typed in gives back exactly
+    /// what it was given (CRLF line ends and all), so opening an item never changes its notes.
+    private string given = "", givenText = "";
+    /// What the box holds, as last read from it.
+    private string shown = "";
+    /// What each line of the box was last styled as: only lines that changed are styled again.
+    private List<string> styled = new();
     private bool styling;
     private bool editing;
-    private int activeFrom = -1, activeTo = -1;
+    private bool linking;
+    private bool keyDown;
+    /// Where a click put the caret inside a line's marker: on a checklist line, the click was on its box.
+    private int clickedMarker = -1, clickedCaret = -1;
     private DateTime lastTyping;
 
     public event Action? Changed;
     public event Action? FocusLost;
 
     public FrameworkElement Element => root;
-    public bool IsFocused => editing && box.FocusState != FocusState.Unfocused;
+    /// The formatting bar. It is the first row of <see cref="Element"/> unless the editor was made
+    /// with a detached toolbar, for a host that scrolls or folds the text under it.
+    public FrameworkElement Toolbar => bar;
+    /// True while the text or its toolbar has the focus: the host must not replace the text then.
+    public bool IsFocused => editing;
 
     public string Placeholder
     {
@@ -60,6 +99,18 @@ public sealed class MarkdownEditor
         {
             box.MinHeight = value;
             preview.MinHeight = value;
+        }
+    }
+
+    /// Attaches an image to what this field describes. The Image button is there only when this is set.
+    public Action? AttachImage
+    {
+        get => attachImage;
+        set
+        {
+            attachImage = value;
+            if (value is null) bar.PrimaryCommands.Remove(image);
+            else if (!bar.PrimaryCommands.Contains(image)) bar.PrimaryCommands.Add(image);
         }
     }
 
@@ -80,33 +131,66 @@ public sealed class MarkdownEditor
         box.Id("sheet-description-input", "Description");
     }
 
-    public MarkdownEditor(MainWindow shell, bool framedDescription = false, string inputId = "notes-input", string inputName = "Notes")
+    public MarkdownEditor(MainWindow shell, bool framedDescription = false, string inputId = "notes-input", string inputName = "Notes", bool detachedToolbar = false)
     {
         this.shell = shell;
+        if (framedDescription) (inputId, inputName) = ("sheet-description-input", "Description");
+        name = inputId.EndsWith("-input", StringComparison.Ordinal) ? inputId[..^"-input".Length] : inputId;
         if (framedDescription) UseDescriptionStyle();
         else box.Id(inputId, inputName);
-        root.Children.Add(preview);
-        root.Children.Add(box);
+
+        bar.Id($"{name}-toolbar", $"{inputName} formatting");
+        paragraph = Toggle("paragraph", "Paragraph", "Ctrl+Alt+0", Letters("¶"), MdFormats.None, () => Run((t, s, l) => MarkdownEdit.Block(t, s, l, MdBlock.Paragraph)));
+        Block("heading-1", "Heading 1", "Ctrl+Alt+1", Letters("H1"), MdFormats.Heading1, MdBlock.Heading1);
+        Block("heading-2", "Heading 2", "Ctrl+Alt+2", Letters("H2"), MdFormats.Heading2, MdBlock.Heading2);
+        Block("heading-3", "Heading 3", "Ctrl+Alt+3", Letters("H3"), MdFormats.Heading3, MdBlock.Heading3);
+        bar.PrimaryCommands.Add(new AppBarSeparator());
+        Mark("bold", "Bold", "Ctrl+B", Ui.Icon("\uE8DD"), MdFormats.Bold, MdMark.Bold);
+        Mark("italic", "Italic", "Ctrl+I", Ui.Icon("\uE8DB"), MdFormats.Italic, MdMark.Italic);
+        Mark("strikethrough", "Strikethrough", "Ctrl+Shift+X", Ui.Icon("\uEDE0"), MdFormats.Strike, MdMark.Strike);
+        bar.PrimaryCommands.Add(new AppBarSeparator());
+        Block("bulleted-list", "Bulleted list", "Ctrl+Shift+8", Ui.Icon("\uE8FD"), MdFormats.Bullet, MdBlock.Bullet);
+        Block("numbered-list", "Numbered list", "Ctrl+Shift+7", Letters("1."), MdFormats.Numbered, MdBlock.Numbered);
+        Block("checklist", "Checklist", "Ctrl+Shift+9", Ui.Icon("\uE9D5"), MdFormats.Check, MdBlock.Check);
+        Block("quote", "Quote", "Ctrl+Shift+.", Letters("\u201C"), MdFormats.Quote, MdBlock.Quote);
+        bar.PrimaryCommands.Add(new AppBarSeparator());
+        Toggle("link", "Link", "Ctrl+Shift+K", Ui.Icon("\uE71B"), MdFormats.Link, EditLink);
+        image = new AppBarButton { Label = "Image", Icon = Ui.Icon("\uE8B9"), AllowFocusOnInteraction = false }
+            .Id($"{name}-format-image", "Attach an image").Tip("Attach an image to this work item");
+        image.Click += (_, _) => attachImage?.Invoke();
+        More("code", "Inline code", "Ctrl+E", (t, s, l) => MarkdownEdit.Mark(t, s, l, MdMark.Code));
+        More("code-block", "Code block", "", MarkdownEdit.CodeBlock);
+        More("rule", "Horizontal rule", "", MarkdownEdit.Rule);
+
+        surface.Children.Add(preview);
+        surface.Children.Add(box);
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        if (!detachedToolbar) root.Children.Add(bar);
+        Grid.SetRow(surface, 1);
+        root.Children.Add(surface);
+
         box.Document.UndoLimit = 0;
-        box.TextChanged += (_, _) => OnTextChanged();
-        box.SelectionChanged += (_, _) =>
-        {
-            if (!styling) RestyleIfCaretMoved();
-        };
+        box.TextChanged += (_, _) => SyncText();
+        box.SelectionChanged += (_, _) => OnSelectionChanged();
         box.GotFocus += (_, _) =>
         {
-            editing = true;
-            ShowMode();
+            keyDown = false;
+            if (!editing)
+            {
+                editing = true;
+                ShowMode();
+            }
+            ShowFormats();
         };
-        box.LostFocus += (_, _) =>
-        {
-            if (box.FocusState != FocusState.Unfocused) return;
-            editing = false;
-            ShowMode();
-            FocusLost?.Invoke();
-        };
+        // The toolbar and its menus are part of the field: editing ends when the focus has left them too.
+        box.LostFocus += (_, _) => EndEditingIfLeft();
+        bar.LostFocus += (_, _) => EndEditingIfLeft();
+        bar.Closed += (_, _) => EndEditingIfLeft();
         box.Paste += OnPaste;
         box.PreviewKeyDown += OnKeyDown;
+        box.PreviewKeyUp += (_, _) => keyDown = false;
+        box.AddHandler(UIElement.TappedEvent, new TappedEventHandler((_, _) => ToggleClickedCheck()), true);
         preview.Tapped += (_, e) =>
         {
             if (e.OriginalSource is DependencyObject source && IsInteractive(source)) return;
@@ -119,23 +203,34 @@ public sealed class MarkdownEditor
 
     public string Text
     {
-        get => text;
+        get => text == givenText ? given : text;
         set
         {
-            var normalized = value ?? "";
-            if (normalized == text && (editing || preview.Child is not null)) return;
-            text = normalized;
+            var next = value ?? "";
+            if (next == Text && (editing || preview.Child is not null)) return;
+            given = next;
+            text = givenText = next.Replace("\r\n", "\n").Replace('\r', '\n');
             undo.Clear();
             redo.Clear();
-            SetBoxText(text, text.Length, 0);
+            styling = true;
+            try
+            {
+                box.Document.SetText(TextSetOptions.None, text);
+                box.Document.Selection.SetRange(text.Length, text.Length);
+            }
+            finally
+            {
+                styling = false;
+            }
+            shown = BoxText();
+            styled.Clear();
             ShowMode();
         }
     }
 
-
     public void RefreshTheme()
     {
-        if (editing || text.Length == 0) Restyle(force: true);
+        if (editing || text.Length == 0) Restyle(all: true);
         else RenderPreview();
     }
 
@@ -149,7 +244,8 @@ public sealed class MarkdownEditor
         box.MaxHeight = showsEditor ? double.PositiveInfinity : preview.MinHeight;
         preview.Visibility = showsEditor ? Visibility.Collapsed : Visibility.Visible;
         if (!showsEditor) RenderPreview();
-        else Restyle(force: true);
+        else Restyle(all: true);
+        ShowFormats();
     }
 
     private void BeginEditing(Windows.Foundation.Point at)
@@ -157,7 +253,7 @@ public sealed class MarkdownEditor
         editing = true;
         ShowMode();
         box.Focus(FocusState.Pointer);
-        box.Document.Selection.SetRange(text.Length, text.Length);
+        Select(text.Length, text.Length);
         // Put the caret where the click was, once the box has its full height. The two views lay
         // their lines out alike, not identically (a code block's panel is taller), so it lands near.
         box.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
@@ -166,13 +262,35 @@ public sealed class MarkdownEditor
             try
             {
                 var caret = Math.Min(box.Document.GetRangeFromPoint(at, PointOptions.ClientCoordinates).StartPosition, text.Length);
-                box.Document.Selection.SetRange(caret, caret);
+                caret = Math.Max(caret, MarkdownEdit.ContentStart(text, caret).ContentStart);
+                Select(caret, caret);
+                ShowFormats();
             }
             catch (System.Runtime.InteropServices.COMException)
             {
                 // No layout to ask yet: the caret stays at the end.
             }
         });
+    }
+
+    private void EndEditingIfLeft() => root.DispatcherQueue.TryEnqueue(() =>
+    {
+        // An open More menu or link box holds the focus for the field.
+        if (!editing || bar.IsOpen || linking || FocusIsInside()) return;
+        editing = false;
+        keyDown = false;
+        ShowMode();
+        FocusLost?.Invoke();
+    });
+
+    private bool FocusIsInside()
+    {
+        if (root.XamlRoot is null) return false;
+        for (var node = FocusManager.GetFocusedElement(root.XamlRoot) as DependencyObject; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (ReferenceEquals(node, box) || ReferenceEquals(node, bar)) return true;
+        }
+        return false;
     }
 
     private static bool IsInteractive(DependencyObject source)
@@ -186,6 +304,130 @@ public sealed class MarkdownEditor
     }
 
 
+    private static FontIcon Letters(string letters) => new()
+    {
+        Glyph = letters,
+        FontFamily = new FontFamily(BodyFont),
+        FontWeight = FontWeights.SemiBold,
+    };
+
+    private AppBarToggleButton Toggle(string key, string label, string shortcut, IconElement icon, MdFormats on, Action click)
+    {
+        var button = new AppBarToggleButton { Label = label, Icon = icon, AllowFocusOnInteraction = false, KeyboardAcceleratorTextOverride = shortcut }
+            .Id($"{name}-format-{key}", label).Tip($"{label} ({shortcut})");
+        button.Click += (_, _) => click();
+        bar.PrimaryCommands.Add(button);
+        if (on != MdFormats.None) toggles.Add((button, on));
+        return button;
+    }
+
+    private void Block(string key, string label, string shortcut, IconElement icon, MdFormats on, MdBlock block) =>
+        Toggle(key, label, shortcut, icon, on, () => Run((t, s, l) => MarkdownEdit.Block(t, s, l, block)));
+
+    private void Mark(string key, string label, string shortcut, IconElement icon, MdFormats on, MdMark mark) =>
+        Toggle(key, label, shortcut, icon, on, () => Run((t, s, l) => MarkdownEdit.Mark(t, s, l, mark)));
+
+    private void More(string key, string label, string shortcut, Func<string, int, int, MdEdit> edit)
+    {
+        var button = new AppBarButton { Label = label, KeyboardAcceleratorTextOverride = shortcut }.Id($"{name}-format-{key}", label);
+        button.Click += (_, _) => Run(edit);
+        bar.SecondaryCommands.Add(button);
+    }
+
+    /// A toolbar button: the edit goes on the selection, and the focus goes (back) to the text.
+    private void Run(Func<string, int, int, MdEdit> edit)
+    {
+        if (!editing)
+        {
+            editing = true;
+            ShowMode();
+        }
+        var (start, length) = Selection();
+        Apply(edit(text, start, length));
+        box.Focus(FocusState.Programmatic);
+    }
+
+    /// The buttons show as on for the formatting the caret is in.
+    private void ShowFormats()
+    {
+        var formats = MdFormats.None;
+        if (editing)
+        {
+            var selection = box.Document.Selection;
+            var start = Math.Min(selection.StartPosition, text.Length);
+            formats = MarkdownEdit.Formats(text, start, Math.Min(selection.EndPosition, text.Length) - start);
+        }
+        foreach (var (button, on) in toggles) button.IsChecked = formats.HasFlag(on);
+        paragraph.IsChecked = editing && (formats & Blocks) == 0;
+    }
+
+    /// A link's address is hidden in the text, so it is typed and changed here.
+    private void EditLink()
+    {
+        if (!editing)
+        {
+            editing = true;
+            ShowMode();
+        }
+        var (start, length) = Selection();
+        var address = new TextBox
+        {
+            PlaceholderText = "https://",
+            Width = 280,
+            Text = MarkdownEdit.LinkAt(text, start, length)?.Address ?? "",
+        }.Id($"{name}-link-address", "Link address");
+        var flyout = new Flyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom };
+        void Set(string value)
+        {
+            Apply(MarkdownEdit.Link(text, start, length, value));
+            flyout.Hide();
+        }
+        var apply = Ui.Button("Apply", () => Set(address.Text), accent: true).Id($"{name}-link-apply");
+        var remove = Ui.Button("Remove link", () => Set("")).Id($"{name}-link-remove");
+        remove.IsEnabled = address.Text.Length > 0;
+        address.KeyDown += (_, e) =>
+        {
+            if (e.Key != VirtualKey.Enter) return;
+            e.Handled = true;
+            Set(address.Text);
+        };
+        var content = Ui.Column(8, address, Ui.Row(8, apply, remove));
+        Cursors.Watch(content);
+        flyout.Content = content;
+        flyout.Closed += (_, _) =>
+        {
+            linking = false;
+            box.Focus(FocusState.Programmatic);
+            ShowFormats();
+        };
+        linking = true;
+        // After the More menu, when the button was in it, has closed and given the focus back.
+        root.DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                flyout.ShowAt(bar);
+            }
+            catch (Exception)
+            {
+                // The bar is not on screen: without this the field would count as focused for good.
+                linking = false;
+                EndEditingIfLeft();
+            }
+        });
+    }
+
+    /// A click on a checklist line's `[ ]` put the caret in the line's marker: it toggles the box.
+    private void ToggleClickedCheck()
+    {
+        var at = clickedMarker;
+        clickedMarker = -1;
+        if (at < 0 || MarkdownEdit.CheckAt(text, at) is not { } check) return;
+        var (start, length) = Selection();
+        Apply(new MdEdit(MarkdownStyler.ToggleCheck(text, check.LineStart, check.CheckIndex), start, length));
+    }
+
+
     private string BoxText()
     {
         box.Document.GetText(TextGetOptions.None, out var raw);
@@ -193,35 +435,106 @@ public sealed class MarkdownEditor
         return raw.Replace("\r\n", "\n").Replace('\r', '\n');
     }
 
-    private void SetBoxText(string value, int start, int length)
+    /// The selection, in the text as the box has it now.
+    private (int Start, int Length) Selection()
+    {
+        SyncText();
+        var selection = box.Document.Selection;
+        var start = Math.Min(selection.StartPosition, text.Length);
+        return (start, Math.Min(selection.EndPosition, text.Length) - start);
+    }
+
+    /// Sets the selection without it counting as the user moving the caret. `active` is the end that moves.
+    private void Select(int anchor, int active)
     {
         styling = true;
         try
         {
-            box.Document.SetText(TextSetOptions.None, value);
+            box.Document.Selection.SetRange(anchor, active);
+        }
+        finally
+        {
+            styling = false;
+        }
+    }
+
+    /// Puts new text in the box by replacing only the part that differs, so the rest keeps its
+    /// layout and styling, then styles the lines that changed.
+    private void SetBox(string value, int start, int length)
+    {
+        var (from, tail) = Difference(shown, value);
+        styling = true;
+        try
+        {
+            if (from < shown.Length - tail || from < value.Length - tail)
+            {
+                box.Document.GetRange(from, shown.Length - tail).SetText(TextSetOptions.None, value[from..(value.Length - tail)].Replace('\n', '\r'));
+            }
             box.Document.Selection.SetRange(start, start + length);
         }
         finally
         {
             styling = false;
         }
-        activeFrom = activeTo = -1;
-        Restyle(force: true);
+        text = value;
+        shown = BoxText();
+        Restyle(changedFrom: from, changedTo: value.Length - tail);
+        ShowFormats();
     }
 
-    private void OnTextChanged()
+    /// How two texts differ: the length of what they start with in common, and of what they end with.
+    private static (int From, int Tail) Difference(string before, string after)
+    {
+        var from = 0;
+        var limit = Math.Min(before.Length, after.Length);
+        while (from < limit && before[from] == after[from]) from++;
+        var tail = 0;
+        while (tail < limit - from && before[^(tail + 1)] == after[^(tail + 1)]) tail++;
+        // Never between the two halves of one character.
+        if (from > 0 && char.IsHighSurrogate(before[from - 1])) from--;
+        if (tail > 0 && char.IsLowSurrogate(before[^tail])) tail--;
+        return (from, tail);
+    }
+
+    /// Takes what was typed in the box. Typing moves the caret before the box tells of its new
+    /// text, so everything that reads the selection asks for this first.
+    private void SyncText()
     {
         if (styling) return;
         var current = BoxText();
-        if (current == text) return;
+        if (current == shown) return;
         var now = DateTime.UtcNow;
         if (undo.Count == 0 || now - lastTyping > TimeSpan.FromSeconds(1)) Remember(undo, text);
         lastTyping = now;
         redo.Clear();
-        text = current;
-        activeFrom = activeTo = -1;
-        Restyle(force: true);
+        var (from, tail) = Difference(shown, current);
+        text = shown = current;
+        Restyle(changedFrom: from, changedTo: current.Length - tail);
         Changed?.Invoke();
+    }
+
+    private void OnSelectionChanged()
+    {
+        if (styling) return;
+        SyncText();
+        var selection = box.Document.Selection;
+        var start = Math.Min(selection.StartPosition, text.Length);
+        var end = Math.Min(selection.EndPosition, text.Length);
+        // Moving the caret below can itself come back here: only another selection forgets the click.
+        if (start != end || start != clickedCaret) clickedMarker = -1;
+        // A line's marker is hidden (or, as a number or a checkbox, not text to type in): the caret
+        // and a selection inside one line start after it.
+        // Not when everything is selected (Ctrl+A): deleting that empties the field, marker and all.
+        var (_, contentStart) = MarkdownEdit.ContentStart(text, start);
+        var lineEnd = text.IndexOf('\n', start);
+        if (start < contentStart && end <= (lineEnd < 0 ? text.Length : lineEnd) && !(start == 0 && end == text.Length && end > contentStart))
+        {
+            if (start == end && !keyDown) (clickedMarker, clickedCaret) = (start, contentStart);
+            end = Math.Max(end, contentStart);
+            if (selection.Options.HasFlag(SelectionOptions.StartActive)) Select(end, contentStart);
+            else Select(contentStart, end);
+        }
+        ShowFormats();
     }
 
     private void Remember(List<(string, int, int)> stack, string value)
@@ -231,25 +544,31 @@ public sealed class MarkdownEditor
         if (stack.Count > 200) stack.RemoveAt(0);
     }
 
-    private void Replace(string value, int start, int length)
+    /// An edit made by a key or a button, as one step to undo.
+    private void Apply(MdEdit edit)
     {
+        if (edit.Text == text)
+        {
+            Select(edit.Start, edit.Start + edit.Length);
+            ShowFormats();
+            return;
+        }
         Remember(undo, text);
         redo.Clear();
         lastTyping = DateTime.MinValue;
-        text = value;
-        SetBoxText(value, start, length);
+        SetBox(edit.Text, edit.Start, edit.Length);
         Changed?.Invoke();
     }
 
     private void Step(List<(string Text, int Start, int Length)> from, List<(string Text, int Start, int Length)> to)
     {
+        SyncText();
         if (from.Count == 0) return;
         var (value, start, length) = from[^1];
         from.RemoveAt(from.Count - 1);
         Remember(to, text);
-        text = value;
         lastTyping = DateTime.MinValue;
-        SetBoxText(value, Math.Min(start, value.Length), length);
+        SetBox(value, Math.Min(start, value.Length), length);
         Changed?.Invoke();
     }
 
@@ -259,10 +578,8 @@ public sealed class MarkdownEditor
         var content = Clipboard.GetContent();
         if (!content.Contains(StandardDataFormats.Text)) return;
         var pasted = (await content.GetTextAsync()).Replace("\r\n", "\n").Replace('\r', '\n');
-        var selection = box.Document.Selection;
-        var start = Math.Min(selection.StartPosition, text.Length);
-        var end = Math.Min(selection.EndPosition, text.Length);
-        Replace(text[..start] + pasted + text[end..], start + pasted.Length, 0);
+        var (start, length) = Selection();
+        Apply(MarkdownEdit.Insert(text, start, length, pasted));
     }
 
     private static bool IsDown(VirtualKey key) =>
@@ -270,53 +587,109 @@ public sealed class MarkdownEditor
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        keyDown = true;
         var ctrl = IsDown(VirtualKey.Control);
         var shift = IsDown(VirtualKey.Shift);
-        if (!ctrl || IsDown(VirtualKey.Menu)) return;
-        var selection = box.Document.Selection;
-        var start = Math.Min(selection.StartPosition, text.Length);
-        var length = Math.Min(selection.EndPosition, text.Length) - start;
-        switch (e.Key)
+        var alt = IsDown(VirtualKey.Menu);
+        var (start, length) = Selection();
+        MdEdit? edit = null;
+        if (!ctrl && !alt)
         {
-            case VirtualKey.B:
-            case VirtualKey.I:
-                var wrapped = MarkdownStyler.Wrap(text, start, length, e.Key == VirtualKey.B ? "**" : "*");
-                Replace(wrapped.Text, wrapped.SelectionStart, wrapped.SelectionLength);
-                e.Handled = true;
-                break;
-            case VirtualKey.Z when !shift:
-                Step(undo, redo);
-                e.Handled = true;
-                break;
-            case VirtualKey.Y:
-            case VirtualKey.Z when shift:
-                Step(redo, undo);
-                e.Handled = true;
-                break;
-            case VirtualKey.U:
-                e.Handled = true;
-                break;
+            // Enter, Backspace, and Delete know about the hidden markers; when they have nothing to
+            // add (null), the box does what it always does.
+            edit = e.Key switch
+            {
+                VirtualKey.Enter => MarkdownEdit.Enter(text, start, length),
+                VirtualKey.Back => MarkdownEdit.Backspace(text, start, length),
+                VirtualKey.Delete when !shift => MarkdownEdit.Delete(text, start, length),
+                _ => null,
+            };
+            if (e.Key == VirtualKey.Left) e.Handled = LeaveLineLeftwards(shift);
         }
+        else if (ctrl && alt)
+        {
+            // AltGr is Ctrl with the right Alt, and types characters: only the left Alt is a shortcut here.
+            if (IsDown(VirtualKey.RightMenu)) return;
+            MdBlock? block = e.Key switch
+            {
+                VirtualKey.Number0 => MdBlock.Paragraph,
+                VirtualKey.Number1 => MdBlock.Heading1,
+                VirtualKey.Number2 => MdBlock.Heading2,
+                VirtualKey.Number3 => MdBlock.Heading3,
+                _ => null,
+            };
+            if (block is { } kind) edit = MarkdownEdit.Block(text, start, length, kind);
+        }
+        else if (ctrl)
+        {
+            switch (e.Key)
+            {
+                case VirtualKey.B when !shift:
+                    edit = MarkdownEdit.Mark(text, start, length, MdMark.Bold);
+                    break;
+                case VirtualKey.I when !shift:
+                    edit = MarkdownEdit.Mark(text, start, length, MdMark.Italic);
+                    break;
+                case VirtualKey.X when shift:
+                    edit = MarkdownEdit.Mark(text, start, length, MdMark.Strike);
+                    break;
+                case VirtualKey.E when !shift:
+                    edit = MarkdownEdit.Mark(text, start, length, MdMark.Code);
+                    break;
+                case VirtualKey.Number7 when shift:
+                    edit = MarkdownEdit.Block(text, start, length, MdBlock.Numbered);
+                    break;
+                case VirtualKey.Number8 when shift:
+                    edit = MarkdownEdit.Block(text, start, length, MdBlock.Bullet);
+                    break;
+                case VirtualKey.Number9 when shift:
+                    edit = MarkdownEdit.Block(text, start, length, MdBlock.Check);
+                    break;
+                case Period when shift:
+                    edit = MarkdownEdit.Block(text, start, length, MdBlock.Quote);
+                    break;
+                case VirtualKey.K when shift:
+                    EditLink();
+                    e.Handled = true;
+                    break;
+                case VirtualKey.Z when !shift:
+                    Step(undo, redo);
+                    e.Handled = true;
+                    break;
+                case VirtualKey.Y:
+                case VirtualKey.Z when shift:
+                    Step(redo, undo);
+                    e.Handled = true;
+                    break;
+                case VirtualKey.U:
+                    e.Handled = true;
+                    break;
+                case VirtualKey.Left:
+                    e.Handled = LeaveLineLeftwards(shift);
+                    break;
+            }
+        }
+        if (edit is not { } change) return;
+        Apply(change);
+        e.Handled = true;
     }
 
-
-    private (int From, int To) ActiveLines()
+    /// Left from the start of a line's text goes to the end of the line above: the marker in
+    /// between is not a place for the caret, and without this the caret would stop at it.
+    private bool LeaveLineLeftwards(bool extend)
     {
         var selection = box.Document.Selection;
         var start = Math.Min(selection.StartPosition, text.Length);
         var end = Math.Min(selection.EndPosition, text.Length);
-        var from = text.LastIndexOf('\n', Math.Max(0, start - 1)) + 1;
-        if (start == 0) from = 0;
-        var to = text.IndexOf('\n', end);
-        return (from, to < 0 ? text.Length : to);
+        // With a selection, only Shift+Left at its moving start end is this case.
+        if (start != end && !(extend && selection.Options.HasFlag(SelectionOptions.StartActive))) return false;
+        var (lineStart, contentStart) = MarkdownEdit.ContentStart(text, start);
+        if (start > contentStart || contentStart == lineStart || lineStart == 0) return false;
+        Select(extend ? end : lineStart - 1, lineStart - 1);
+        ShowFormats();
+        return true;
     }
 
-    private void RestyleIfCaretMoved()
-    {
-        var (from, to) = ActiveLines();
-        if (from == activeFrom && to == activeTo) return;
-        Restyle(force: true);
-    }
 
     private static Color ColorOf(MdColor color) => color switch
     {
@@ -333,111 +706,153 @@ public sealed class MarkdownEditor
 
     private static Brush BrushOf(MdColor color) => Ui.Solid(ColorOf(color));
 
-    private void Restyle(bool force)
+    /// Styles the box's lines from the Markdown in them, with every marker hidden. A line is styled
+    /// again only when it changed (its text, or whether it is in a code block), or all of them are.
+    /// `changedFrom` to `changedTo` is where the text was changed, when that is known.
+    private void Restyle(bool all = false, int changedFrom = -1, int changedTo = -1)
     {
-        if (!force) return;
+        var result = MarkdownStyler.Style(text, null);
+        var lines = result.Lines;
+        var keys = new List<string>(lines.Count);
+        foreach (var line in lines)
+        {
+            keys.Add($"{line.CodeBlock > 0}|{line.IsFence}|{line.Language}|{line.Start == 0}|{text.AsSpan(line.Start, line.Length)}");
+        }
+        var first = 0;
+        var same = 0;
+        if (!all && styled.Count > 0)
+        {
+            var limit = Math.Min(keys.Count, styled.Count);
+            while (first < limit && keys[first] == styled[first]) first++;
+            while (same < limit - first && keys[^(same + 1)] == styled[^(same + 1)]) same++;
+        }
+        styled = keys;
+        var last = keys.Count - same;
+        if (first >= last) (first, last) = (keys.Count, 0);
+        // And the lines the change itself was in: among lines that read the same, the new
+        // characters can be in another one than the comparison above picks.
+        for (var index = 0; changedFrom >= 0 && index < lines.Count; index++)
+        {
+            if (lines[index].Start > changedTo || lines[index].Start + lines[index].Length < changedFrom) continue;
+            (first, last) = (Math.Min(first, index), Math.Max(last, index + 1));
+        }
+        if (first >= last) return;
+
+        // Each line's spans: the styler gives them in the order of the lines.
+        var spans = new List<MdSpan>[lines.Count];
+        var next = 0;
+        for (var index = 0; index < lines.Count; index++)
+        {
+            spans[index] = new List<MdSpan>();
+            var limit = index + 1 < lines.Count ? lines[index + 1].Start : int.MaxValue;
+            while (next < result.Spans.Count && result.Spans[next].Start < limit) spans[index].Add(result.Spans[next++]);
+        }
+
         var document = box.Document;
         styling = true;
         try
         {
-            var selection = document.Selection;
-            var start = Math.Min(selection.StartPosition, text.Length);
-            var length = Math.Min(selection.EndPosition, text.Length) - start;
-            (activeFrom, activeTo) = ActiveLines();
-            var result = MarkdownStyler.Style(text, editing ? start : null, length);
             document.BatchDisplayUpdates();
-            var all = document.GetRange(0, text.Length + 1);
-            var format = all.CharacterFormat;
-            format.Name = BodyFont;
-            format.Size = (float)BodySize * Points;
-            format.Bold = FormatEffect.Off;
-            format.Italic = FormatEffect.Off;
-            format.Strikethrough = FormatEffect.Off;
-            format.Hidden = FormatEffect.Off;
-            format.ForegroundColor = Ui.TextPrimaryColor;
-            format.BackgroundColor = Microsoft.UI.Colors.Transparent;
-            all.ParagraphFormat.SpaceBefore = 0;
-            all.ParagraphFormat.SpaceAfter = 2 * Points;
-            all.ParagraphFormat.ListType = MarkerType.None;
-            all.ParagraphFormat.SetIndents(0, 0, 0);
-            // Opaque grays: the rich edit control drops a color's alpha, so a faint black drew as
-            // solid black in the light theme and a faint white as nothing in the dark one. These
-            // are what the formatted view's shading comes to on the field's background.
-            var codeBackground = Ui.IsDark ? Ui.Argb(0xFF, 0x46, 0x46, 0x46) : Ui.Argb(0xFF, 0xEE, 0xEE, 0xEE);
-            foreach (var line in result.Lines)
+            try
             {
-                var range = document.GetRange(line.Start, line.Start + line.Length);
-                if (line.HeadingLevel > 0)
-                {
-                    range.CharacterFormat.Size = (float)MarkdownStyler.HeadingSizes[line.HeadingLevel - 1] * Points;
-                    range.CharacterFormat.Weight = 600;
-                    range.ParagraphFormat.SpaceBefore = line.Start == 0 ? 0 : 6 * Points;
-                    range.ParagraphFormat.SpaceAfter = 4 * Points;
-                }
-                if (line.CodeBlock > 0)
-                {
-                    range.CharacterFormat.Name = Ui.MonoFont;
-                    range.CharacterFormat.Size = 13 * Points;
-                    range.CharacterFormat.BackgroundColor = codeBackground;
-                }
-                if (line.IsQuote) range.CharacterFormat.ForegroundColor = ((SolidColorBrush)Ui.TextSecondary).Color;
-                if (line.IsRule && !line.IsActive) range.CharacterFormat.ForegroundColor = ((SolidColorBrush)Ui.TextTertiary).Color;
-                if (line.Symbol != MdSymbol.None && !line.IsActive)
-                {
-                    var marker = document.GetRange(line.Start, line.Start + line.SymbolLength);
-                    marker.CharacterFormat.ForegroundColor = ((SolidColorBrush)Ui.AccentText).Color;
-                    marker.CharacterFormat.Bold = FormatEffect.On;
-                }
+                for (var index = first; index < last; index++) StyleLine(document, lines[index], spans[index]);
             }
-            foreach (var span in result.Spans)
+            finally
             {
-                if (span.Length <= 0) continue;
-                var range = document.GetRange(span.Start, span.Start + span.Length);
-                var character = range.CharacterFormat;
-                if (span.Style.HasFlag(MdStyle.Hidden)) character.Hidden = FormatEffect.On;
-                if (span.Style.HasFlag(MdStyle.Bold)) character.Weight = 600;
-                if (span.Style.HasFlag(MdStyle.Italic)) character.Italic = FormatEffect.On;
-                if (span.Style.HasFlag(MdStyle.Strike)) character.Strikethrough = FormatEffect.On;
-                if (span.Style.HasFlag(MdStyle.Code))
-                {
-                    character.Name = Ui.MonoFont;
-                    character.Size = 13 * Points;
-                    character.BackgroundColor = codeBackground;
-                    character.ForegroundColor = ColorOf(MdColor.Pink);
-                }
-                if (span.Style.HasFlag(MdStyle.Mono)) character.Name = Ui.MonoFont;
-                if (span.Style.HasFlag(MdStyle.Small)) character.Size = 11 * Points;
-                if (span.Color is { } color) character.ForegroundColor = ColorOf(color);
-                if (span.Link is not null) character.Underline = UnderlineType.Single;
+                document.ApplyDisplayUpdates();
             }
-            // The styler hides a list marker on the lines the caret isn't in (the Mac app draws a
-            // bullet or a box there). Here the box draws the bullet itself, and a checklist keeps its [ ].
-            foreach (var line in result.Lines)
-            {
-                if (line.IsActive) continue;
-                if (line.Symbol == MdSymbol.Bullet)
-                {
-                    var range = document.GetRange(line.Start, line.Start + line.Length);
-                    document.GetRange(line.Start, line.Start + line.SymbolLength).CharacterFormat.Hidden = FormatEffect.On;
-                    var indent = text.Substring(line.Start, line.Length).TakeWhile(char.IsWhiteSpace).Count();
-                    range.ParagraphFormat.ListType = MarkerType.Bullet;
-                    range.ParagraphFormat.ListTab = BulletTab;
-                    range.ParagraphFormat.SetIndents(-BulletTab, indent * 6 * Points + 3 + BulletTab, 0);
-                }
-                else if (line.CheckIndex >= 0)
-                {
-                    var mark = document.GetRange(line.Start + line.CheckIndex - 1, line.Start + line.SymbolLength);
-                    mark.CharacterFormat.Hidden = FormatEffect.Off;
-                    mark.CharacterFormat.Name = Ui.MonoFont;
-                    mark.CharacterFormat.Weight = 400;
-                }
-            }
-            document.ApplyDisplayUpdates();
-            ApplyHangingIndents(document, result.Lines);
+            for (var index = first; index < last; index++) ApplyHangingIndent(document, lines[index]);
         }
         finally
         {
             styling = false;
+        }
+    }
+
+    private void StyleLine(RichEditTextDocument document, MdLine line, List<MdSpan> spans)
+    {
+        var end = line.Start + line.Length;
+        // With its paragraph mark, so an empty line has the right height and what is typed at its
+        // end starts from plain text.
+        var whole = document.GetRange(line.Start, Math.Min(end + 1, text.Length + 1));
+        var format = whole.CharacterFormat;
+        format.Name = BodyFont;
+        format.Size = (float)BodySize * Points;
+        format.Bold = FormatEffect.Off;
+        format.Italic = FormatEffect.Off;
+        format.Strikethrough = FormatEffect.Off;
+        format.Hidden = FormatEffect.Off;
+        format.Underline = UnderlineType.None;
+        format.ForegroundColor = Ui.TextPrimaryColor;
+        format.BackgroundColor = Microsoft.UI.Colors.Transparent;
+        whole.ParagraphFormat.SpaceBefore = 0;
+        whole.ParagraphFormat.SpaceAfter = 2 * Points;
+        whole.ParagraphFormat.ListType = MarkerType.None;
+        whole.ParagraphFormat.SetIndents(0, 0, 0);
+        // Opaque grays: the rich edit control drops a color's alpha, so a faint black drew as
+        // solid black in the light theme and a faint white as nothing in the dark one. These
+        // are what the formatted view's shading comes to on the field's background.
+        var codeBackground = Ui.IsDark ? Ui.Argb(0xFF, 0x46, 0x46, 0x46) : Ui.Argb(0xFF, 0xEE, 0xEE, 0xEE);
+
+        var range = document.GetRange(line.Start, end);
+        if (line.HeadingLevel > 0)
+        {
+            whole.CharacterFormat.Size = (float)MarkdownStyler.HeadingSizes[line.HeadingLevel - 1] * Points;
+            whole.CharacterFormat.Weight = 600;
+            whole.ParagraphFormat.SpaceBefore = line.Start == 0 ? 0 : 6 * Points;
+            whole.ParagraphFormat.SpaceAfter = 4 * Points;
+        }
+        if (line.CodeBlock > 0)
+        {
+            whole.CharacterFormat.Name = Ui.MonoFont;
+            whole.CharacterFormat.Size = 13 * Points;
+            if (line.Length > 0) range.CharacterFormat.BackgroundColor = codeBackground;
+        }
+        if (line.IsQuote) range.CharacterFormat.ForegroundColor = ((SolidColorBrush)Ui.TextSecondary).Color;
+        if (line.IsRule) range.CharacterFormat.ForegroundColor = ((SolidColorBrush)Ui.TextTertiary).Color;
+        if (line.Symbol != MdSymbol.None)
+        {
+            var marker = document.GetRange(line.Start, line.Start + line.SymbolLength);
+            marker.CharacterFormat.ForegroundColor = ((SolidColorBrush)Ui.AccentText).Color;
+            marker.CharacterFormat.Bold = FormatEffect.On;
+        }
+        foreach (var span in spans)
+        {
+            if (span.Length <= 0) continue;
+            var character = document.GetRange(span.Start, span.Start + span.Length).CharacterFormat;
+            // A code block's ``` lines stay in sight while editing: they are how the block is seen and removed.
+            if (span.Style.HasFlag(MdStyle.Hidden) && !line.IsFence) character.Hidden = FormatEffect.On;
+            if (span.Style.HasFlag(MdStyle.Bold)) character.Weight = 600;
+            if (span.Style.HasFlag(MdStyle.Italic)) character.Italic = FormatEffect.On;
+            if (span.Style.HasFlag(MdStyle.Strike)) character.Strikethrough = FormatEffect.On;
+            if (span.Style.HasFlag(MdStyle.Code))
+            {
+                character.Name = Ui.MonoFont;
+                character.Size = 13 * Points;
+                character.BackgroundColor = codeBackground;
+                character.ForegroundColor = ColorOf(MdColor.Pink);
+            }
+            if (span.Style.HasFlag(MdStyle.Mono)) character.Name = Ui.MonoFont;
+            if (span.Style.HasFlag(MdStyle.Small)) character.Size = 11 * Points;
+            if (span.Color is { } color) character.ForegroundColor = ColorOf(color);
+            if (span.Link is not null) character.Underline = UnderlineType.Single;
+        }
+        // The styler hides a list marker (the Mac app draws a bullet or a box in its place). Here
+        // the box draws the bullet itself, and a checklist keeps its [ ], which a click toggles.
+        if (line.Symbol == MdSymbol.Bullet)
+        {
+            document.GetRange(line.Start, line.Start + line.SymbolLength).CharacterFormat.Hidden = FormatEffect.On;
+            var indent = text.Substring(line.Start, line.Length).TakeWhile(char.IsWhiteSpace).Count();
+            range.ParagraphFormat.ListType = MarkerType.Bullet;
+            range.ParagraphFormat.ListTab = BulletTab;
+            range.ParagraphFormat.SetIndents(-BulletTab, indent * 6 * Points + 3 + BulletTab, 0);
+        }
+        else if (line.CheckIndex >= 0)
+        {
+            var mark = document.GetRange(line.Start + line.CheckIndex - 1, line.Start + line.SymbolLength);
+            mark.CharacterFormat.Hidden = FormatEffect.Off;
+            mark.CharacterFormat.Name = Ui.MonoFont;
+            mark.CharacterFormat.Weight = 400;
         }
     }
 
@@ -520,8 +935,8 @@ public sealed class MarkdownEditor
             var checkIndex = line.CheckIndex;
             check.Click += (_, _) =>
             {
-                text = MarkdownStyler.ToggleCheck(text, start, checkIndex);
-                SetBoxText(text, text.Length, 0);
+                var toggled = MarkdownStyler.ToggleCheck(text, start, checkIndex);
+                SetBox(toggled, toggled.Length, 0);
                 RenderPreview();
                 Changed?.Invoke();
                 FocusLost?.Invoke();
@@ -542,22 +957,20 @@ public sealed class MarkdownEditor
         return content;
     }
 
-    private void ApplyHangingIndents(RichEditTextDocument document, IReadOnlyList<MdLine> lines)
+    /// A numbered item, a checklist item, and a quote hang their wrapped lines under their text.
+    private void ApplyHangingIndent(RichEditTextDocument document, MdLine line)
     {
-        foreach (var line in lines)
-        {
-            if (line.HangLength <= 0 || (line.Symbol == MdSymbol.Bullet && !line.IsActive)) continue;
-            var markerWidth = HangingIndentPoints(document, line);
-            var range = document.GetRange(line.Start, line.Start + line.Length);
-            if (line.IsQuote && !line.IsActive) range.ParagraphFormat.SetIndents(0, markerWidth, 0);
-            else range.ParagraphFormat.SetIndents(-markerWidth, markerWidth, 0);
-        }
+        if (line.HangLength <= 0 || line.Symbol == MdSymbol.Bullet) return;
+        var markerWidth = HangingIndentPoints(document, line);
+        var range = document.GetRange(line.Start, line.Start + line.Length);
+        if (line.IsQuote) range.ParagraphFormat.SetIndents(0, markerWidth, 0);
+        else range.ParagraphFormat.SetIndents(-markerWidth, markerWidth, 0);
     }
 
     private float HangingIndentPoints(RichEditTextDocument document, MdLine line)
     {
         var scale = (float)(BodySize / 14.0);
-        if (!line.IsActive && line.IsQuote) return 12f * scale;
+        if (line.IsQuote) return 12f * scale;
         var end = Math.Min(line.Start + line.HangLength, text.Length);
         if (editing && box.ActualWidth > 0 && end > line.Start)
         {

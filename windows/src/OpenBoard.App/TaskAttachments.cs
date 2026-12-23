@@ -118,6 +118,24 @@ internal sealed class TaskAttachments
         });
     }
 
+    /// The notes toolbar's Image button: a picked image file joins the item's attachments.
+    public void AddImage() => _ = RunAsync(AddImageAsync);
+
+    private async Task AddImageAsync()
+    {
+        if (model.SelectedTask is not { } task) return;
+        string? path = shell.Launch.IsTest ? Environment.GetEnvironmentVariable("APP_PICK_FILE") : null;
+        if (path is null && !shell.Launch.IsTest)
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker { SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.PicturesLibrary };
+            foreach (var type in new[] { ".png", ".jpg", ".jpeg", ".gif", ".webp" }) picker.FileTypeFilter.Add(type);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, shell.Handle);
+            path = (await picker.PickSingleFileAsync())?.Path;
+        }
+        // The core checks that it is an image, and copies it.
+        if (path is not null) model.Store.AddAttachment(task.Id, path);
+    }
+
     private async Task DeleteAsync(TaskItem task, string path)
     {
         var dialog = DeleteDialog("Delete screenshot?", $"Remove the screenshot from {model.Identifier(task)} and delete its file.")

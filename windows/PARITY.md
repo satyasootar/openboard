@@ -155,11 +155,12 @@ macOS-only mechanisms are replaced by the Windows way of doing the same job; tho
 
 | # | Feature | Windows | Check |
 |---|---|---|---|
-| 13.1 | Live preview: caret line raw, other lines formatted; all formatted when unfocused | RichEditBox with hidden-text formatting recomputed on caret move | C (styler), U |
+| 13.1 | Live preview: caret line raw, other lines formatted; all formatted when unfocused | RichEditBox with the markers hidden on every line, the caret's included (OB-26); a formatted view when unfocused | C (styler), U |
 | 13.2 | Headings 1–6, bullets, numbered, checklists (click toggles), quotes, rules, fenced code, inline code, bold, italic, strikethrough, links (click opens) | Same, styler shared in OpenBoard.Core | C |
-| 13.3 | Ctrl+B / Ctrl+I wrap selection | Same | U |
+| 13.3 | Ctrl+B / Ctrl+I wrap selection | Same, and pressed again they take it off (`MarkdownEdit` in Core) | C, U |
 | 13.4 | Code block panel with language label, copy button, syntax colors for ~25 languages | Same highlighter ported | C |
 | 13.5 | Editor grows with text | Same | U |
+| 13.6 | (Windows only) Formatting toolbar on every description field, list keys (Enter, Backspace), link box | `MarkdownEditor.cs`, rules in `MarkdownEdit.cs` | C (rules), U |
 
 ## 14. Search and command bar (⌘K)
 

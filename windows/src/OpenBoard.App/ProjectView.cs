@@ -64,7 +64,8 @@ public sealed partial class ProjectView
     {
         this.shell = shell;
         board = new BoardView(shell);
-        description = new MarkdownEditor(shell, inputId: "overview-description-input", inputName: "Project description") { Placeholder = "Add a description…" };
+        // Its toolbar stays above the fold: the text under it is what Show more cuts.
+        description = new MarkdownEditor(shell, inputId: "overview-description-input", inputName: "Project description", detachedToolbar: true) { Placeholder = "Add a description…" };
         // A readable line length: on a wide window the card is wide, the text in it is not (OB-15).
         description.Element.MaxWidth = 900;
         description.Element.HorizontalAlignment = HorizontalAlignment.Left;
@@ -83,7 +84,7 @@ public sealed partial class ProjectView
         var descriptionText = new Grid();
         descriptionText.Children.Add(descriptionClip);
         descriptionText.Children.Add(descriptionFade);
-        descriptionCard = Ui.Card(Ui.Column(10, Ui.Subtitle("Description"), descriptionText, descriptionMore), 20, 12)
+        descriptionCard = Ui.Card(Ui.Column(10, Ui.Subtitle("Description"), description.Toolbar, descriptionText, descriptionMore), 20, 12)
             .Id("overview-description", "Project description");
         description.Element.SizeChanged += (_, _) => RefreshDescriptionFold();
         // Editing shows the whole text, and it stays whole until Show less.

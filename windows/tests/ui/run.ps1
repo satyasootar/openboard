@@ -344,7 +344,8 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'sheet-description-frame'
         $frame = (Ui search 'sheet-description-frame' --json | ConvertFrom-Json).matches[0]
         Shot 'description-preview'
-        Ui click --at "$($frame.x + 24),$($frame.y + 24)" | Out-Null
+        # In the text, under the formatting toolbar at the top of the frame.
+        Ui click --at "$($frame.x + 24),$($frame.y + $frame.height - 24)" | Out-Null
         Shot 'description-focused'
         Ui send-keys 'ctrl+end' --target 'sheet-description-input' --via send-input | Out-Null
         Ui send-keys ' OB3 test description' --target 'sheet-description-input' --verbatim --via send-input | Out-Null
@@ -380,18 +381,31 @@ foreach ($theme in @('light', 'dark')) {
     Step 'How to test saves from the panel and expanded sheet' {
         Invoke-Ui 'card-WEB-7'
         Wait 'panel-how-to-test'
-        Set-UiValue 'panel-how-to-test' "1. Open the task`n2. Check the result"
+        # The field is the Markdown editor, so it is typed in: Enter starts the next numbered item.
+        Ui focus 'panel-how-to-test' | Out-Null
+        Ui send-keys 'ctrl+a' --target 'panel-how-to-test' --via send-input | Out-Null
+        Ui send-keys '1. Open the task' --target 'panel-how-to-test' --verbatim --via send-input | Out-Null
+        Ui send-keys 'enter' --target 'panel-how-to-test' --via send-input | Out-Null
+        Ui send-keys 'Check the result' --target 'panel-how-to-test' --verbatim --via send-input | Out-Null
+        Ui wait-for 'panel-how-to-test' --value 'Check the result' --contains --timeout 10000 | Out-Null
         Start-Sleep -Seconds 3
-        if ((Agent show WEB-7).how_to_test -notmatch 'Check the result') { throw 'Panel test plan was not saved' }
+        $plan = (Agent show WEB-7).how_to_test
+        if ($plan -cne "1. Open the task`n2. Check the result") { throw "Panel test plan was not saved as a numbered list: $plan" }
         Invoke-Ui 'panel-expand'
         Wait 'sheet-how-to-test'
-        Set-UiValue 'sheet-how-to-test' 'Expanded test plan'
+        Ui focus 'sheet-how-to-test' | Out-Null
+        Ui send-keys 'ctrl+a' --target 'sheet-how-to-test' --via send-input | Out-Null
+        Ui send-keys 'Expanded test plan' --target 'sheet-how-to-test' --verbatim --via send-input | Out-Null
+        Ui wait-for 'sheet-how-to-test' --value 'Expanded test plan' --contains --timeout 10000 | Out-Null
         Invoke-Ui 'Save'
         Gone 'task-sheet'
-        if ((Agent show WEB-7).how_to_test -ne 'Expanded test plan') { throw 'Sheet test plan was not saved' }
+        if ((Agent show WEB-7).how_to_test -cne 'Expanded test plan') { throw 'Sheet test plan was not saved' }
         Invoke-Ui 'panel-expand'
         Wait 'sheet-how-to-test'
-        Set-UiValue 'sheet-how-to-test' 'Discard this'
+        Ui focus 'sheet-how-to-test' | Out-Null
+        Ui send-keys 'ctrl+a' --target 'sheet-how-to-test' --via send-input | Out-Null
+        Ui send-keys 'Discard this' --target 'sheet-how-to-test' --verbatim --via send-input | Out-Null
+        Ui wait-for 'sheet-how-to-test' --value 'Discard this' --contains --timeout 10000 | Out-Null
         Invoke-Ui 'Cancel'
         Gone 'task-sheet'
         if ((Agent show WEB-7).how_to_test -ne 'Expanded test plan') { throw 'Cancel saved the test plan' }
@@ -498,6 +512,45 @@ foreach ($theme in @('light', 'dark')) {
     Step 'agent changes show in the app' {
         $added = Agent add WEB 'Added by an agent' --status todo --top
         Wait "card-$($added.id)" 5000
+    }
+
+    Step 'the formatting toolbar changes the Markdown and leaves the caret in the text' {
+        $item = Agent add WEB 'Toolbar check' --status todo --top --notes 'Toolbar line'
+        Wait "card-$($item.id)" 5000
+        Invoke-Ui "card-$($item.id)"
+        Wait 'notes-toolbar'
+        Wait 'panel-how-to-test-toolbar'
+        # Giving a field the focus and taking it away writes nothing.
+        Ui focus 'notes-input' | Out-Null
+        Start-Sleep -Milliseconds 500
+        Shot 'notes-editing'
+        Ui focus 'panel-title' | Out-Null
+        Start-Sleep -Seconds 3
+        if ((Agent show $item.id).notes -cne 'Toolbar line') { throw 'Focusing the notes changed them' }
+
+        Invoke-Ui 'panel-expand'
+        Wait 'sheet-description-toolbar'
+        Wait 'sheet-how-to-test-toolbar'
+        Ui focus 'sheet-description-input' | Out-Null
+        Ui send-keys 'ctrl+end' --target 'sheet-description-input' --via send-input | Out-Null
+        # Real clicks: a button formats the caret's line or word, and the focus stays in the text.
+        Click 'sheet-description-format-heading-2'
+        Click 'sheet-description-format-bold'
+        Start-Sleep -Milliseconds 300
+        $focused = Ui get-focused
+        if ($focused -notmatch 'sheet-description-input|Description') { throw "expected the description to keep the focus after a toolbar click, got: $focused" }
+        Ui send-keys ' done' --verbatim --via send-input | Out-Null
+        Ui wait-for 'sheet-description-input' --value 'done' --contains --timeout 10000 | Out-Null
+        Shot 'editor-toolbar' -Screen
+        Invoke-Ui 'Save'
+        Gone 'task-sheet'
+        # The typed word is in the bold run, or after it if the box puts it past the hidden marker.
+        $notes = (Agent show $item.id).notes
+        if ($notes -cnotmatch '^## Toolbar \*\*line( done\*\*|\*\* done)$') { throw "The toolbar did not format the text as expected: $notes" }
+        Invoke-Ui 'panel-close'
+        Gone 'task-panel'
+        Agent delete $item.id --yes | Out-Null
+        Gone "card-$($item.id)" 5000
     }
 
     Step 'list layout' {
