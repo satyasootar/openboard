@@ -320,6 +320,14 @@ public enum ModulesView { Cards, List }
 
 public enum WorkLayout { Kanban, List, Gantt }
 
+public static class WorkLayouts
+{
+    /// The views of Work Items in the order the switcher shows them: Ctrl+Alt+1 is the first.
+    public static readonly WorkLayout[] All = { WorkLayout.List, WorkLayout.Kanban, WorkLayout.Gantt };
+
+    public static string Shortcut(this WorkLayout layout) => $"Ctrl+Alt+{Array.IndexOf(All, layout) + 1}";
+}
+
 public enum CardStyle { Solid, Glass }
 
 public enum FullScreenFrame { Keep, Hide }

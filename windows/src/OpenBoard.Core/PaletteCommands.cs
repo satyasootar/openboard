@@ -82,9 +82,9 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
                         m.ProjectTab = ProjectTab.Modules;
                     }));
             }
-            foreach (var layout in new[] { WorkLayout.Kanban, WorkLayout.List, WorkLayout.Gantt })
+            foreach (var layout in WorkLayouts.All)
             {
-                commands.Add(C($"layout-{AppSettings.RawValue(layout)}", $"Show Work Items as {layout.Title()}", layout.Glyph(), null,
+                commands.Add(C($"layout-{AppSettings.RawValue(layout)}", $"Show Work Items as {layout.Title()}", layout.Glyph(), layout.Shortcut(),
                     "board view layout", m =>
                     {
                         m.Settings.Set(SettingKey.WorkLayout, layout);

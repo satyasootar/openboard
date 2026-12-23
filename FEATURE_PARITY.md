@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (128 feature rows; a cell's first
+Counts generated mechanically from the tables below (129 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 13 | 13 | 128 |
-| Windows | 82 | 27 | 19 | 128 |
-| Linux | 32 | 50 | 46 | 128 |
+| macOS | 102 | 14 | 13 | 129 |
+| Windows | 83 | 27 | 19 | 129 |
+| Linux | 32 | 51 | 46 | 129 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -90,12 +90,13 @@ Headline gaps:
 | Git repository linking in GUI | ✅ path field + folder chooser | ❌ CLI (`repository` command); FFI could set it via `save_project_settings`, unwrapped in C# | ❌ CLI |
 | Project color as its own picker | ❌ color token assigned by rotation at creation, never editable; theme colors are separate | ◐ theme's first color becomes the project color | ❌ color token assigned by rotation at creation, never editable; theme colors are separate |
 | Project icon picker (emoji + symbols + clear) | ◐ search in emoji tab only; 111 SF Symbols (mostly filled) | ◐ search in emoji tab only; 19 symbols drawn from vector paths, rest mapped to Segoe glyphs (some shared) | ◐ search in emoji tab only; 111 symbols redrawn from Phosphor paths |
-| Tabs Overview/Board/Modules/Labels with shortcuts | ✅ ⌘1–4 | ✅ Ctrl+1–4 | ◐ tabs exist, no shortcuts |
+| Tabs Overview/Work Items/Modules/Labels with shortcuts | ✅ ⌘1–4 (the tab is still named Board) | ✅ Ctrl+1–4 | ◐ tabs exist, no shortcuts (the tab is still named Board) |
 
 ## 3. Board, list & lanes
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
+| Work Items header: count of open items, icon view switcher with a shortcut per view, one Filters button with a chip per filter in use | ◐ tab named Board; a Layout menu and a Filters menu, no count, no view shortcuts, no chips but the module chip | ✅ count chip follows the filters; List, Kanban, Gantt icons (Ctrl+Alt+1–3, also in Ctrl K and the View menu); chips with ✕ and Clear all; text buttons fold to icons below 1000 px | ◐ tab named Board; layout buttons and a Filters menu, no count, no view shortcuts, no chips but the module pill |
 | Kanban board with backlog-first column toggle | ✅ lanes 240–300pt, shrink to 240 before scrolling | ✅ width clamped 240–380 | ✅ 304px columns |
 | Board cards: type/id/title/property chips | ✅ priority, ≤2 labels or "N labels", module, due, agent | ✅ same (priority as an icon in the ID row) + blocked chip (board only) | ◐ every label as its own chip (no ≤2 / "N labels" cap); labels and module only on the current project's board; no blocked chip |
 | Priority fades to neutral gray on done items | ❌ stays in priority color (Urgent stays red) | ✅ Urgent badge and signal bars use gray/tertiary on board, list, and Home; green reserved for Done/Improvement | ❌ stays in priority color |
@@ -120,7 +121,7 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Inspector panel with Details/History tabs | ✅ 330pt right-side panel, Board tab (Kanban or List) | ✅ 356px column, Board tab (Kanban or List) | ✅ 360px column beside the page |
+| Inspector panel with Details/History tabs | ✅ 330pt right-side panel, Board tab (Kanban or List) | ✅ 356px column, Work Items tab (Kanban or List) | ✅ 360px column beside the page |
 | Expand panel to full edit sheet (⌘O) | ✅ | ✅ Ctrl+O | ❌ no expand sheet anywhere |
 | Title/notes autosave with dirty indicator | ✅ 2s pause, Return, blur, or ✓ | ✅ 2s pause, ✓ buttons, Return, blur | ◐ Return or focus-leave only (title, notes, due); no ✓, no timer |
 | Status/Type/Priority/Module editing in panel | ✅ status moves task to top of lane | ✅ status moves task to top of lane | ✅ status moves task to end of lane |
@@ -154,9 +155,9 @@ Headline gaps:
 | Home blocks: overdue, due this week, in progress, projects grid | ◐ blocks exist; task rows and project tiles have no context menus | ✅ rows and tiles have context menus | ◐ blocks exist; rows/tiles have no context menus |
 | Overview page | ✅ stat tiles (incl. Overdue), progress, due-soon and completed cards, clickable label/module cards, Edit Project… | ◐ no stat tiles (progress card with open/in-progress captions); labels card has no per-label progress | ◐ display-only: progress + lane counts, nothing clickable |
 | Project description on the Overview (Markdown, edited in place) | ✅ Live Preview card; saved after a 2 s pause and on leaving the field | ✅ same editor as work item notes; saved after a 2 s pause and on leaving the field | ✅ saved on leaving the field |
-| Filters Type/Priority/Labels/Module | ✅ | ✅ | ✅ |
+| Filters Type/Priority/Labels/Module | ✅ | ✅ one Filters button, accent colored while a filter is on | ✅ |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
-| Active module scope chip with clear | ✅ module chip (no label chip) | ✅ module scope chip | ✅ pill with ✕ clears it (Filters button also tinted) |
+| Active module scope chip with clear | ✅ module chip (no label chip) | ✅ a chip with ✕ in the filter row, like every other filter in use | ✅ pill with ✕ clears it (Filters button also tinted) |
 | Display menu: card fields, backlog, density, done window | ✅ | ✅ (+ swimlanes here, not in Settings) | ✅ (+ card glass/solid; no swimlanes anywhere) |
 | Board display settings per project | ❌ one global UserDefaults set for every project | ✅ layout, backlog, density, swimlanes, done window, card fields, and card style under `boardPrefs` in `settings.json`; a project with none starts from the previous global value | ❌ one global key=value set for every project |
 | Modules tab: cards, progress, editor | ✅ name + description in one sheet; cards fill the page width, or a list view with the sidebar's progress ring | ✅ name + description in one editor; cards fill the page width, or a list view with the sidebar's progress ring | ◐ create asks name only; description via separate prompt; cards fill the page width, or a list view with the progress ring |

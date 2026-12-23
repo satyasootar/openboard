@@ -199,6 +199,10 @@ foreach ($theme in @('light', 'dark')) {
         Keys 'ctrl+2'
         Wait 'board'
         Wait 'card-WEB-4'
+        $tabTitle = Ui get-property 'project-tab-title' --property Name
+        if ($tabTitle -notmatch 'Work Items') { throw "expected the tab to be named Work Items, got: $tabTitle" }
+        Wait 'view-switcher'
+        Wait 'work-item-count'
         Shot 'board'
     }
 
@@ -335,9 +339,10 @@ foreach ($theme in @('light', 'dark')) {
         if (@(Agent tasks WEB --all).Count -ne $beforeCancel) { throw 'canceling TaskSheet wrote a task' }
 
         # Right Shift-click on header opens TaskSheet with module filter context and creates one task.
-        Invoke-Ui 'filter-module'
+        Invoke-Ui 'filters-button'
         Invoke-Ui 'Launch' --type RadioButton
         Keys 'esc'
+        Wait 'filter-chip-module'
         ShiftClick 'lane-add-To Do' -RightShift
         Wait 'task-sheet'
         $statusVal = Ui get-property 'sheet-status' --property Name
@@ -351,7 +356,8 @@ foreach ($theme in @('light', 'dark')) {
         $detailCreated = @(@(Agent tasks WEB --status 'To Do') | Where-Object { $_.title -eq 'Shift-clicked detail task' })
         if ($detailCreated.Count -ne 1) { throw "expected 1 created task in To Do, found $($detailCreated.Count)" }
         if ($detailCreated[0].module -ne 'Launch') { throw "expected Launch module, got '$($detailCreated[0].module)'" }
-        Invoke-Ui 'scope-clear'
+        Invoke-Ui 'filter-chip-remove-module'
+        Gone 'filter-chip-module'
 
         # Non-empty inline draft is preserved when Shift-clicking another lane's add button.
         Click 'lane-new-task-In Progress'
@@ -404,18 +410,20 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'list layout' {
-        Invoke-Ui 'layout-menu'
-        Invoke-Ui 'List' --type MenuItem
+        Invoke-Ui 'view-list'
         Wait 'list-layout'
         Shot 'list'
-        Invoke-Ui 'layout-menu'
-        Invoke-Ui 'Kanban' --type MenuItem
+        Invoke-Ui 'view-kanban'
+        Wait 'board'
+        # Each view has a shortcut too, in the switcher's order.
+        Keys 'ctrl+alt+1'
+        Wait 'list-layout'
+        Keys 'ctrl+alt+2'
         Wait 'board'
     }
 
     Step 'gantt layout' {
-        Invoke-Ui 'layout-menu'
-        Invoke-Ui 'Gantt' --type MenuItem
+        Invoke-Ui 'view-gantt'
         Wait 'gantt-timeline'
         # Seeded work in progress has a bar; an item gets one when an agent gives it dates.
         Wait 'gantt-row-WEB-7'
@@ -426,8 +434,7 @@ foreach ($theme in @('light', 'dark')) {
         Wait "gantt-row-$($dated.id)" 5000
         Wait 'gantt-unscheduled'
         Shot 'gantt'
-        Invoke-Ui 'layout-menu'
-        Invoke-Ui 'Kanban' --type MenuItem
+        Invoke-Ui 'view-kanban'
         Wait 'board'
     }
 
@@ -559,7 +566,8 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'filter by priority' {
-        Invoke-Ui 'filter-priority'
+        $countBefore = Ui get-property 'work-item-count' --property Name
+        Invoke-Ui 'filters-button'
         Start-Sleep -Milliseconds 400
         Shot 'filter-menu' -Screen
         Invoke-Ui 'filter-priority-urgent'
@@ -569,11 +577,21 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'card-WEB-4'
         Wait 'card-WEB-6'
         Keys 'esc'
+        # One chip per filter in use, and the count follows the filters.
+        Wait 'filter-chip-priority-urgent'
+        Wait 'filter-chip-priority-low'
+        $countFiltered = Ui get-property 'work-item-count' --property Name
+        if ("$countFiltered" -eq "$countBefore") { throw "the count chip stayed at $countBefore with a filter on" }
         Shot 'board-filtered'
-        Invoke-Ui 'filter-priority'
-        Invoke-Ui 'filter-priority-clear'
-        Keys 'esc'
+        Invoke-Ui 'filter-chip-remove-priority-low'
+        Gone 'filter-chip-priority-low'
+        Gone 'card-WEB-6'
+        Wait 'filter-chip-priority-urgent'
+        Invoke-Ui 'filters-clear-all'
+        Gone 'filter-row'
         Wait 'card-WEB-5'
+        $countAfter = Ui get-property 'work-item-count' --property Name
+        if ("$countAfter" -ne "$countBefore") { throw "the count chip shows $countAfter after Clear all, expected $countBefore" }
     }
 
     Step 'new module' {

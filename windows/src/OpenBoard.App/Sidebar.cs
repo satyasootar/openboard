@@ -384,7 +384,7 @@ public sealed class SidebarView
             }, $"sidebar-pin-module-{module.Name}", icon: Ring(module, out var progress));
             Describe(row, progress);
             row.ContextFlyout = Ui.Menu(
-                Ui.Item("View on Board", () =>
+                Ui.Item("View in Work Items", () =>
                 {
                     Model.Destination = Destination.Project(project.Id);
                     Model.ShowWorkItems(module: module);

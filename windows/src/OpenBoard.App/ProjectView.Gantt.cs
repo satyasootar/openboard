@@ -7,7 +7,7 @@ using OpenBoard.Core;
 
 namespace OpenBoard.App;
 
-/// The Gantt layout of the Board tab: one row per dated work item, a bar from its start date to its
+/// The Gantt view of Work Items: one row per dated work item, a bar from its start date to its
 /// due date on a day scale, grouped by module. `Gantt.Plan` (Core) decides what goes where; this draws it.
 public sealed partial class ProjectView
 {
@@ -49,7 +49,7 @@ public sealed partial class ProjectView
             var rows = Ui.Column(2, Ui.Text($"Without dates · {chart.Unscheduled.Count}", 13, FontWeights.SemiBold, Ui.TextSecondary).Margin(10, 0, 0, 6));
             foreach (var task in chart.Unscheduled.Take(limit)) rows.Children.Add(WorkItemRow(task));
             if (chart.Unscheduled.Count > limit)
-                rows.Children.Add(Ui.Caption($"+{chart.Unscheduled.Count - limit} more on the board").Margin(10, 6, 0, 0));
+                rows.Children.Add(Ui.Caption($"+{chart.Unscheduled.Count - limit} more in Work Items").Margin(10, 6, 0, 0));
             page.Children.Add(Ui.Card(rows, 12, 8).Id("gantt-unscheduled", "Work items without dates"));
         }
         return page;

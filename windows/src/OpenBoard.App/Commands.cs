@@ -114,6 +114,16 @@ public static class Commands
             view.Add(C($"tab-{AppSettings.RawValue(tab)}", tab.Title(), tab.Glyph(), VirtualKey.Number1 + index, Ctrl, HasProject,
                 () => model.ProjectTab = tab));
         }
+        view.Add(null);
+        for (var index = 0; index < WorkLayouts.All.Length; index++)
+        {
+            var layout = WorkLayouts.All[index];
+            view.Add(C($"view-{AppSettings.RawValue(layout)}", $"Work Items as {layout.Title()}", layout.Glyph(), VirtualKey.Number1 + index, CtrlAlt, HasProject, () =>
+            {
+                shell.Settings.Set(SettingKey.WorkLayout, layout);
+                model.ProjectTab = ProjectTab.WorkItems;
+            }));
+        }
         view.AddRange(new[]
         {
             null,

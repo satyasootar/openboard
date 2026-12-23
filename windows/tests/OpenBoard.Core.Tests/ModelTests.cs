@@ -66,6 +66,64 @@ public class ModelTests
     }
 
     [Fact]
+    public void WorkItemsHeaderFollowsTheFilters()
+    {
+        using var temp = new TempStore(seeded: true);
+        var model = temp.Model();
+        model.Destination = Destination.Project(model.Projects[0].Id);
+        Assert.Equal("Work Items", ProjectTab.WorkItems.Title());
+        var open = model.Tasks.Count(task => task.Status != TaskStatus.Done);
+        Assert.True(open < model.Tasks.Count);
+        Assert.Equal(open, model.OpenTaskCount);
+        Assert.Empty(model.ActiveFilters());
+
+        // The count follows what is added and archived.
+        var todo = model.BoardLanes.First(lane => lane.Status == TaskStatus.Todo);
+        model.AddTask("One more", todo);
+        Assert.Equal(open + 1, model.OpenTaskCount);
+        model.ArchiveTask(model.Tasks.First(task => task.Title == "One more"));
+        Assert.Equal(open, model.OpenTaskCount);
+
+        model.PriorityFilter = new() { Priority.Urgent, Priority.Low };
+        model.LabelFilter = new() { model.Labels.First(label => label.Name == "Bug").Id };
+        model.ModuleFilter = model.Modules.First(module => module.Name == "Launch").Id;
+        Assert.Equal(new[] { "Label: Bug", "Module: Launch", "Priority: Low", "Priority: Urgent" },
+            model.ActiveFilters().Select(filter => $"{filter.Kind}: {filter.Title}").Order());
+        Assert.Equal(new[] { "label-Bug", "module", "priority-low", "priority-urgent" }, model.ActiveFilters().Select(filter => filter.Id).Order());
+        Assert.Equal(1, model.OpenTaskCount);
+
+        // Each chip's x takes off its own filter and leaves the others.
+        model.ActiveFilters().Single(filter => filter.Id == "priority-low").Remove();
+        Assert.Equal(new[] { Priority.Urgent }, model.PriorityFilter);
+        model.ActiveFilters().Single(filter => filter.Id == "module").Remove();
+        Assert.Null(model.ModuleFilter);
+        Assert.Equal(2, model.ActiveFilters().Count);
+        model.ClearFilters();
+        Assert.Empty(model.ActiveFilters());
+        Assert.Equal(open, model.OpenTaskCount);
+    }
+
+    [Fact]
+    public void EveryViewIsInTheSwitcherWithAShortcut()
+    {
+        Assert.Equal(Enum.GetValues<WorkLayout>().Order(), WorkLayouts.All.Order());
+        Assert.Equal("Ctrl+Alt+1", WorkLayouts.All[0].Shortcut());
+        using var temp = new TempStore(seeded: true);
+        var model = temp.Model();
+        model.Destination = Destination.Project(model.Projects[0].Id);
+        var commands = PaletteCommand.Available(model);
+        foreach (var layout in WorkLayouts.All)
+        {
+            var command = commands.Single(command => command.Id == $"layout-{AppSettings.RawValue(layout)}");
+            Assert.Equal(layout.Shortcut(), command.Shortcut);
+            model.ProjectTab = ProjectTab.Overview;
+            command.Run(model);
+            Assert.Equal(layout, model.Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban));
+            Assert.Equal(ProjectTab.WorkItems, model.ProjectTab);
+        }
+    }
+
+    [Fact]
     public void CreatesAndEditsWorkItemsFromDrafts()
     {
         using var temp = new TempStore(seeded: true);

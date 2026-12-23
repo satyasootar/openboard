@@ -20,7 +20,7 @@ public static class ProjectTabs
     public static string Title(this ProjectTab tab) => tab switch
     {
         ProjectTab.Overview => "Overview",
-        ProjectTab.WorkItems => "Board",
+        ProjectTab.WorkItems => "Work Items",
         ProjectTab.Modules => "Modules",
         _ => "Labels",
     };
@@ -61,6 +61,9 @@ public sealed record TaskDraft
 }
 
 public sealed record PinnedItem(Pin Pin, TaskItem? Task, Module? Module);
+
+/// A filter in use on Work Items, as its chip shows it: "Priority: Urgent", and `Remove` takes it off.
+public sealed record ActiveFilter(string Id, string Kind, string Title, Action Remove);
 
 public enum Presentation
 {
@@ -506,6 +509,25 @@ public sealed class AppModel : INotifyPropertyChanged
     }
 
     public bool HasActiveFilters => PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || ModuleFilter is not null;
+
+    /// What the Work Items count chip shows: the project's open items that pass the filters.
+    /// Archived items are never loaded, so they are never counted.
+    public int OpenTaskCount => Tasks.Count(task => task.Status != TaskStatus.Done && MatchesFilters(task));
+
+    /// One entry per filter in use, in the order the Filters menu lists them, each with what takes it off.
+    public List<ActiveFilter> ActiveFilters()
+    {
+        var filters = new List<ActiveFilter>();
+        foreach (var kind in Names.Kinds.Where(KindFilter.Contains))
+            filters.Add(new ActiveFilter($"kind-{AppSettings.RawValue(kind)}", "Type", kind.Title(), () => KindFilter = KindFilter.Where(value => value != kind).ToHashSet()));
+        foreach (var priority in Names.Priorities.Where(PriorityFilter.Contains))
+            filters.Add(new ActiveFilter($"priority-{AppSettings.RawValue(priority)}", "Priority", priority.Title(), () => PriorityFilter = PriorityFilter.Where(value => value != priority).ToHashSet()));
+        foreach (var label in Labels.Where(label => LabelFilter.Contains(label.Id)))
+            filters.Add(new ActiveFilter($"label-{label.Name}", "Label", label.Name, () => LabelFilter = LabelFilter.Where(value => value != label.Id).ToHashSet()));
+        if (ModuleFilter is { } moduleId && modulesById.TryGetValue(moduleId, out var module))
+            filters.Add(new ActiveFilter("module", "Module", module.Name, () => ModuleFilter = null));
+        return filters;
+    }
 
     public void ClearFilters()
     {
