@@ -261,6 +261,10 @@ binary on all three platforms, and the GUIs above simply don't expose them.
   per-field last-writer-wins are `pub(crate)` in the core — CLI and connectors only. GUIs
   instead poll `data_version()` once a second.
 - **Batch:** `openboard batch` (one transaction, `$N.field` references) — CLI/connector only.
+  MCP has `update_tasks` (many edits, one transaction) and `create_tasks`.
+- **Small answers for agents:** `list_tasks` pages over MCP (`limit`, `offset`, `total`),
+  `get_task` leaves History out unless asked, writes answer with what changed, and
+  `claim_task` with a project picks and claims the top To Do item — CLI/MCP only.
 - **Agent-only tools:** `claim_task`, `set_agent_session` (Working/Blocked). No shipped GUI
   calls them: macOS uses `claim_task` only in seed data and never calls
   `set_agent_session`; Windows uses `ClaimTask` in seed data and `SetAgentSession` in tests

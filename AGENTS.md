@@ -23,11 +23,13 @@ Every command prints JSON. Errors go to stderr with exit code 1 and say what to 
 openboard projects                                  projects, keys, notes, lanes, labels, modules
 openboard repository WEB /absolute/path/to/repo     link local working tree (empty path unlinks)
 openboard tasks WEB [--status doing] [--label Bug] [--module Launch] [--blocked] [--all] [--archived]
-              [--agent claude] [--session working]
+              [--agent claude] [--session working] [--limit 50] [--offset 50]
                                                     open work items in board order (--blocked shows only blocked items,
-                                                    --all adds done, --archived lists the archived ones instead)
+                                                    --all adds done, --archived lists the archived ones instead);
+                                                    with --limit or --offset, one page: {total, offset, tasks, next_offset}
 openboard next [WEB] [--label Bug] [--module Launch] top open To Do item by priority, due date, and position
-openboard show WEB-12                               one item with notes and change history (each entry includes `actor`)
+openboard show WEB-12 [--history]                   one item with notes, how to test, and links; --history adds its
+                                                    change history (each entry includes `actor`)
 openboard search "header bug" [--limit 20]          search every project
 openboard add WEB "Title" [--notes …] [--status todo] [--priority high] [--type bug]
               [--how-to-test …]
@@ -52,6 +54,9 @@ openboard edit WEB-12 [--title …] [--notes …] [--append-notes …] [--status
               [--agent-session blocked | working --agent claude --claim KEY]
 openboard claim WEB-12 --agent claude [--force]     take it before you start: moves it to In Progress;
                                                     prints the claim KEY, yours alone
+openboard claim WEB --agent claude [--label Bug] [--module Launch]
+                                                    take the project's top To Do item (the one `next` names)
+                                                    in one step; prints null when To Do is empty
 openboard release WEB-12 [--agent claude --claim KEY]
                                                     hand it back unfinished, for another agent
 openboard move WEB-12 "In Progress"                 same as edit --status
@@ -135,12 +140,27 @@ while MCP records the client's `clientInfo.name` and app edits record `""`.
 
 Add it to Claude Code with `claude mcp add openboard -- openboard mcp`. Tools: `set_project_repository`, `list_projects`,
 `list_tasks`, `next_task`, `get_task`, `search_tasks`, `create_task`, `create_tasks`, `create_label`, `create_module`,
-`update_task`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`,
+`update_task`, `update_tasks`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`,
 `get_history`, `restore_change`. They take the same fields as the command, in snake_case (`append_notes`,
 `add_labels`, `include_done`, `archived`, `agent_session`, `blocked`). There is no delete tool: archive instead, which
 the user can undo in the app. Export, import, connector links (`connect` and the rest), and creating or editing
 projects and lanes (and editing labels and modules) are on the command only;
 `get_task` shows an item's `outside_links`.
+
+Answers are kept small, on MCP and on the command:
+
+- `list_tasks` answers in pages over MCP: `{total, offset, tasks}` with 50 items unless `limit` says otherwise (500 at
+  most), and `next_offset` to pass as `offset` while there are more. Empty fields are left out of each item.
+- `get_task` has no History unless `history` is true; `get_history` has it too. Over MCP a long old or new text in it
+  is cut to 200 characters and the entry says `cut`; `full: true` gives it whole.
+- `create_task`, `create_tasks`, `update_task`, and `update_tasks` answer with the id, title, status, lane, and the
+  fields that were set or changed. Notes and how to test are not sent back: `changed` names them. Read the item with
+  `get_task` when you need it whole.
+- An edit is saved whole or not at all, and an argument a tool doesn't have is refused, not ignored.
+- `update_tasks` takes `tasks`, a list of `update_task` arguments, and makes every edit in one save, or none when one
+  is refused: use it for the same change on many items.
+- `claim_task` with `project` in place of `id` claims the top To Do item and answers with it whole: one call to pick,
+  claim, and read.
 
 ## Claiming work
 
@@ -150,7 +170,8 @@ item to In Progress and marks it `working` for you; the board shows who holds it
 `claim` key, given only to you: keep it for as long as you hold the item, and never use a key you
 didn't get from your own claim. Another session with the same agent name has its own key, so it
 can't take or change your claim. If another agent or session holds the item, the claim is refused:
-pick another item. Set `agent_session` to `blocked` (with your `agent` and `claim`) when you're stuck
+pick another item. With `project` in place of an id, `claim_task` picks the top To Do item itself, so two
+agents never start on the same one. Set `agent_session` to `blocked` (with your `agent` and `claim`) when you're stuck
 and keep the item; claiming it again with your `claim`, or setting `working`, goes on. When you
 finish, move it to `done`, which ends the claim; to stop without finishing, `release_task` it with
 your `agent` and `claim`. `force` takes over an item another agent or session left behind (a lost
@@ -192,7 +213,7 @@ Rust core plus a SwiftUI app, local SQLite data, no server, no Xcode project.
 - `core/` Rust crate `openboard-core`: models, rules, SQLite (`rusqlite`, bundled), JSON export and import. All logic and validation live here.
   - `src/store.rs` the `ProjectStore` object exported to Swift; task edits record a `TaskChange` each (the task's history). `src/db.rs` schema migrations and queries. `src/transfer.rs` export and import. `src/search.rs` the ⌘K search: every word must match somewhere (title, notes, id, labels, module, cycle, project), ranked, any script.
   - `src/update.rs` reads GitHub's answer for the newest release for the Mac and Linux apps' update check (`newer_release`: newer than the running version, published, with this platform's file, downloaded from this repository only). The Windows app has the same rules in C# (`Updater.cs`); change both together.
-  - `src/agent.rs` what agents use: tools (`list_projects`, `list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`, the connector links for the command only (`connect_task`, `list_connections`, `set_connection_state`, `disconnect_task`, kept in `outside_link`; `get_task` shows them), `get_history`, `restore_change`, plus `delete_task` for the command only: agents archive instead) that take names people see (`WEB-12`, lane names, label names), the MCP handler, and the command-line parser. `src/bin/openboard.rs` is the `openboard` command (`openboard mcp` serves MCP on stdio). The first part of `AGENTS.md` (above its marker line) is the guide built into the binary (`openboard help`, MCP `instructions`), so keep it in step with the tools.
+  - `src/agent.rs` what agents use: tools (`list_projects`, `list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `update_tasks`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`, the connector links for the command only (`connect_task`, `list_connections`, `set_connection_state`, `disconnect_task`, kept in `outside_link`; `get_task` shows them), `get_history`, `restore_change`, plus `delete_task` for the command only: agents archive instead) that take names people see (`WEB-12`, lane names, label names), the MCP handler, and the command-line parser. `src/bin/openboard.rs` is the `openboard` command (`openboard mcp` serves MCP on stdio). The first part of `AGENTS.md` (above its marker line) is the guide built into the binary (`openboard help`, MCP `instructions`), so keep it in step with the tools.
 - `mac/` the macOS app: `Package.swift`, `Info.plist.in`, `build.sh`, `Sources/`, `Tests/`, `tools/` (`snap.sh`, `stress.sh`, `make_icon.swift`). Run `swift build` and `swift test` from inside it. A `build.sh` at the repo root only calls `mac/build.sh`, and the DMG still goes to `dist/` at the root. Names below that don't start with `core/`, `linux/`, `windows/`, `samples/`, or `assets/` (`Sources/`, `tools/`, `build.sh`) are inside `mac/`.
 - `mac/Sources/OpenBoardCore/` and `mac/Sources/OpenBoardCoreFFI/include/` are generated by `mac/build.sh` (UniFFI). Never edit them; they are git-ignored.
 - `mac/Sources/OpenBoard/` the SwiftUI app. `AppModel.swift` holds state and calls the store (projects, labels, modules, and lanes in `AppModel+Projects.swift`; work items, export, and import in `AppModel+Tasks.swift`); views stay thin. The loaded arrays are written only in `AppModel.swift` (`reload`, the `replaceLocally` helpers), and `attempt` wraps every store call so a failure shows as `errorMessage`. `Entry.swift` is `@main`: the app, or the agent command when started as `openboard`.

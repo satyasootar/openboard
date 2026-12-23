@@ -50,7 +50,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_tasks",
-        description: "List a project's work items, optionally only one status or lane, label, module, agent, or agent session. Done items are left out unless include_done is true.",
+        description: "List a project's work items, optionally only one status or lane, label, module, agent, or agent session, in pages: the answer is {total, offset, tasks} with next_offset while there are more. Done items are left out unless include_done is true. Fields that are empty are left out of each item.",
         schema: || {
             json!({
                 "type": "object",
@@ -63,7 +63,9 @@ pub const TOOLS: &[Tool] = &[
                     "session": { "type": "string", "enum": ["working", "blocked", "idle"], "description": "Only items in this agent session (agent_session works too)" },
                     "include_done": { "type": "boolean" },
                     "archived": { "type": "boolean", "description": "List the archived work items instead" },
-                    "blocked": { "type": "boolean", "description": "List only open items blocked by an unfinished item" }
+                    "blocked": { "type": "boolean", "description": "List only open items blocked by an unfinished item" },
+                    "limit": { "type": "integer", "description": "Items per page: 50 unless given, 500 at most" },
+                    "offset": { "type": "integer", "description": "Items to skip: the last answer's next_offset" }
                 },
                 "required": ["project"]
             })
@@ -85,8 +87,18 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_task",
-        description: "Get one work item by id (WEB-12), with its notes and its change history.",
-        schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
+        description: "Get one work item by id (WEB-12), with its notes, how to test, and links. Its change history comes only with history: true.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "history": { "type": "boolean", "description": "Add the change history, newest first" },
+                    "full": { "type": "boolean", "description": "With history: whole old and new texts instead of their first 200 characters" }
+                },
+                "required": ["id"]
+            })
+        },
     },
     Tool {
         name: "search_tasks",
@@ -101,7 +113,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_task",
-        description: "Create a work item. Lands in the first To Do lane unless status names another lane.",
+        description: "Create a work item. Lands in the first To Do lane unless status names another lane. Answers with its id, title, lane, and the fields set; get_task reads it whole.",
         schema: || {
             json!({
                 "type": "object",
@@ -126,7 +138,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_tasks",
-        description: "Create multiple work items in one project in a single call. Each entry accepts the same fields as create_task (title, notes, how_to_test, status, priority, type, due, labels, module, top).",
+        description: "Create multiple work items in one project in a single call: all of them or, when one is refused, none. Each entry accepts the same fields as create_task (title, notes, how_to_test, status, priority, type, due, labels, module, top). Answers like create_task, one per item.",
         schema: || {
             json!({
                 "type": "object",
@@ -194,7 +206,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "update_task",
-        description: "Change a work item. Only the fields given change. due or module set to an empty string clears them. labels replaces all labels; add_labels and remove_labels change some. append_notes adds a paragraph to the notes.",
+        description: "Change a work item. Only the fields given change, all of them or, when one is refused, none. due or module set to an empty string clears them. labels replaces all labels; add_labels and remove_labels change some. append_notes adds a paragraph to the notes. Answers with the id, title, lane, and the fields that changed (`changed` names notes and how_to_test without repeating them).",
         schema: || {
             json!({
                 "type": "object",
@@ -223,18 +235,41 @@ pub const TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "update_tasks",
+        description: "Change many work items in one call and one save: every edit is made or, when one is refused, none. Each entry is the arguments of one update_task (id, then the fields to change). Answers like update_task, one per item.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "tasks": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "description": "The arguments of one update_task: id, then the fields to change",
+                            "required": ["id"]
+                        }
+                    }
+                },
+                "required": ["tasks"]
+            })
+        },
+    },
+    Tool {
         name: "claim_task",
-        description: "Claim a work item before working on it, so no other agent takes it: it moves to In Progress and holds your agent name. Refused while another agent holds it (working or blocked), unless force is true for a claim an agent left behind. Two sessions with the same name are kept apart: the answer's claim is a key for this session only. Keep it and pass it to release_task and to update_task with agent_session; passing it here again resumes your claim (back to working in In Progress), while a claim without it is refused like another agent's.",
+        description: "Claim a work item before working on it, so no other agent takes it: it moves to In Progress and holds your agent name. With project in place of id, it claims the top To Do item (the one next_task names) in one step, so two agents never take the same one; the answer is null when To Do is empty. Refused while another agent holds it (working or blocked), unless force is true for a claim an agent left behind. Two sessions with the same name are kept apart: the answer's claim is a key for this session only. Keep it and pass it to release_task and to update_task with agent_session; passing it here again resumes your claim (back to working in In Progress), while a claim without it is refused like another agent's.",
         schema: || {
             json!({
                 "type": "object",
                 "properties": {
                     "id": { "type": "string", "description": "Task id, like WEB-12" },
+                    "project": { "type": "string", "description": "In place of id: claim this project's top To Do item" },
+                    "label": { "type": "string", "description": "With project: only items with this label" },
+                    "module": { "type": "string", "description": "With project: only items in this module" },
                     "agent": { "type": "string", "description": "Your agent name, like claude or codex" },
                     "claim": { "type": "string", "description": "Your claim key from an earlier claim_task, to resume it; leave out for a new claim" },
                     "force": { "type": "boolean", "description": "Take it over from another agent" }
                 },
-                "required": ["id", "agent"]
+                "required": ["agent"]
             })
         },
     },
@@ -294,8 +329,8 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_history",
-        description: "History of a work item (WEB-12) or of a project's lanes, labels, modules, and pins (WEB), newest first. Each entry has a `change` id for restore_change. `actor` keeps one actor's entries.",
-        schema: || json!({"type":"object", "properties":{"id":{"type":"string"}, "actor":{"type":"string"}}, "required":["id"]}),
+        description: "History of a work item (WEB-12) or of a project's lanes, labels, modules, and pins (WEB), newest first. Each entry has a `change` id for restore_change. `actor` keeps one actor's entries. A work item's long old and new texts are cut to 200 characters (the entry says `cut`) unless full is true.",
+        schema: || json!({"type":"object", "properties":{"id":{"type":"string"}, "actor":{"type":"string"}, "full":{"type":"boolean"}}, "required":["id"]}),
     },
     Tool {
         name: "restore_change",
@@ -410,6 +445,7 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "create_label" => create_label(store, &args),
         "create_module" => create_module(store, &args),
         "update_task" => update_task(store, &args),
+        "update_tasks" => update_tasks(store, &args),
         "claim_task" => claim_task(store, &args),
         "release_task" => release_task(store, &args),
         "archive_task" => archive_task(store, &args),
@@ -545,6 +581,16 @@ impl Args {
         }
     }
 
+    /// A whole number, 0 or more, as a JSON number or as the command's text.
+    fn count(&self, key: &str) -> Result<Option<usize>, CoreError> {
+        let number = match self.0.get(key) {
+            None | Some(Value::Null) => return Ok(None),
+            Some(Value::String(text)) => text.trim().parse::<usize>().ok(),
+            Some(other) => other.as_u64().map(|number| number as usize),
+        };
+        number.map(Some).ok_or_else(|| CoreError::invalid(format!("'{key}' takes a whole number, 0 or more.")))
+    }
+
     fn flag(&self, key: &str) -> bool {
         self.0.get(key).and_then(Value::as_bool).unwrap_or(false)
     }
@@ -578,7 +624,8 @@ impl Context {
         })
     }
 
-    fn task_json(&self, task: &TaskItem, full: bool) -> Value {
+    /// The short fields of a task, every one of them: what lists and the answers to writes are made of.
+    fn short_json(&self, task: &TaskItem) -> Value {
         let lane = self.lanes.iter().find(|lane| lane.id == task.lane_id);
         let mut value = json!({
             "id": format!("{}-{}", self.project.key, task.number),
@@ -606,16 +653,59 @@ impl Context {
         if task.agent_session != AgentSession::None {
             value["agent_session"] = json!(task.agent_session.as_str());
         }
+        value
+    }
+
+    /// A task whole (`full`: with its notes), or as a list item, where empty fields are left out.
+    fn task_json(&self, task: &TaskItem, full: bool) -> Value {
+        let mut value = self.short_json(task);
         if full {
             value["project"] = json!(self.project.name);
             value["notes"] = json!(task.notes);
             value["how_to_test"] = json!(task.how_to_test);
             value["created_at"] = json!(task.created_at);
             value["completed_at"] = json!(task.completed_at);
-        } else if !task.notes.is_empty() {
-            value["has_notes"] = json!(true);
+        } else {
+            if let Some(fields) = value.as_object_mut() {
+                fields.retain(|_, field| !is_empty(field));
+            }
+            if !task.notes.is_empty() {
+                value["has_notes"] = json!(true);
+            }
         }
         value
+    }
+
+    /// The answer to a write: id, title, status, and lane, then only what the write changed (for a
+    /// new task, what it set). Notes and how to test are named in `changed`, not sent back.
+    fn written_json(&self, before: Option<&TaskItem>, after: &TaskItem) -> Value {
+        let now = self.short_json(after);
+        let was = before.map(|task| self.short_json(task));
+        let mut answer = Map::new();
+        for (key, value) in now.as_object().into_iter().flatten() {
+            let changed = match &was {
+                Some(was) => was.get(key) != Some(value),
+                None => !is_empty(value),
+            };
+            if changed || ["id", "title", "status", "lane"].contains(&key.as_str()) {
+                answer.insert(key.clone(), value.clone());
+            }
+        }
+        if let Some(before) = before {
+            // A field the write emptied by ending it (a claim, on done) is gone from `now`.
+            for (key, _) in was.as_ref().and_then(Value::as_object).into_iter().flatten() {
+                if now.get(key).is_none() {
+                    answer.insert(key.clone(), Value::Null);
+                }
+            }
+            let texts =
+                [("notes", before.notes != after.notes), ("how_to_test", before.how_to_test != after.how_to_test)];
+            let changed: Vec<&str> = texts.iter().filter(|(_, changed)| *changed).map(|(name, _)| *name).collect();
+            if !changed.is_empty() {
+                answer.insert("changed".into(), json!(changed));
+            }
+        }
+        Value::Object(answer)
     }
 
     /// A lane by name ("In Progress") or status word ("doing", "to do", "done").
@@ -679,6 +769,15 @@ impl Context {
     }
 }
 
+fn is_empty(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        _ => false,
+    }
+}
+
 fn project_by_key(store: &ProjectStore, key: &str) -> Result<Project, CoreError> {
     let projects = store.projects(true)?;
     projects
@@ -702,11 +801,7 @@ fn find_task(store: &ProjectStore, id: &str) -> Result<(Context, TaskItem), Core
         .and_then(|(key, number)| number.parse::<i64>().ok().map(|number| (key, number)))
         .ok_or_else(|| CoreError::invalid(format!("'{id}' is not a task id. Ids look like WEB-12.")))?;
     let context = Context::load(store, project_by_key(store, key)?)?;
-    let task = store
-        .tasks(context.project.id.clone())?
-        .into_iter()
-        .chain(store.archived_tasks(context.project.id.clone())?)
-        .find(|task| task.number == number)
+    let task = crate::db::task_by_number(&store.connection(), &context.project.id, number)?
         .ok_or_else(|| CoreError::invalid(format!("No task {id}.")))?;
     Ok((context, task))
 }
@@ -734,8 +829,7 @@ fn list_projects(store: &ProjectStore) -> Result<Value, CoreError> {
 
 fn project_json(store: &ProjectStore, project: Project) -> Result<Value, CoreError> {
     let context = Context::load(store, project)?;
-    let tasks = store.tasks(context.project.id.clone())?;
-    let open = tasks.iter().filter(|task| task.status != TaskStatus::Done).count();
+    let (open, done) = crate::db::task_counts(&store.connection(), &context.project.id)?;
     Ok(json!({
         "key": context.project.key,
         "name": context.project.name,
@@ -744,7 +838,7 @@ fn project_json(store: &ProjectStore, project: Project) -> Result<Value, CoreErr
         "color": context.project.color,
         "repository": store.project_repository(context.project.id.clone())?,
         "open_tasks": open,
-        "done_tasks": tasks.len() - open,
+        "done_tasks": done,
         "lanes": context.lanes.iter().map(|lane| json!({ "name": lane.name, "status": lane.status.as_str() })).collect::<Vec<_>>(),
         "labels": context.labels.iter().map(|label| label.name.clone()).collect::<Vec<_>>(),
         "modules": context.modules.iter().map(|module| module.name.clone()).collect::<Vec<_>>(),
@@ -926,6 +1020,9 @@ fn update_module(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> 
     Ok(json!({ "id": saved.id, "project": context.project.key, "name": saved.name, "description": saved.description }))
 }
 
+/// How many items `list_tasks` answers with over MCP when the call names no `limit`.
+const LIST_PAGE: usize = 50;
+
 fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
     let lanes = args.text("status").filter(|s| !s.is_empty()).map(|s| context.lanes_matching(&s)).transpose()?;
@@ -948,9 +1045,25 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         || lanes.as_ref().is_some_and(|ids| {
             context.lanes.iter().any(|lane| ids.contains(&lane.id) && lane.status == TaskStatus::Done)
         });
+    // A page when `limit` or `offset` is given (MCP always gives a limit); the whole list otherwise,
+    // as the command always answered.
+    let (limit, offset) = (args.count("limit")?, args.count("offset")?);
+    let page = |listed: Vec<Value>| {
+        if limit.is_none() && offset.is_none() {
+            return json!(listed);
+        }
+        let (total, offset) = (listed.len(), offset.unwrap_or(0));
+        let limit = limit.unwrap_or(LIST_PAGE).clamp(1, 500);
+        let tasks: Vec<Value> = listed.into_iter().skip(offset).take(limit).collect();
+        let mut answer = json!({ "total": total, "offset": offset, "tasks": tasks });
+        if offset + limit < total {
+            answer["next_offset"] = json!(offset + limit);
+        }
+        answer
+    };
     if args.flag("archived") {
         let archived = store.archived_tasks(context.project.id.clone())?;
-        return Ok(json!(archived.iter().filter(held).map(|task| context.task_json(task, false)).collect::<Vec<_>>()));
+        return Ok(page(archived.iter().filter(held).map(|task| context.task_json(task, false)).collect()));
     }
     // Board order: lane by lane, then each lane's order.
     let mut tasks = store.tasks(context.project.id.clone())?;
@@ -975,7 +1088,7 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
             item
         })
         .collect();
-    Ok(json!(listed))
+    Ok(page(listed))
 }
 
 fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
@@ -997,25 +1110,45 @@ fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
                 .collect::<Vec<_>>()
         );
     }
-    value["history"] = json!(task_history(store, &task, None)?);
+    if args.flag("history") {
+        value["history"] = json!(task_history(store, &task, None, args.flag("full"))?);
+    }
     Ok(value)
 }
 
+const HISTORY_TEXT: usize = 200;
+
 /// A task's History as agents see it. `change` (`t12`) is what `restore_change` takes.
-fn task_history(store: &ProjectStore, task: &TaskItem, actor: Option<&str>) -> Result<Vec<Value>, CoreError> {
+/// Unless `full`, an old or new text longer than `HISTORY_TEXT` characters (a notes edit carries both
+/// whole) is cut to that, and the entry says `cut`.
+fn task_history(
+    store: &ProjectStore,
+    task: &TaskItem,
+    actor: Option<&str>,
+    full: bool,
+) -> Result<Vec<Value>, CoreError> {
+    let cut = |text: &str| match text.char_indices().nth(HISTORY_TEXT) {
+        Some((end, _)) if !full => Some(format!("{}…", &text[..end])),
+        _ => None,
+    };
     Ok(store
         .task_history(task.id.clone())?
         .into_iter()
         .filter(|change| actor.is_none_or(|actor| change.actor == actor))
         .map(|change| {
+            let (from, to) = (cut(&change.old_value), cut(&change.new_value));
+            let was_cut = from.is_some() || to.is_some();
             let mut entry = json!({
                 "change": format!("t{}", change.seq),
                 "at": change.at,
                 "field": change.field,
-                "from": change.old_value,
-                "to": change.new_value,
+                "from": from.unwrap_or(change.old_value),
+                "to": to.unwrap_or(change.new_value),
                 "actor": change.actor,
             });
+            if was_cut {
+                entry["cut"] = json!(true);
+            }
             // Only changes from another device have one: `older` ones weren't applied.
             if !change.outcome.is_empty() {
                 entry["outcome"] = json!(change.outcome);
@@ -1033,7 +1166,8 @@ fn get_history(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     if id.contains('-') {
         let (context, task) = find_task(store, &id)?;
         let name = format!("{}-{}", context.project.key, task.number);
-        return Ok(json!({ "id": name, "history": task_history(store, &task, actor.as_deref())? }));
+        let history = task_history(store, &task, actor.as_deref(), args.flag("full"))?;
+        return Ok(json!({ "id": name, "history": history }));
     }
     let project = project_by_key(store, &id)?;
     let entries = crate::db::item_changes(&store.connection(), &project.id)?
@@ -1129,7 +1263,7 @@ fn execute_prepared_task(store: &ProjectStore, context: &Context, prepared: Prep
     if let Some(labels) = prepared.labels.filter(|labels| !labels.is_empty()) {
         task = store.set_task_labels(task.id.clone(), labels)?;
     }
-    Ok(context.task_json(&task, true))
+    Ok(context.written_json(None, &task))
 }
 
 fn create_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
@@ -1226,12 +1360,48 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         }
         Ok(task)
     })?;
-    Ok(context.task_json(&task, true))
+    Ok(context.written_json(Some(&saved), &task))
+}
+
+/// Many `update_task`s as one transaction: every edit, or none when one is refused.
+fn update_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let items = args
+        .0
+        .get("tasks")
+        .and_then(Value::as_array)
+        .filter(|list| !list.is_empty())
+        .ok_or_else(|| CoreError::invalid("'tasks' must be a non-empty array."))?;
+    let updated = together(store, || {
+        items
+            .iter()
+            .map(|item| {
+                let map = item.as_object().cloned().ok_or_else(|| CoreError::invalid("must be an object."))?;
+                refuse_unknown_argument("update_task", &map)?;
+                update_task(store, &Args(map))
+            })
+            .enumerate()
+            .map(|(index, result)| result.map_err(|err| CoreError::invalid(format!("tasks[{index}]: {err}"))))
+            .collect::<Result<Vec<_>, _>>()
+    })?;
+    Ok(json!(updated))
 }
 
 fn claim_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
-    let (context, task) = find_task(store, &args.required("id")?)?;
     let agent = args.name("agent")?.ok_or_else(|| CoreError::invalid("'agent' is required."))?;
+    let Some(id) = args.text("id").filter(|id| !id.trim().is_empty()) else {
+        if !projects_single(args) {
+            return Err(CoreError::invalid("'id' is required, or 'project' to claim its top To Do item."));
+        }
+        // Picked and claimed in one write transaction: a second agent waits, then picks the next.
+        return together(store, || {
+            let Some((context, task)) = pick_next(store, args)? else { return Ok(Value::Null) };
+            let claimed = store.claim_task(task.id, agent, args.name("claim")?, args.flag("force"))?;
+            let mut value = context.task_json(&claimed, true);
+            value["claim"] = json!(claimed.agent_claim);
+            Ok(value)
+        });
+    };
+    let (context, task) = find_task(store, &id)?;
     let claimed = store.claim_task(task.id, agent, args.name("claim")?, args.flag("force"))?;
     // The key goes only to the session that claimed: lists and get_task never show it.
     let mut value = context.task_json(&claimed, true);
@@ -1324,6 +1494,11 @@ fn create_module(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> 
 }
 
 fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    Ok(pick_next(store, args)?.map_or(Value::Null, |(context, task)| context.task_json(&task, true)))
+}
+
+/// The top open To Do item: by priority (urgent first), earliest due date, then board position.
+fn pick_next(store: &ProjectStore, args: &Args) -> Result<Option<(Context, TaskItem)>, CoreError> {
     let single_project = projects_single(args);
     let projects = match args.text("project").filter(|text| !text.trim().is_empty()) {
         Some(wanted) => vec![project_by_key(store, &wanted)?],
@@ -1341,7 +1516,7 @@ fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     };
 
     type RankKey = (u8, u8, String, i64, i64);
-    let mut best: Option<(RankKey, Value)> = None;
+    let mut best: Option<(RankKey, Context, TaskItem)> = None;
     for project in projects {
         let context = Context::load(store, project)?;
         let label_id = match (&label_filter, single_project) {
@@ -1366,6 +1541,7 @@ fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         }
         let todo_lane_ids: Vec<&str> =
             context.lanes.iter().filter(|lane| lane.status == TaskStatus::Todo).map(|lane| lane.id.as_str()).collect();
+        let mut top: Option<(RankKey, TaskItem)> = None;
         for task in store.tasks(context.project.id.clone())? {
             if task.archived_at.is_some() || !todo_lane_ids.contains(&task.lane_id.as_str()) {
                 continue;
@@ -1383,12 +1559,17 @@ fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
             let due_missing = u8::from(task.due_date.is_none());
             let due_key = task.due_date.clone().unwrap_or_default();
             let key = (priority_rank(task.priority), due_missing, due_key, task.sort_order, task.created_at);
-            if best.as_ref().is_none_or(|(best_key, _)| key < *best_key) {
-                best = Some((key, context.task_json(&task, true)));
+            if top.as_ref().is_none_or(|(top_key, _)| key < *top_key) {
+                top = Some((key, task));
             }
         }
+        if let Some((key, task)) = top
+            && best.as_ref().is_none_or(|(best_key, _, _)| key < *best_key)
+        {
+            best = Some((key, context, task));
+        }
     }
-    Ok(best.map(|(_, value)| value).unwrap_or(Value::Null))
+    Ok(best.map(|(_, context, task)| (context, task)))
 }
 
 fn projects_single(args: &Args) -> bool {
@@ -1627,11 +1808,18 @@ pub fn handle_mcp(store: &Arc<ProjectStore>, message: &Value) -> Option<Value> {
         })),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            // Tool errors are answers the agent can read and fix, not protocol errors.
+            let mut args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            // A whole board is more than a client can take (2,000 items are half a megabyte).
+            if name == "list_tasks"
+                && let Some(given) = args.as_object_mut()
+            {
+                given.entry("limit").or_insert(json!(LIST_PAGE));
+            }
+            // Tool errors are answers the agent can read and fix, not protocol errors. Answers are
+            // compact: the reader is a model, and indenting made them two fifths larger.
             let (text, is_error) = if let Some(tool) = TOOLS.iter().find(|tool| tool.name == name) {
                 match missing_argument(tool, &args).map_or_else(|| call(store, name, &args), Err) {
-                    Ok(value) => (serde_json::to_string_pretty(&value).unwrap_or_default(), false),
+                    Ok(value) => (serde_json::to_string(&value).unwrap_or_default(), false),
                     Err(error) => (error.to_string(), true),
                 }
             } else {
@@ -1709,7 +1897,8 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         if let Some(name) = arg.strip_prefix("--") {
             let key = name.replace('-', "_");
             match key.as_str() {
-                "all" | "top" | "yes" | "archived" | "force" | "replace" | "follow" | "blocked" | "clear" => {
+                "all" | "top" | "yes" | "archived" | "force" | "replace" | "follow" | "blocked" | "clear"
+                | "history" => {
                     options.insert(key, json!(true));
                 }
                 "no_due" => {
@@ -1746,10 +1935,11 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                         if let Some(items) = list.as_array_mut() {
                             items.extend(value.split(',').map(|part| json!(part.trim())));
                         }
-                    } else if key == "limit" {
+                    } else if key == "limit" || key == "offset" {
+                        let number = value.parse::<u64>();
                         options.insert(
                             key,
-                            json!(value.parse::<u64>().map_err(|_| CoreError::invalid("--limit takes a number."))?),
+                            json!(number.map_err(|_| CoreError::invalid(format!("--{name} takes a number.")))?),
                         );
                     } else {
                         options.insert(key, json!(value));
@@ -1790,7 +1980,10 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             "import_file"
         }
         "tasks" => {
-            need(1, "tasks <PROJECT> [--status S] [--label L] [--module M] [--agent A] [--session S] [--all]")?;
+            need(
+                1,
+                "tasks <PROJECT> [--status S] [--label L] [--module M] [--agent A] [--session S] [--all] [--limit N] [--offset N]",
+            )?;
             options.insert("project".into(), json!(positional[0]));
             if options.remove("all").is_some() {
                 options.insert("include_done".into(), json!(true));
@@ -1809,13 +2002,18 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             "next_task"
         }
         "show" => {
-            exactly(1, "show <ID>")?;
+            exactly(1, "show <ID> [--history]")?;
             options.insert("id".into(), json!(positional[0]));
+            // The command prints History whole; agents on MCP get long texts cut.
+            if options.contains_key("history") {
+                options.insert("full".into(), json!(true));
+            }
             "get_task"
         }
         "history" => {
             exactly(1, "history <ID OR PROJECT> [--actor NAME]")?;
             options.insert("id".into(), json!(positional[0]));
+            options.insert("full".into(), json!(true));
             "get_history"
         }
         "restore-change" => {
@@ -1901,8 +2099,15 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             "update_task"
         }
         "claim" => {
-            exactly(1, "claim <ID> --agent <NAME> [--claim <KEY>] [--force]")?;
-            options.insert("id".into(), json!(positional[0]));
+            exactly(1, "claim <ID OR PROJECT> --agent <NAME> [--claim <KEY>] [--force]")?;
+            // `WEB-12` is that item; `WEB` is the project's top To Do item.
+            let is_id = positional[0].rsplit_once('-').is_some_and(|(_, number)| number.parse::<i64>().is_ok());
+            options.insert(if is_id { "id" } else { "project" }.into(), json!(positional[0]));
+            if let Some(Value::Array(labels)) = options.remove("labels")
+                && let Some(first) = labels.into_iter().next()
+            {
+                options.insert("label".into(), first);
+            }
             "claim_task"
         }
         "release" => {
@@ -2092,7 +2297,10 @@ mod tests {
             .is_err()
         );
         let moved = run(&store, "update_task", json!({ "id": "WEB-1", "start": "2026-12-10" })).unwrap();
-        assert_eq!((moved["start"].as_str(), moved["due"].as_str()), (Some("2026-12-10"), Some("2026-12-10")));
+        // The answer to a write has what changed, not the rest.
+        assert_eq!((moved["start"].as_str(), moved.get("due")), (Some("2026-12-10"), None));
+        let shown = run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap();
+        assert_eq!((shown["start"].as_str(), shown["due"].as_str()), (Some("2026-12-10"), Some("2026-12-10")));
 
         let task = store.tasks(store.projects(false).unwrap()[0].id.clone()).unwrap().remove(0);
         let history = store.task_history(task.id.clone()).unwrap();
@@ -2139,7 +2347,8 @@ mod tests {
             }),
         )
         .unwrap();
-        assert_eq!(made["how_to_test"], plan);
+        assert!(made.get("how_to_test").is_none() && made.get("notes").is_none(), "{made}");
+        assert_eq!(run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap()["how_to_test"], plan);
         let task = store.tasks(store.projects(false).unwrap()[0].id.clone()).unwrap().remove(0);
         let base = task.clone();
         let changed = store.update_task(TaskItem { how_to_test: "Updated plan".into(), ..task }).unwrap();
@@ -2161,8 +2370,9 @@ mod tests {
         assert_eq!(legacy_task.how_to_test, "");
         assert_eq!(legacy_task.notes, "Keep these notes");
         let cleared = run(&store, "update_task", json!({"id":"WEB-1", "how_to_test":""})).unwrap();
-        assert_eq!(cleared["how_to_test"], "");
-        assert_eq!(cleared["notes"], "Keep these notes");
+        assert_eq!(cleared["changed"], json!(["how_to_test"]));
+        let shown = run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap();
+        assert_eq!((shown["how_to_test"].as_str(), shown["notes"].as_str()), (Some(""), Some("Keep these notes")));
     }
 
     #[test]
@@ -2497,13 +2707,19 @@ mod tests {
             }),
         )
         .unwrap();
-        assert_eq!(updated["title"], "Fix the sticky header");
-        assert_eq!(updated["notes"], "Repro on Safari.\n\nAlso on Chrome.");
-        assert_eq!(updated["labels"], json!(["Design"]));
-        assert_eq!(updated["status"], "doing");
-        assert_eq!(updated["due"], Value::Null);
+        // The answer: id, title, status, lane, and what changed; the notes are named, not repeated.
+        assert_eq!(
+            updated,
+            json!({
+                "id": "WEB-1", "title": "Fix the sticky header", "status": "doing", "lane": "In Progress",
+                "labels": ["Design"], "due": null, "changed": ["notes"]
+            })
+        );
 
         let task = run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap();
+        assert_eq!(task["notes"], "Repro on Safari.\n\nAlso on Chrome.");
+        assert!(task.get("history").is_none(), "History comes on request");
+        let task = run(&store, "get_task", json!({ "id": "WEB-1", "history": true })).unwrap();
         let fields: Vec<&str> =
             task["history"].as_array().unwrap().iter().filter_map(|c| c["field"].as_str()).collect();
         for field in ["created", "title", "notes", "labels", "status", "due date", "priority", "type", "module"] {
@@ -2678,8 +2894,10 @@ mod tests {
         assert_eq!(taken["agent"], "codex");
 
         let done = run(&store, "update_task", json!({ "id": "WEB-1", "status": "done" })).unwrap();
-        assert_eq!(done["agent"], "codex");
-        assert!(done.get("agent_session").is_none(), "{done}");
+        assert_eq!(done.get("agent_session"), Some(&Value::Null), "the claim ended: {done}");
+        let shown = run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap();
+        assert_eq!(shown["agent"], "codex");
+        assert!(shown.get("agent_session").is_none(), "{shown}");
 
         // The archived list takes the same filters.
         run(&store, "claim_task", json!({ "id": "WEB-2", "agent": "claude" })).unwrap();
@@ -2831,7 +3049,7 @@ mod tests {
         assert!(parse_command(&argv("edit|WEB-1|--title")).is_err());
         assert!(parse_command(&argv("frobnicate")).is_err());
         let Command::Tool(tool, args) = parse_command(&argv("history|WEB-3|--actor|codex")).unwrap() else { panic!() };
-        assert_eq!((tool, &args), ("get_history", &json!({ "id": "WEB-3", "actor": "codex" })));
+        assert_eq!((tool, &args), ("get_history", &json!({ "id": "WEB-3", "actor": "codex", "full": true })));
         let Command::Tool(tool, args) = parse_command(&argv("restore-change|t12")).unwrap() else { panic!() };
         assert_eq!((tool, &args), ("restore_change", &json!({ "change": "t12" })));
         assert!(parse_command(&argv("restore-change")).is_err());
@@ -2862,6 +3080,7 @@ mod tests {
                 "create_label",
                 "create_module",
                 "update_task",
+                "update_tasks",
                 "claim_task",
                 "release_task",
                 "archive_task",
@@ -2938,7 +3157,7 @@ mod tests {
         let summary: Vec<(&str, &str)> = history.iter().map(|c| (c.field.as_str(), c.actor.as_str())).collect();
         assert_eq!(summary, vec![("title", "codex"), ("title", "claude-code"), ("created", "")]);
 
-        let shown = call(&store, "get_task", &json!({ "id": "WEB-1" })).unwrap();
+        let shown = call(&store, "get_task", &json!({ "id": "WEB-1", "history": true })).unwrap();
         assert_eq!(shown["history"][0]["actor"], "codex");
         assert_eq!(shown["history"][1]["actor"], "claude-code");
         assert_eq!(shown["history"][2]["actor"], "");
@@ -3184,5 +3403,235 @@ mod tests {
         ] {
             assert!(matches!(parse_command(&argv(line)), Ok(Command::Tool(..))), "{line}");
         }
+    }
+
+    #[test]
+    fn get_task_has_history_only_on_request_and_cuts_long_texts() {
+        let store = store();
+        let long = "word ".repeat(100);
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Read me", "notes": long })).unwrap();
+        run(&store, "update_task", json!({ "id": "WEB-1", "priority": "high" })).unwrap();
+        let plain = run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap();
+        assert!(plain.get("history").is_none(), "{plain}");
+        assert_eq!(plain["notes"], long);
+
+        let with = run(&store, "get_task", json!({ "id": "WEB-1", "history": true })).unwrap();
+        let notes = with["history"].as_array().unwrap().iter().find(|entry| entry["field"] == "notes").unwrap();
+        assert_eq!(notes["cut"], true);
+        assert_eq!(notes["to"].as_str().unwrap().chars().count(), HISTORY_TEXT + 1, "200 characters and an ellipsis");
+        assert!(notes["to"].as_str().unwrap().ends_with('…'));
+        let short = with["history"].as_array().unwrap().iter().find(|entry| entry["field"] == "priority").unwrap();
+        assert!(short.get("cut").is_none() && short["to"] == "High", "{short}");
+        // Characters, not bytes: a cut never lands inside one.
+        run(&store, "update_task", json!({ "id": "WEB-1", "notes": "é".repeat(300) })).unwrap();
+        let cut = run(&store, "get_history", json!({ "id": "WEB-1" })).unwrap();
+        assert_eq!(cut["history"][0]["to"].as_str().unwrap().chars().count(), HISTORY_TEXT + 1);
+
+        // Whole on request, and always on the command.
+        let full = run(&store, "get_task", json!({ "id": "WEB-1", "history": true, "full": true })).unwrap();
+        let notes = full["history"].as_array().unwrap().iter().find(|entry| entry["to"] == long).unwrap();
+        assert!(notes.get("cut").is_none());
+        assert_eq!(
+            parse_command(&argv("show|WEB-1|--history")).unwrap(),
+            Command::Tool("get_task", json!({ "id": "WEB-1", "history": true, "full": true }))
+        );
+        assert_eq!(parse_command(&argv("show|WEB-1")).unwrap(), Command::Tool("get_task", json!({ "id": "WEB-1" })));
+    }
+
+    #[test]
+    fn writes_answer_with_what_they_set_not_the_notes() {
+        let store = store();
+        let made = run(
+            &store,
+            "create_tasks",
+            json!({ "project": "WEB", "tasks": [
+                { "title": "Plain" },
+                { "title": "Detailed", "notes": "Long notes", "priority": "high", "labels": ["Bug"], "due": "2026-12-01" }
+            ] }),
+        )
+        .unwrap();
+        assert_eq!(
+            made[0],
+            json!({ "id": "WEB-1", "title": "Plain", "status": "todo", "lane": "To Do", "type": "task", "priority": "none" })
+        );
+        assert_eq!(
+            made[1],
+            json!({
+                "id": "WEB-2", "title": "Detailed", "status": "todo", "lane": "To Do", "type": "task",
+                "priority": "high", "labels": ["Bug"], "due": "2026-12-01"
+            })
+        );
+        // An edit that changes nothing answers with the four fields that say which item it is.
+        let same = run(&store, "update_task", json!({ "id": "WEB-2", "priority": "high" })).unwrap();
+        assert_eq!(same, json!({ "id": "WEB-2", "title": "Detailed", "status": "todo", "lane": "To Do" }));
+        // A batch still reads an earlier call's id.
+        let calls = [
+            json!({ "tool": "create_task", "args": { "project": "WEB", "title": "Third" } }),
+            json!({ "tool": "update_task", "args": { "id": "$1.id", "priority": "low" } }),
+        ];
+        assert_eq!(run_batch(&store, &calls).unwrap()[1]["priority"], "low");
+    }
+
+    #[test]
+    fn update_tasks_saves_every_edit_or_none() {
+        let store = store();
+        let tasks: Vec<Value> = (1..=20).map(|n| json!({ "title": format!("Item {n}") })).collect();
+        run(&store, "create_tasks", json!({ "project": "WEB", "tasks": tasks })).unwrap();
+        let project = store.projects(false).unwrap().remove(0);
+        let entries = |field: &str| {
+            let tasks = store.tasks(project.id.clone()).unwrap();
+            let history = tasks.into_iter().flat_map(|task| store.task_history(task.id).unwrap());
+            history.filter(|change| change.field == field).count()
+        };
+
+        let edit = |n: usize| json!({ "id": format!("WEB-{n}"), "add_labels": ["Bug"], "module": "Launch" });
+        // One bad edit (the 12th names no label there is) saves none of the twenty.
+        let mut bad: Vec<Value> = (1..=20).map(edit).collect();
+        bad[11] = json!({ "id": "WEB-12", "add_labels": ["Nope"] });
+        let error = run(&store, "update_tasks", json!({ "tasks": bad })).unwrap_err().to_string();
+        assert!(error.starts_with("tasks[11]: No label 'Nope'"), "{error}");
+        assert_eq!((entries("labels"), entries("module")), (0, 0));
+        // A misspelled argument in one entry, too.
+        let error = run(&store, "update_tasks", json!({ "tasks": [edit(1), { "id": "WEB-2", "modul": "Launch" }] }));
+        assert!(error.unwrap_err().to_string().contains("tasks[1]: update_task has no argument 'modul'"));
+        assert_eq!(entries("labels"), 0);
+
+        let good: Vec<Value> = (1..=20).map(edit).collect();
+        let answers = run(&store, "update_tasks", json!({ "tasks": good })).unwrap();
+        assert_eq!(answers.as_array().unwrap().len(), 20);
+        assert_eq!(answers[19]["id"], "WEB-20");
+        assert_eq!((answers[0]["labels"].clone(), answers[0]["module"].as_str()), (json!(["Bug"]), Some("Launch")));
+        assert_eq!((entries("labels"), entries("module")), (20, 20));
+        assert!(run(&store, "update_tasks", json!({ "tasks": [] })).is_err());
+    }
+
+    #[test]
+    fn list_tasks_pages_over_mcp_and_lists_whole_on_the_command() {
+        let store = store();
+        let tasks: Vec<Value> = (1..=120).map(|n| json!({ "title": format!("Item {n}") })).collect();
+        run(&store, "create_tasks", json!({ "project": "WEB", "tasks": tasks })).unwrap();
+        let mcp = |arguments: Value| {
+            let message = json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": "list_tasks", "arguments": arguments }
+            });
+            let answer = handle_mcp(&store, &message).unwrap();
+            let text = answer["result"]["content"][0]["text"].as_str().unwrap().to_string();
+            assert!(!text.contains('\n'), "MCP answers are compact");
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+        // 50 by default, with the total and where the next page starts.
+        let first = mcp(json!({ "project": "WEB" }));
+        assert_eq!(
+            (first["total"].as_u64(), first["offset"].as_u64(), first["next_offset"].as_u64()),
+            (Some(120), Some(0), Some(50))
+        );
+        assert_eq!(first["tasks"].as_array().unwrap().len(), 50);
+        // An item has no empty fields.
+        assert_eq!(
+            first["tasks"][0],
+            json!({ "id": "WEB-1", "title": "Item 1", "status": "todo", "lane": "To Do", "type": "task", "priority": "none" })
+        );
+        // Paging reaches every item once.
+        let mut seen = Vec::new();
+        let mut offset = Some(0);
+        while let Some(at) = offset {
+            let page = mcp(json!({ "project": "WEB", "limit": 35, "offset": at }));
+            seen.extend(page["tasks"].as_array().unwrap().iter().map(|task| task["id"].as_str().unwrap().to_string()));
+            offset = page["next_offset"].as_u64();
+        }
+        let all: Vec<String> = (1..=120).map(|n| format!("WEB-{n}")).collect();
+        assert_eq!(seen, all);
+        assert_eq!(mcp(json!({ "project": "WEB", "offset": 500 }))["tasks"], json!([]));
+        assert!(run(&store, "list_tasks", json!({ "project": "WEB", "limit": -1 })).is_err());
+
+        // The command lists the whole board as before, and pages when asked.
+        let Command::Tool(tool, args) = parse_command(&argv("tasks|WEB")).unwrap() else { panic!() };
+        assert_eq!(run(&store, tool, args).unwrap().as_array().unwrap().len(), 120);
+        let Command::Tool(tool, args) = parse_command(&argv("tasks|WEB|--limit|10|--offset|115")).unwrap() else {
+            panic!()
+        };
+        let page = run(&store, tool, args).unwrap();
+        assert_eq!((page["total"].as_u64(), page["tasks"].as_array().unwrap().len()), (Some(120), 5));
+        assert!(page.get("next_offset").is_none());
+    }
+
+    #[test]
+    fn claim_with_a_project_takes_the_item_next_names() {
+        let store = store();
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Low", "priority": "low" })).unwrap();
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Urgent", "priority": "urgent" })).unwrap();
+        run(&store, "create_task", json!({ "project": "WEB", "title": "A bug", "labels": ["Bug"] })).unwrap();
+        let next = run(&store, "next_task", json!({ "project": "WEB" })).unwrap();
+        let claimed = run(&store, "claim_task", json!({ "project": "WEB", "agent": "claude" })).unwrap();
+        assert_eq!((claimed["id"].clone(), claimed["id"].as_str()), (next["id"].clone(), Some("WEB-2")));
+        assert_eq!((claimed["status"].as_str(), claimed["agent_session"].as_str()), (Some("doing"), Some("working")));
+        assert!(claimed["claim"].as_str().is_some_and(|key| !key.is_empty()));
+        // The filters next_task takes, and null when nothing is left.
+        let bug = run(&store, "claim_task", json!({ "project": "WEB", "label": "Bug", "agent": "claude" })).unwrap();
+        assert_eq!(bug["id"], "WEB-3");
+        assert_eq!(run(&store, "claim_task", json!({ "project": "WEB", "agent": "codex" })).unwrap()["id"], "WEB-1");
+        assert_eq!(run(&store, "claim_task", json!({ "project": "WEB", "agent": "codex" })).unwrap(), Value::Null);
+        assert!(run(&store, "claim_task", json!({ "agent": "codex" })).is_err());
+        assert_eq!(
+            parse_command(&argv("claim|WEB|--agent|claude")).unwrap(),
+            Command::Tool("claim_task", json!({ "project": "WEB", "agent": "claude" }))
+        );
+        assert_eq!(
+            parse_command(&argv("claim|WEB-2|--agent|claude")).unwrap(),
+            Command::Tool("claim_task", json!({ "id": "WEB-2", "agent": "claude" }))
+        );
+    }
+
+    #[test]
+    fn agents_claiming_from_a_project_at_once_get_different_items() {
+        let dir = std::env::temp_dir().join(format!("openboard-claim-next-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("store.sqlite").to_string_lossy().into_owned();
+        {
+            let store = ProjectStore::open(path.clone()).unwrap();
+            let project = store.create_project("Website".into()).unwrap();
+            store.update_project(Project { key: "WEB".into(), ..project }).unwrap();
+            let tasks: Vec<Value> = (1..=6).map(|n| json!({ "title": format!("Item {n}") })).collect();
+            run(&store, "create_tasks", json!({ "project": "WEB", "tasks": tasks })).unwrap();
+        }
+        // Each agent is its own process with its own connection: eight of them for six items.
+        let barrier = Arc::new(std::sync::Barrier::new(8));
+        let threads: Vec<_> = (0..8)
+            .map(|n| {
+                let (path, barrier) = (path.clone(), barrier.clone());
+                std::thread::spawn(move || {
+                    let store = ProjectStore::open(path).unwrap();
+                    barrier.wait();
+                    call(&store, "claim_task", &json!({ "project": "WEB", "agent": format!("agent-{n}") })).unwrap()
+                })
+            })
+            .collect();
+        let answers: Vec<Value> = threads.into_iter().map(|thread| thread.join().unwrap()).collect();
+        let mut ids: Vec<&str> = answers.iter().filter_map(|answer| answer["id"].as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, ["WEB-1", "WEB-2", "WEB-3", "WEB-4", "WEB-5", "WEB-6"]);
+        assert_eq!(answers.iter().filter(|answer| answer.is_null()).count(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn one_task_is_found_by_its_number_archived_or_not() {
+        let store = store();
+        let titles: Vec<Value> = (1..=3).map(|n| json!({ "title": format!("Item {n}") })).collect();
+        run(&store, "create_tasks", json!({ "project": "WEB", "tasks": titles })).unwrap();
+        run(&store, "archive_task", json!({ "id": "WEB-2" })).unwrap();
+        assert_eq!(run(&store, "get_task", json!({ "id": "WEB-2" })).unwrap()["archived"], true);
+        assert_eq!(run(&store, "get_task", json!({ "id": "web-3" })).unwrap()["title"], "Item 3");
+        assert!(run(&store, "get_task", json!({ "id": "WEB-4" })).unwrap_err().to_string().contains("No task WEB-4"));
+        let plan: String = store
+            .connection()
+            .query_row("EXPLAIN QUERY PLAN SELECT id FROM task WHERE project_id = 'p' AND number = 2", [], |row| {
+                row.get(3)
+            })
+            .unwrap();
+        assert!(plan.contains("task_by_project_number"), "{plan}");
+        let projects = run(&store, "list_projects", json!({})).unwrap();
+        assert_eq!((projects[0]["open_tasks"].as_i64(), projects[0]["done_tasks"].as_i64()), (Some(2), Some(0)));
     }
 }

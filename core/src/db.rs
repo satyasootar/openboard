@@ -39,7 +39,14 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     ensure_module_archive_and_task_agent,
     add_how_to_test,
     add_start_date,
+    add_task_lookup_index,
 ];
+
+/// Finding `WEB-12` reads one row instead of the project's tasks.
+fn add_task_lookup_index(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch("CREATE INDEX IF NOT EXISTS task_by_project_number ON task (project_id, number);")?;
+    Ok(())
+}
 
 fn add_start_date(conn: &Connection) -> Result<(), CoreError> {
     add_column(conn, "task", "start_date", "TEXT")
@@ -399,7 +406,7 @@ fn add_connector_state(conn: &Connection) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn ensure_module_archive_and_task_agent(conn: &Connection) -> Result<(), CoreError> {
+pub(crate) fn ensure_module_archive_and_task_agent(conn: &Connection) -> Result<(), CoreError> {
     // Earlier builds used the previous schema version for either agent columns or module archiving.
     ensure_task_agent(conn)?;
     add_column(conn, "module", "archived", "INTEGER NOT NULL DEFAULT 0")
@@ -869,10 +876,11 @@ pub(crate) fn delete_change(conn: &Connection, seq: i64) -> Result<(), CoreError
 
 /// A task's changes, newest first; `None` gives every task's, oldest first, for export.
 pub(crate) fn task_changes(conn: &Connection, task_id: Option<&str>) -> Result<Vec<TaskChange>, CoreError> {
-    let order = if task_id.is_some() { "DESC" } else { "ASC" };
+    // Two statements, so one task's changes come through `task_change_by_task` instead of a scan.
+    let (filter, order) = if task_id.is_some() { ("task_id = ?1", "DESC") } else { ("?1 IS NULL", "ASC") };
     let sql = format!(
         "SELECT task_id, at, field, old_value, new_value, actor, outcome, seq FROM task_change
-         WHERE ?1 IS NULL OR task_id = ?1 ORDER BY at {order}, seq {order}"
+         WHERE {filter} ORDER BY at {order}, seq {order}"
     );
     let changes = conn
         .prepare_cached(&sql)?
@@ -1427,6 +1435,22 @@ pub(crate) fn all_tasks(conn: &Connection) -> Result<Vec<TaskItem>, CoreError> {
 pub(crate) fn task(conn: &Connection, id: &str) -> Result<TaskItem, CoreError> {
     let sql = format!("SELECT {TASK_COLUMNS} FROM task t WHERE t.id = ?1");
     conn.query_row(&sql, [id], task_from_row).optional()?.ok_or_else(|| CoreError::not_found(id))
+}
+
+/// `WEB-12`'s task, by its project and number; active or archived.
+pub(crate) fn task_by_number(conn: &Connection, project_id: &str, number: i64) -> Result<Option<TaskItem>, CoreError> {
+    let sql = format!("SELECT {TASK_COLUMNS} FROM task t WHERE t.project_id = ?1 AND t.number = ?2");
+    Ok(conn.prepare_cached(&sql)?.query_row(params![project_id, number], task_from_row).optional()?)
+}
+
+/// A project's open and done tasks, counted without loading them (archived ones left out).
+pub(crate) fn task_counts(conn: &Connection, project_id: &str) -> Result<(i64, i64), CoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT COALESCE(SUM(status != 'done'), 0), COALESCE(SUM(status = 'done'), 0) FROM task
+             WHERE project_id = ?1 AND archived_at IS NULL",
+        )?
+        .query_row([project_id], |row| Ok((row.get(0)?, row.get(1)?)))?)
 }
 
 pub(crate) fn write_task(conn: &Connection, task: &TaskItem) -> Result<(), CoreError> {

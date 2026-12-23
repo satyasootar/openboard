@@ -13,8 +13,8 @@ fn needs(tool: &str) -> Option<Permission> {
     Some(match tool {
         "list_projects" | "list_tasks" | "get_task" | "search_tasks" | "get_history" | "list_connections"
         | "export_data" => Permission::Read,
-        "create_task" | "create_tasks" | "update_task" | "claim_task" | "release_task" | "archive_task"
-        | "restore_task" | "link_task" | "unlink_task" | "restore_change" => Permission::WriteTasks,
+        "create_task" | "create_tasks" | "update_task" | "update_tasks" | "claim_task" | "release_task"
+        | "archive_task" | "restore_task" | "link_task" | "unlink_task" | "restore_change" => Permission::WriteTasks,
         "connect_task" | "set_connection_state" | "disconnect_task" => Permission::Links,
         "create_project" | "update_project" | "create_lane" | "update_lane" | "create_label" | "update_label"
         | "create_module" | "update_module" => Permission::Create,

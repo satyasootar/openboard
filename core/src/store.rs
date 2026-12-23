@@ -3131,7 +3131,10 @@ mod tests {
             let conn = rusqlite::Connection::open(&path).unwrap();
             conn.execute_batch("ALTER TABLE task DROP COLUMN agent; ALTER TABLE task DROP COLUMN agent_session;")
                 .unwrap();
-            conn.pragma_update(None, "user_version", (db::MIGRATIONS.len() - 3) as i64).unwrap();
+            // Back to just before the migration that adds them again, wherever later ones put it.
+            let ensure = db::ensure_module_archive_and_task_agent as db::Migration as usize;
+            let stop = db::MIGRATIONS.iter().position(|migration| *migration as usize == ensure).unwrap();
+            conn.pragma_update(None, "user_version", stop as i64).unwrap();
         }
 
         let store = ProjectStore::open(path).unwrap();
