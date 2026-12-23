@@ -21,13 +21,6 @@ public static class Updater
 
     public static string Architecture => RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64";
 
-    public static bool IsDue(AppSettings settings)
-    {
-        if (!settings.Bool(SettingKey.CheckForUpdates)) return false;
-        var seconds = settings.Double(SettingKey.LastUpdateCheckAt);
-        return seconds <= 0 || Day.Now() - DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)).LocalDateTime >= TimeSpan.FromDays(1);
-    }
-
     public static void MarkChecked(AppSettings settings) =>
         settings.Set(SettingKey.LastUpdateCheckAt, new DateTimeOffset(Day.Now()).ToUnixTimeMilliseconds() / 1000.0);
 
@@ -141,11 +134,15 @@ public static class Updater
     /// The copy adds and replaces files and never deletes, so an app unzipped into a shared folder loses nothing.
     // ponytail: a file still in use (an agent's `openboard mcp`) is skipped after 5 tries and stays the old
     // version until the next update; the log beside the zip says which. Add a retry prompt if that bites.
-    public static string InstallScript(string from, string to, int processId)
+    // The wait names the app by its id and its start time: Windows hands a closed process's id to
+    // the next one started, and waiting on the id alone would then wait for a stranger.
+    public static string InstallScript(string from, string to, Process app)
     {
         static string Quote(string value) => "'" + value.Replace("'", "''") + "'";
         var log = Path.Combine(Path.GetDirectoryName(from)!, "update.log");
-        return $"Wait-Process -Id {processId} -ErrorAction SilentlyContinue; " +
+        return $"Get-Process -Id {app.Id} -ErrorAction SilentlyContinue | " +
+            $"Where-Object {{ $_.StartTime.ToFileTimeUtc() -eq {app.StartTime.ToFileTimeUtc()} }} | " +
+            "Wait-Process -ErrorAction SilentlyContinue; " +
             $"robocopy {Quote(from)} {Quote(to.TrimEnd('\\', '/'))} /E /R:5 /W:1 /NP /LOG:{Quote(log)} | Out-Null; " +
             $"Start-Process -FilePath {Quote(Path.Combine(to, "OpenBoard.exe"))}";
     }
@@ -154,8 +151,8 @@ public static class Updater
     public static void StartInstall(string from, string to)
     {
         var start = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
-        foreach (var argument in new[] { "-NoProfile", "-WindowStyle", "Hidden", "-Command",
-                     InstallScript(from, to, Environment.ProcessId) })
+        using var app = Process.GetCurrentProcess();
+        foreach (var argument in new[] { "-NoProfile", "-WindowStyle", "Hidden", "-Command", InstallScript(from, to, app) })
             start.ArgumentList.Add(argument);
         using var _ = Process.Start(start);
     }

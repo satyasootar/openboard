@@ -100,6 +100,8 @@ public sealed class AppModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public event Action? Reloaded;
+    /// <summary>The toasts the window shows in its corner, one at a time.</summary>
+    public ToastQueue Toasts { get; } = new();
 
     public IReadOnlyList<Project> Projects { get; private set; } = Array.Empty<Project>();
     public IReadOnlyList<Lane> Lanes { get; private set; } = Array.Empty<Lane>();

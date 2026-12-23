@@ -31,6 +31,8 @@ public static class SettingKey
     public const string LastBackupAt = "lastBackupAt";
     public const string CheckForUpdates = "checkForUpdates";
     public const string LastUpdateCheckAt = "lastUpdateCheckAt";
+    /// For test runs: the seconds between automatic update checks, in place of an hour.
+    public const string UpdateCheckSeconds = "updateCheckSeconds";
     public const string SettingsTab = "settingsTab";
     public const string SwipeBetweenProjects = "swipeBetweenProjects";
     public const string ThemeTint = "themeTint";

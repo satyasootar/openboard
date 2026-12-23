@@ -52,25 +52,116 @@ public class UpdaterTests
     }
 
     [Fact]
-    public void UpdateChecksRunOnceADayUnlessTurnedOff()
+    public void UpdateChecksRunAtLaunchAndEveryHourUnlessTurnedOff()
     {
         var settings = AppSettings.InMemory();
         var start = new DateTime(2026, 1, 1, 9, 0, 0);
         try
         {
             Day.Now = () => start;
-            Assert.True(Updater.IsDue(settings));
+            var schedule = new UpdateSchedule(settings, isTest: false);
+            // A few seconds after the window is up, at every launch: no once-a-day limit.
+            Assert.False(schedule.IsDue);
+            Day.Now = () => start.AddSeconds(5);
+            Assert.True(schedule.IsDue);
+            // A check a moment ago doesn't hold back the next launch.
             Updater.MarkChecked(settings);
-            Assert.False(Updater.IsDue(settings));
-            Day.Now = () => start.AddHours(25);
-            Assert.True(Updater.IsDue(settings));
+            var openedAgain = new UpdateSchedule(settings, isTest: false);
+            Day.Now = () => start.AddSeconds(10);
+            Assert.True(openedAgain.IsAutomatic && openedAgain.IsDue);
+            // After a check (whatever came of it), the next look is an hour away.
+            schedule.Wait();
+            Assert.False(schedule.IsDue);
+            Day.Now = () => start.AddMinutes(59);
+            Assert.False(schedule.IsDue);
+            Day.Now = () => start.AddMinutes(61);
+            Assert.True(schedule.IsDue);
+            // Later, 30 minutes after that check was due: an hour from then, not from the last check.
+            schedule.Wait();
+            Day.Now = () => start.AddMinutes(91);
+            schedule.Wait();
+            Day.Now = () => start.AddMinutes(130);
+            Assert.False(schedule.IsDue);
+            Day.Now = () => start.AddMinutes(151);
+            Assert.True(schedule.IsDue);
+            Assert.True(schedule.Shows(asked: false));
+
+            // The setting turns the launch and hourly checks off, and back on.
             settings.Set(SettingKey.CheckForUpdates, false);
-            Assert.False(Updater.IsDue(settings));
+            Assert.False(schedule.IsDue);
+            Assert.False(new UpdateSchedule(settings, isTest: false).IsAutomatic);
+            settings.Set(SettingKey.CheckForUpdates, true);
+            Assert.True(schedule.IsDue);
+
+            // Don't show again: nothing by itself for the rest of the session, the hourly look
+            // included; a check the user asks for still shows. The next launch starts fresh.
+            schedule.HideUntilRestart();
+            Day.Now = () => start.AddDays(2);
+            Assert.False(schedule.IsDue);
+            Assert.False(schedule.Shows(asked: false));
+            Assert.True(schedule.Shows(asked: true));
+            var relaunched = new UpdateSchedule(settings, isTest: false);
+            Day.Now = () => start.AddDays(2).AddSeconds(5);
+            Assert.True(relaunched.IsDue && relaunched.Shows(asked: false));
+
+            // Never in a test run, unless it sets its own interval.
+            Assert.False(new UpdateSchedule(settings, isTest: true).IsAutomatic);
+            settings.Set(SettingKey.UpdateCheckSeconds, 20.0);
+            var tested = new UpdateSchedule(settings, isTest: true);
+            Assert.True(tested.IsAutomatic);
+            Assert.Equal(TimeSpan.FromSeconds(20), tested.Every);
+            tested.Wait();
+            Assert.False(tested.IsDue);
+            Day.Now = () => start.AddDays(2).AddSeconds(26);
+            Assert.True(tested.IsDue);
         }
         finally
         {
             Day.Now = () => DateTime.Now;
         }
+    }
+
+    [Fact]
+    public void ToastsShowOneAtATimeAndWaitForDialogs()
+    {
+        var toasts = new ToastQueue();
+        var changes = 0;
+        toasts.Changed += () => changes++;
+        var closed = 0;
+        var update = new Toast { Id = "update-available", Title = "OpenBoard 9.0.0 is available", WaitsForDialogs = true, Closed = () => closed++ };
+        toasts.Show(update);
+        toasts.Show(new Toast { Id = "copied", Title = "Copied" });
+        toasts.Show(new Toast { Id = "saved", Title = "Export saved" });
+        Assert.Same(update, toasts.Current);
+        Assert.Equal((2, 3), (toasts.Waiting, changes));
+
+        // An update toast waits while a dialog is open; other toasts don't.
+        Assert.Null(toasts.Visible(dialogOpen: true));
+        Assert.Same(update, toasts.Visible(dialogOpen: false));
+
+        // The same id takes the place of what shows (the offer turns into progress) or waits.
+        var progress = new Toast { Id = "update-available", Title = "Downloading OpenBoard 9.0.0…", Stays = TimeSpan.Zero, Progress = 0 };
+        toasts.Show(progress);
+        Assert.Same(progress, toasts.Current);
+        var reported = 0;
+        progress.ProgressChanged += () => reported++;
+        progress.Progress = 0.5;
+        Assert.Equal((1, 0.5), (reported, progress.Progress));
+        toasts.Show(new Toast { Id = "saved", Title = "Export saved again" });
+        Assert.Equal(2, toasts.Waiting);
+
+        // Gone: the next one waiting shows, in the order they were asked for.
+        toasts.Dismiss("update-available");
+        Assert.Equal("copied", toasts.Current?.Id);
+        Assert.Same(toasts.Current, toasts.Visible(dialogOpen: true));
+        toasts.Dismiss("saved");
+        Assert.Equal(("copied", 0), (toasts.Current?.Id, toasts.Waiting));
+        toasts.Dismiss("copied");
+        Assert.Null(toasts.Current);
+        var before = changes;
+        toasts.Dismiss("nothing");
+        Assert.Equal(before, changes);
+        Assert.Equal(0, closed);
     }
 
     private sealed class Serves(byte[] body) : HttpMessageHandler
@@ -151,7 +242,7 @@ public class UpdaterTests
 
             using var app = Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -Command Start-Sleep -Seconds 2")
             { UseShellExecute = false, CreateNoWindow = true })!;
-            var script = Updater.InstallScript(from, to + Path.DirectorySeparatorChar, app.Id);
+            var script = Updater.InstallScript(from, to + Path.DirectorySeparatorChar, app);
             var start = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
             foreach (var argument in new[] { "-NoProfile", "-Command", script }) start.ArgumentList.Add(argument);
             using var installer = Process.Start(start)!;
@@ -163,6 +254,17 @@ public class UpdaterTests
             Assert.Equal("new command", File.ReadAllText(Path.Combine(to, "bin", "openboard.exe")));
             Assert.Equal("not the app's", File.ReadAllText(Path.Combine(to, "mine.txt")));
             Assert.Contains("OpenBoard.exe", File.ReadAllText(Path.Combine(root, "update.log")));
+
+            // An app that is already gone, its id maybe handed to another process by now (here: this
+            // test's own id with a start time that isn't its own): the script doesn't wait for it.
+            using var stranger = Process.GetCurrentProcess();
+            var wait = Updater.InstallScript(from, to, stranger).Split("; ")[0]
+                .Replace(stranger.StartTime.ToFileTimeUtc().ToString(), app.StartTime.ToFileTimeUtc().ToString());
+            Assert.Contains($"-Id {stranger.Id} ", wait);
+            var waiting = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var argument in new[] { "-NoProfile", "-Command", wait }) waiting.ArgumentList.Add(argument);
+            using var waiter = Process.Start(waiting)!;
+            Assert.True(waiter.WaitForExit(60_000));
         }
         finally
         {

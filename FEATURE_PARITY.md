@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (130 feature rows; a cell's first
+Counts generated mechanically from the tables below (131 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 13 | 15 | 130 |
-| Windows | 83 | 28 | 19 | 130 |
-| Linux | 32 | 50 | 48 | 130 |
+| macOS | 102 | 13 | 16 | 131 |
+| Windows | 84 | 28 | 19 | 131 |
+| Linux | 32 | 50 | 49 | 131 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -246,7 +246,8 @@ Headline gaps:
 | MCP server (`openboard mcp`) | ✅ same binary | ✅ `bin\openboard.exe mcp`; Settings buttons copy Windows + WSL commands | ✅ same binary |
 | Sync feed `changes` / `apply` / `batch` | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI |
 | Install `openboard` on PATH from inside the app | ❌ `mac/build.sh` links `~/.local/bin/openboard` on local builds; DMG installs get none | ✅ Settings toggle edits user PATH | ❌ `install.sh` copies it to `~/.local/bin` (PATH not edited) |
-| App updates | ◐ OpenBoard › Check for Updates… and a daily check at launch (Settings › General); installs from `OpenBoard.dmg` after checking its SHA-256, but this repository's releases carry a DMG only when `MAC_RELEASE` is set; no progress or cancel | ✅ Help › Check for Updates…, a daily check at launch (Settings › General); downloads the zip from GitHub releases, checks its SHA-256, replaces the app folder and restarts | ✅ Settings › Updates and Ctrl K, a daily check at launch; downloads the archive, checks its SHA-256, replaces its own binary and restarts (release builds on x86-64; no progress or cancel) |
+| App updates | ◐ OpenBoard › Check for Updates… and a daily check at launch (Settings › General); installs from `OpenBoard.dmg` after checking its SHA-256, but this repository's releases carry a DMG only when `MAC_RELEASE` is set; no progress or cancel | ✅ Help › Check for Updates…, a check at every launch and every hour while open (Settings › General); downloads the zip from GitHub releases, checks its SHA-256, replaces the app folder and restarts; progress and cancel | ✅ Settings › Updates and Ctrl K, a daily check at launch; downloads the archive, checks its SHA-256, replaces its own binary and restarts (release builds on x86-64; no progress or cancel) |
+| Toasts: an update is offered in a corner of the window, not a dialog (Install and Restart, Later for an hour, Don't show again until the next launch; progress and errors in the same toast) | ❌ alerts | ✅ `ToastHost`: bottom right, one at a time, 15 s (5 s for "up to date"), waits while a dialog is open, F6 and Esc, read by Narrator | ❌ a dialog |
 
 ## Appendix A — Core capabilities with no (or CLI-only) GUI surface
 

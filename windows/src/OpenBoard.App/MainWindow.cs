@@ -86,6 +86,8 @@ public sealed class MainWindow : Window
     private string? shownProjectId;
     private bool shownInspector;
     private SettingsWindow? settingsWindow;
+    private ToastHost? toasts;
+    private UpdateSchedule updates = null!;
 
     public MainWindow(AppModel model, Launch launch)
     {
@@ -139,9 +141,12 @@ public sealed class MainWindow : Window
         backups.Tick += (_, _) => RunBackup();
         backups.Start();
         if (!launch.IsTest) RunBackup();
-        // ponytail: looks at launch only; an app left open for weeks finds its update at the next start
-        // or from Help. Check on the backups timer too if that isn't enough.
-        if (!launch.IsTest && Updater.IsDue(Settings)) _ = CheckForUpdates(quiet: true);
+        // A few seconds after the window is up, then every hour while it stays open (`UpdateSchedule`).
+        updates = new UpdateSchedule(Settings, launch.IsTest);
+        poll.Tick += (_, _) =>
+        {
+            if (updates.IsDue) _ = CheckForUpdates(quiet: true);
+        };
         Closed += (_, _) =>
         {
             SaveBounds();
@@ -327,6 +332,9 @@ public sealed class MainWindow : Window
         Root.Children.Add(body);
         Grid.SetRowSpan(Overlay, 2);
         Root.Children.Add(Overlay);
+        toasts = new ToastHost(this, () => presenter.IsOpen || Model.OpenPresentation is not null);
+        Grid.SetRowSpan(toasts.Element, 2);
+        Root.Children.Add(toasts.Element);
         SyncShortcuts();
         Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => UpdateProjectScrollSurface(ShiftIsDown())), true);
         Root.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, _) => UpdateProjectScrollSurface(ShiftIsDown())), true);
@@ -758,6 +766,7 @@ public sealed class MainWindow : Window
         Root.RequestedTheme = theme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
         Root.RequestedTheme = theme;
         RenderNow();
+        toasts?.Restyle();
     }
 
 
@@ -819,7 +828,8 @@ public sealed class MainWindow : Window
     private static readonly HttpClient UpdateHttp = new();
     private bool isCheckingForUpdates;
 
-    /// Looks for a newer release and offers to install it. Quiet (the launch check) says nothing unless there is one.
+    /// Looks for a newer release and offers it in a toast. Quiet (the launch and hourly checks) says
+    /// nothing unless there is one; a check from Help also says "up to date" or why it failed.
     public async Task CheckForUpdates(bool quiet)
     {
         if (isCheckingForUpdates) return;
@@ -827,6 +837,8 @@ public sealed class MainWindow : Window
         try
         {
             var current = typeof(MainWindow).Assembly.GetName().Version ?? new Version(0, 0, 0);
+            // Whatever comes of it, the next look by itself is an hour away: a failed one is tried again then.
+            updates.Wait();
             AppUpdate? update;
             try
             {
@@ -834,25 +846,16 @@ public sealed class MainWindow : Window
             }
             catch (Exception error) when (error is HttpRequestException or TaskCanceledException or IOException or System.Text.Json.JsonException)
             {
-                if (!quiet) await presenter.Alert("Couldn't check for updates", error.Message);
+                if (!quiet) Model.Toasts.Show(new Toast { Id = "update-check-failed", Title = "Couldn't check for updates", Text = error.Message, Stays = TimeSpan.FromSeconds(8) });
                 return;
             }
             Updater.MarkChecked(Settings);
             if (update is null)
             {
-                if (!quiet) await presenter.Alert("OpenBoard is up to date", $"Version {current.ToString(3)} is the newest version.");
+                if (!quiet) Model.Toasts.Show(new Toast { Id = "update-current", Title = $"OpenBoard is up to date ({current.ToString(3)})" });
                 return;
             }
-            var canInstall = Updater.CanWrite(AppContext.BaseDirectory);
-            var dialog = Dialogs.Confirmation($"OpenBoard {update.Version.ToString(3)} is available",
-                canInstall
-                    ? $"You have version {current.ToString(3)}. OpenBoard will download the new version, close, and start again. Your data stays where it is."
-                    : $"You have version {current.ToString(3)}. OpenBoard can't write to its own folder, so download the new version and replace the app. Your data stays where it is.",
-                canInstall ? "Install and Restart" : "Open Download Page", destructive: false).Id("update-available");
-            dialog.CloseButtonText = "Later";
-            if (await presenter.ShowDialog(dialog) != ContentDialogResult.Primary) return;
-            if (canInstall) await InstallUpdate(update);
-            else _ = Launcher.LaunchUriAsync(new Uri(update.PageUrl));
+            if (updates.Shows(asked: !quiet)) OfferUpdate(update, current);
         }
         finally
         {
@@ -860,42 +863,106 @@ public sealed class MainWindow : Window
         }
     }
 
-    private async Task InstallUpdate(AppUpdate update)
+    private const string UpdateToast = "update-available";
+
+    private void OfferUpdate(AppUpdate update, Version current)
     {
-        var bar = new ProgressBar { Minimum = 0, Maximum = 1, MinWidth = 320 };
-        var dialog = new ContentDialog
+        var canInstall = Updater.CanWrite(AppContext.BaseDirectory);
+        // Later: gone for an hour, counted from now.
+        void Later()
         {
-            Title = $"Downloading OpenBoard {update.Version.ToString(3)}…",
-            Content = bar,
-            CloseButtonText = "Cancel",
-        }.Id("update-progress");
-        using var cancel = new CancellationTokenSource();
-        var folder = Path.Combine(Path.GetTempPath(), "OpenBoard-update");
-        var shown = presenter.ShowDialog(dialog);
-        var install = Task.Run(async () =>
+            updates.Wait();
+            Model.Toasts.Dismiss(UpdateToast);
+        }
+        Model.Toasts.Show(new Toast
         {
-            // What the last update left behind.
-            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
-            var zip = await Updater.Download(update, folder, UpdateHttp, new Progress<double>(value =>
-                DispatcherQueue.TryEnqueue(() => bar.Value = value)), cancel.Token);
-            return Updater.Unpack(zip);
+            Id = UpdateToast,
+            Title = $"OpenBoard {update.Version.ToString(3)} is available",
+            Text = canInstall
+                ? $"You have {current.ToString(3)}. Your data stays where it is."
+                : $"You have {current.ToString(3)}. OpenBoard can't write to its own folder, so download the new version and replace the app. Your data stays where it is.",
+            Buttons =
+            [
+                canInstall
+                    ? new ToastButton("Install and Restart", "update-install", () => _ = InstallUpdate(update, current), Accent: true)
+                    : new ToastButton("Open Download Page", "update-install", () =>
+                    {
+                        _ = Launcher.LaunchUriAsync(new Uri(update.PageUrl));
+                        Later();
+                    }, Accent: true),
+                new ToastButton("Later", "update-later", Later),
+            ],
+            Quiet = new ToastButton("Don't show again", "update-hide", () =>
+            {
+                updates.HideUntilRestart();
+                Model.Toasts.Dismiss(UpdateToast);
+            }),
+            Stays = TimeSpan.FromSeconds(15),
+            // Its x and Esc are Later; running out of time leaves the next hourly look to bring it back.
+            Closed = () => updates.Wait(),
+            WaitsForDialogs = true,
         });
-        if (await Task.WhenAny(shown, install) == shown) cancel.Cancel();
+    }
+
+    /// The update toast turns into the download's progress, then the app closes, updates, and opens
+    /// again. A failure stays in the toast with Try Again.
+    private async Task InstallUpdate(AppUpdate update, Version current)
+    {
+        // Text still being typed in the task panel is saved before anything else.
+        taskPanel.FlushPending();
+        using var cancel = new CancellationTokenSource();
+        var version = update.Version.ToString(3);
+        var progress = new Toast
+        {
+            Id = UpdateToast,
+            Title = $"Downloading OpenBoard {version}…",
+            Buttons = [new ToastButton("Cancel", "update-cancel", cancel.Cancel)],
+            Stays = TimeSpan.Zero,
+            Closed = cancel.Cancel,
+            Progress = 0,
+        };
+        Model.Toasts.Show(progress);
+        var folder = Path.Combine(Path.GetTempPath(), "OpenBoard-update");
         try
         {
-            var unpacked = await install;
+            var unpacked = await Task.Run(async () =>
+            {
+                // What the last update left behind.
+                if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+                var zip = await Updater.Download(update, folder, UpdateHttp, new Progress<double>(value =>
+                    DispatcherQueue.TryEnqueue(() => progress.Progress = value)), cancel.Token);
+                return Updater.Unpack(zip);
+            });
             if (cancel.IsCancellationRequested) return;
+            Model.Toasts.Show(new Toast { Id = UpdateToast, Title = "Restarting…", Text = $"OpenBoard {version} is ready.", Stays = TimeSpan.Zero });
+            taskPanel.FlushPending();
             Updater.StartInstall(unpacked, AppContext.BaseDirectory);
             Close();
         }
         catch (OperationCanceledException)
         {
+            // Cancel: back to the offer, which can be answered or left to go.
+            OfferUpdate(update, current);
         }
         catch (Exception error) when (error is HttpRequestException or IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            dialog.Hide();
-            await shown;
-            await presenter.Alert("The update couldn't be installed", error.Message);
+            Model.Toasts.Show(new Toast
+            {
+                Id = UpdateToast,
+                Title = "The update couldn't be installed",
+                Text = error.Message,
+                Buttons =
+                [
+                    new ToastButton("Try Again", "update-retry", () => _ = InstallUpdate(update, current), Accent: true),
+                    new ToastButton("Later", "update-later", () =>
+                    {
+                        updates.Wait();
+                        Model.Toasts.Dismiss(UpdateToast);
+                    }),
+                ],
+                Stays = TimeSpan.Zero,
+                Closed = () => updates.Wait(),
+            });
         }
     }
 

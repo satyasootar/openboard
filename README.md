@@ -60,9 +60,11 @@ Download `OpenBoard-windows-x64.zip` (or `-arm64`) from
 `OpenBoard.exe`. It needs Windows 10 version 2004 or later (Windows 11 for Mica).
 The archive includes the .NET and Windows App SDK runtimes; no separate redistributable is needed.
 `bin\openboard.exe` is the agent command.
-OpenBoard looks for a new version when it starts, at most once a day, and from Help › Check for
-Updates…; it downloads the new zip, checks it, replaces its own folder, and starts again. Your data
-isn't touched. Settings › General turns the daily check off.
+OpenBoard looks for a new version when it starts, every hour while it stays open, and from Help ›
+Check for Updates…; a new version shows as a small toast in the corner of the window (Install and
+Restart, Later, or Don't show again until the next start). It downloads the new zip, checks it,
+replaces its own folder, and starts again. Your data isn't touched. Settings › General turns the
+automatic checks off.
 Settings › General › “Add openboard to PATH” makes it available in every terminal. Data lives in
 `%APPDATA%\OpenBoard\OpenBoard.sqlite`, in the same format on every platform.
 

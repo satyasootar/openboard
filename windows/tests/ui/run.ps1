@@ -690,22 +690,56 @@ foreach ($theme in @('light', 'dark')) {
                 @{ name = 'OpenBoard-windows-arm64.zip'; browser_download_url = "$files/OpenBoard-windows-arm64.zip" }) } |
                 ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $env:APP_UPDATE_FEED -Encoding utf8
         }
+        # The answer is a toast in the corner of the window, never a dialog: nothing is dimmed, and the
+        # page behind it still takes clicks.
+        function Check { Invoke-Ui 'menu-help'; Invoke-Ui 'command-check-updates' }
         Publish 'v99.0.0'
-        Invoke-Ui 'menu-help'
-        Invoke-Ui 'command-check-updates'
+        Check
         Wait 'update-available'
         Ui wait-for 'OpenBoard 99.0.0 is available' --type Text --timeout 10000 | Out-Null
+        Wait 'update-install'
         Ui wait-for 'Install and Restart' --type Button --timeout 10000 | Out-Null
-        Shot 'update-available' -Screen
-        Invoke-Ui 'Later' --type Button
+        Wait 'update-later'
+        Wait 'update-hide'
+        Wait 'toast-close'
+        Shot 'update-toast' -Screen
+        # A dialog over the window: the update toast waits, and comes back when it closes.
+        Keys 'ctrl+k'
+        Wait 'search-palette'
         Gone 'update-available'
-        # Not newer than any build: CI builds are 0.0.0.
+        Keys 'esc'
+        Gone 'search-palette'
+        Wait 'update-available'
+        Invoke-Ui 'update-later'
+        Gone 'update-available'
+        # Asked for again from Help, it shows again; its x is Later too.
+        Check
+        Wait 'update-available'
+        Invoke-Ui 'toast-close'
+        Gone 'update-available'
+        # Don't show again hides what the app finds by itself until the next launch; Help still answers.
+        Check
+        Wait 'update-available'
+        Invoke-Ui 'update-hide'
+        Gone 'update-available'
+        Check
+        Wait 'update-available'
+        Invoke-Ui 'update-later'
+        Gone 'update-available'
+        # Not newer than any build: CI builds are 0.0.0. The toast says so and goes by itself (5 s).
         Publish 'v0.0.0'
-        Invoke-Ui 'menu-help'
-        Invoke-Ui 'command-check-updates'
+        Check
+        Wait 'update-current'
         Ui wait-for 'OpenBoard is up to date' --type Text --timeout 10000 | Out-Null
-        Invoke-Ui 'OK' --type Button
-        Ui wait-for 'OpenBoard is up to date' --type Text --gone --timeout 10000 | Out-Null
+        Shot 'update-current' -Screen
+        Gone 'update-current' 15000
+        # No answer to read: the reason, in a toast.
+        Remove-Item -LiteralPath $env:APP_UPDATE_FEED
+        Check
+        Wait 'update-check-failed'
+        Invoke-Ui 'toast-close'
+        Gone 'update-check-failed'
+        Publish 'v0.0.0'
     }
 
     Step 'settings window' {
