@@ -690,6 +690,42 @@ public class GanttTests
     }
 
     [Fact]
+    public void ATitleInsideABarShowsWholeOrNotAtAll()
+    {
+        // A three-day bar at the Week scale is 128 px; with 14 px of padding a title of 113 px fits, with a pixel to spare.
+        Assert.Equal(0, Gantt.TitleRoom(113, 128));
+        Assert.Equal(0, Gantt.TitleRoom(112.4, 128));
+        Assert.True(Gantt.TitleRoom(113.2, 128) < 0);
+        Assert.Equal(53, Gantt.TitleRoom(60, 128));
+        // The bar starts at 100. Not scrolled into, the title sits at the bar's start.
+        Assert.Equal(0, Gantt.TitleShift(100, 53, 0));
+        Assert.Equal(0, Gantt.TitleShift(100, 53, 100));
+        // Scrolled through the left edge, the title follows the edge while the rest of the bar has room for it.
+        Assert.Equal(30, Gantt.TitleShift(100, 53, 130));
+        Assert.Equal(53, Gantt.TitleShift(100, 53, 153));
+        // Then it goes: no "3 da..." at the edge.
+        Assert.Null(Gantt.TitleShift(100, 53, 153.5));
+        Assert.Null(Gantt.TitleShift(100, 53, 400));
+        // A title that just fits has nowhere to go: any cut of its bar hides it.
+        Assert.Equal(0, Gantt.TitleShift(100, 0, 100));
+        Assert.Null(Gantt.TitleShift(100, 0, 101));
+    }
+
+    [Fact]
+    public void AHeaderCellsTextShowsWholeOrNotAtAll()
+    {
+        // A week of the Month scale is 56 px, 48 inside: "W27" (20 px) and the day (7 px) fit with their gap.
+        Assert.True(Gantt.CellTextFits(20, 7, 48));
+        Assert.True(Gantt.CellTextFits(20, 7, 31));
+        // The last week, four days wide (32 px, 24 inside): the day alone, no "W...".
+        Assert.False(Gantt.CellTextFits(20, 7, 24));
+        Assert.False(Gantt.CellTextFits(20.2, 7, 31));
+        // A month of the Quarter scale has no note, so no gap is kept for one.
+        Assert.True(Gantt.CellTextFits(20, 0, 20));
+        Assert.False(Gantt.CellTextFits(20, 0, 19));
+    }
+
+    [Fact]
     public void EveryLineIconIsAnOutlineOnItsGrid()
     {
         var icons = Enum.GetValues<LineIcon>();

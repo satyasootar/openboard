@@ -161,8 +161,13 @@ public sealed partial class ProjectView
                 text.Opacity = whole ? 1 : 0;
                 if (whole && follows) Canvas.SetLeft(text, at);
             }
+            // A title inside a bar follows the edge too, and goes when the part of its bar in view is too narrow for it.
             foreach (var (text, left, room) in insideTitles)
-                text.Margin = new Thickness(Math.Clamp(scrolledTo - left, 0, room), 0, 0, 0);
+            {
+                var shift = Gantt.TitleShift(left, room, scrolledTo);
+                text.Opacity = shift is null ? 0 : 1;
+                if (shift is { } by) text.Margin = new Thickness(by, 0, 0, 0);
+            }
         }
         foreach (var cell in header.Cells)
         {
@@ -179,7 +184,12 @@ public sealed partial class ProjectView
                     Child = Ui.Text(cell.Note, 11, FontWeights.SemiBold, Ui.OnAccent),
                 }
                 : Ui.Text(cell.Note, 11, FontWeights.SemiBold, Ui.TextSecondary);
-            var line = Ui.Columns("*,auto", Ui.Text(cell.Text, 11, null, Ui.TextTertiary), note);
+            // The cell's text whole or not at all: the last week of a Month timeline can be a few days wide.
+            var text = Ui.Text(cell.Text, 11, null, Ui.TextTertiary);
+            text.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            note.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (note.DesiredSize.Width > w - 8) continue;
+            var line = Ui.Columns("*,auto", Gantt.CellTextFits(text.DesiredSize.Width, note.DesiredSize.Width, w - 8) ? text : null, note);
             line.Width = w - 8;
             Place(time, line, x + 4, 24);
         }
@@ -238,7 +248,8 @@ public sealed partial class ProjectView
                 var barWidth = Math.Max(length * dayWidth - 4, 8);
                 var inside = Ui.Text(task.Title, 12, FontWeights.Medium, Ui.Solid(Ui.ContrastInk(color)));
                 inside.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-                var fits = inside.DesiredSize.Width + 14 <= barWidth;
+                var titleRoom = Gantt.TitleRoom(inside.DesiredSize.Width, barWidth);
+                var fits = titleRoom >= 0;
                 var shape = new Border
                 {
                     Width = barWidth,
@@ -253,7 +264,7 @@ public sealed partial class ProjectView
                 var left = chart.Offset(bar.Start) * dayWidth + 2;
                 Place(time, shape, left, y + (GanttRowHeight - 22) / 2);
                 TextBlock? beside = null;
-                if (fits) insideTitles.Add((inside, left, barWidth - 14 - inside.DesiredSize.Width));
+                if (fits) insideTitles.Add((inside, left, titleRoom));
                 else Place(time, beside = Ui.Text(task.Title, 12, null, Ui.TextSecondary), left + barWidth + 8, y + 8);
 
                 var arrow = new Button

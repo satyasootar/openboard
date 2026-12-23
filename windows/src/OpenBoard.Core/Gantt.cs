@@ -130,6 +130,28 @@ public static class Gantt
     public static int DaysToDraw(int chartDays, double left, double room, double dayWidth) =>
         Math.Max(chartDays, (int)Math.Ceiling((left + room) / dayWidth));
 
+    /// The room the title inside a bar has to move in: the bar's width less the title's and the
+    /// 7 px of padding at each end, and a pixel to spare, since the padding takes whole pixels at
+    /// 125 % and a title that fit to the pixel lost its last letters to an ellipsis. Under 0, the
+    /// title doesn't fit in the bar and goes beside it.
+    public static double TitleRoom(double titleWidth, double barWidth) => barWidth - 15 - Math.Ceiling(titleWidth);
+
+    /// How far the title inside a bar moves right, so it stays in view while its bar is scrolled
+    /// through the timeline's left edge at `scrolledTo`. Nothing when what is left of the bar in
+    /// view is too narrow for the whole title (`room` is `TitleRoom`): a title shows whole or not
+    /// at all, never as a piece at the edge (OB-33).
+    public static double? TitleShift(double barLeft, double room, double scrolledTo)
+    {
+        var shift = Math.Max(0, scrolledTo - barLeft);
+        return shift <= room ? shift : null;
+    }
+
+    /// Whether a header cell's text ("W27", "Dec", a day's letter) shows whole in a cell `room`
+    /// wide, beside the cell's note (the day's number) when it has one, with 4 px between them.
+    /// The note stays; a text that doesn't fit is left out, not cut to "W..." (OB-33).
+    public static bool CellTextFits(double textWidth, double noteWidth, double room) =>
+        Math.Ceiling(textWidth) + (noteWidth > 0 ? Math.Ceiling(noteWidth) + 4 : 0) <= room;
+
     /// Where a bar is against the part of the timeline in view: -1 off to the left, 1 off to the
     /// right, 0 when any of it shows. The arrow on a row points that way and goes at 0.
     public static int OutOfView(double left, double width, double offset, double viewport) =>
