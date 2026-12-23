@@ -143,7 +143,7 @@ foreach ($theme in @('light', 'dark')) {
 
     try {
         Wait 'home-greeting' 30000
-        Ui wait-for 'Overdue' --type Text --timeout 10000 | Out-Null
+        Wait 'home-deadlines'
         Wait 'home-task-WEB-4'
         $process.Refresh()
         if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
@@ -157,6 +157,44 @@ foreach ($theme in @('light', 'dark')) {
         if (Test-Path $log) { Get-Content $log -Tail 30 | Write-Host }
         Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
         throw
+    }
+
+    Step 'home shows where every project stands' {
+        foreach ($id in 'home-new-task', 'home-new-project', 'home-count-open', 'home-count-in-progress', 'home-count-due-week',
+                'home-count-overdue', 'home-count-done-week', 'home-deadlines', 'home-in-progress', 'home-recent', 'home-done',
+                'home-projects', 'home-up-next', 'home-project-WEB', 'home-project-READ', 'home-doing-WEB-7', 'home-next-WEB-4') {
+            Wait $id
+        }
+        # The numbers are the command's counts: every open item, those in an In Progress lane, and
+        # the one seeded item that is overdue.
+        $items = @(Agent projects | ForEach-Object { Agent tasks $_.key })
+        $doing = @($items | Where-Object status -eq 'doing').Count
+        $expected = @{ 'home-count-open' = "Open: $($items.Count)"; 'home-count-in-progress' = "In progress: $doing"; 'home-count-overdue' = 'Overdue: 1' }
+        foreach ($id in $expected.Keys) {
+            $shown = (Ui get-property $id --property Name | Out-String).Trim()
+            if ($shown -notmatch [regex]::Escape($expected[$id])) { throw "$id shows '$shown', expected '$($expected[$id])'" }
+        }
+        # What an agent adds is on top of Recent within a second, and gone again once it is deleted.
+        $made = Agent add READ 'Home sees this at once'
+        try {
+            Wait "home-recent-$($made.id)"
+        } finally {
+            Agent delete $made.id --yes | Out-Null
+        }
+        Gone "home-recent-$($made.id)"
+        Shot 'home-dashboard'
+        # A row opens its item in its project with the task panel showing; Ctrl 0 comes back.
+        Invoke-Ui 'home-next-WEB-4'
+        Wait 'task-panel'
+        Ui wait-for 'panel-id' --value 'WEB-4' --timeout 10000 | Out-Null
+        Keys 'esc'
+        Keys 'ctrl+0'
+        Wait 'home-greeting'
+        # A project tile opens the project's Work Items.
+        Invoke-Ui 'home-project-READ'
+        Wait 'board'
+        Keys 'ctrl+0'
+        Wait 'home-greeting'
     }
 
     Step 'project overview' {

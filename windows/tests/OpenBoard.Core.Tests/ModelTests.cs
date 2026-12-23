@@ -28,6 +28,55 @@ public class ModelTests
     }
 
     [Fact]
+    public void HomeShowsWhereEveryProjectStandsFromOneCall()
+    {
+        using var temp = new TempStore(seeded: true);
+        var model = temp.Model();
+        model.Destination = Destination.Home;
+        var home = model.Home;
+
+        // The numbers are counts anyone can make from the work items.
+        var open = model.Tasks.Count(task => task.Status != TaskStatus.Done);
+        Assert.Equal(open, home.Counts.Open);
+        Assert.Equal(model.Tasks.Count(task => task.Status == TaskStatus.Doing), home.Counts.InProgress);
+        Assert.Equal(home.Counts.InProgress, home.InProgress.Count);
+        Assert.Equal(model.Projects.Select(project => project.Id), home.Projects.Select(project => project.ProjectId));
+        Assert.Equal(open, home.Projects.Sum(project => project.Open));
+        Assert.Equal(home.Deadlines.Count(deadline => deadline.Group == DeadlineGroup.Overdue), home.Counts.Overdue);
+
+        // The seeded store has one item due two days ago, one today, one tomorrow.
+        string Due(DeadlineGroup group) => Assert.Single(home.Deadlines, deadline => deadline.Group == group).Task.Title;
+        Assert.Equal("Fix the HTTPS redirect loop", Due(DeadlineGroup.Overdue));
+        Assert.Equal("Write the About page", Due(DeadlineGroup.Today));
+        Assert.Equal("Notes on “Deep Work”", Due(DeadlineGroup.Tomorrow));
+        Assert.Equal(DeadlineGroup.Overdue, home.Deadlines[0].Group);
+        // In progress names the lane, which need not be called In Progress.
+        Assert.Contains(home.InProgress, item => item.Lane == "Review" && item.Task.Title == "Contact page copy");
+        // Up next is the urgent To Do item, as `openboard next` picks it.
+        var website = home.Projects[0];
+        Assert.Equal("Fix the HTTPS redirect loop", website.UpNext?.Title);
+        Assert.Equal(Day.DaysFromToday(-2), website.NextDue);
+        Assert.True(website.ChangedAt > 0);
+        Assert.Equal(10, home.Recent.Count);
+        Assert.All(home.Recent, item => Assert.NotEqual("", item.Change));
+
+        // Kept between two draws; read again once the store has changed.
+        Assert.Same(home, model.Home);
+        var overdue = home.Deadlines[0].Task;
+        var done = temp.Store.Lanes(overdue.ProjectId).First(lane => lane.Status == TaskStatus.Done);
+        temp.Store.MoveTask(overdue.Id, done.Id, 0);
+        model.Reload();
+        var after = model.Home;
+        Assert.NotSame(home, after);
+        Assert.Equal(0, after.Counts.Overdue);
+        Assert.Equal(home.Counts.Open - 1, after.Counts.Open);
+        Assert.Equal(home.Counts.DoneThisWeek + 1, after.Counts.DoneThisWeek);
+        Assert.Equal(overdue.Id, after.Done[0].Id);
+        Assert.Equal((overdue.Id, $"moved to {done.Name}"), (after.Recent[0].Task.Id, after.Recent[0].Change));
+        Assert.NotEqual(overdue.Id, after.Projects[0].UpNext?.Id);
+    }
+
+    [Fact]
     public void OnlyOnePresentationIsOpen()
     {
         using var temp = new TempStore(seeded: true);

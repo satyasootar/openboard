@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (131 feature rows; a cell's first
+Counts generated mechanically from the tables below (132 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 13 | 16 | 131 |
-| Windows | 84 | 28 | 19 | 131 |
-| Linux | 32 | 50 | 49 | 131 |
+| macOS | 102 | 13 | 17 | 132 |
+| Windows | 85 | 28 | 19 | 132 |
+| Linux | 32 | 50 | 50 | 132 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -152,7 +152,8 @@ Headline gaps:
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
 | Home reachable from sidebar | ◐ no Home button; ⌘0, palette, or launch setting | ✅ Home nav item | ✅ Home tab |
-| Home blocks: overdue, due this week, in progress, projects grid | ◐ blocks exist; task rows and project tiles have no context menus | ✅ rows and tiles have context menus | ◐ blocks exist; rows/tiles have no context menus |
+| Home blocks: overdue, due this week, in progress, projects grid | ◐ blocks exist; task rows and project tiles have no context menus | ✅ in the dashboard below (Deadlines takes the place of Overdue and Due this week); rows and tiles have context menus | ◐ blocks exist; rows/tiles have no context menus |
+| Home as a dashboard of every project: numbers (open, in progress, due this week, overdue, done this week), Deadlines by date group, In progress with lane and agent, Recent work items with what changed, Recently done, project tiles with a bar by status, Up next; from the core's one `home` call | ❌ the four blocks above | ✅ `HomeView`; lists show 8 rows and Show all; one column under 1300 px, three from there | ❌ the four blocks above |
 | Overview page | ✅ stat tiles (incl. Overdue), progress, due-soon and completed cards, clickable label/module cards, Edit Project… | ◐ no stat tiles (progress card with open/in-progress captions); labels card has no per-label progress | ◐ display-only: progress + lane counts, nothing clickable |
 | Project description on the Overview (Markdown, edited in place) | ✅ Live Preview card; saved after a 2 s pause and on leaving the field | ✅ same editor as work item notes; saved after a 2 s pause and on leaving the field | ✅ saved on leaving the field |
 | Filters Type/Priority/Labels/Module | ✅ | ✅ | ✅ |

@@ -34,8 +34,9 @@ the screenshots of old items when they're no longer needed.
 sits along its bottom with the project's icon and key (Alt+1 to Alt+9, Ctrl+Alt+→).
 - **A theme per project**: up to three colors, a light or dark sidebar, intensity, and grain, with
 a built-in icon, any emoji, or your own PNG as its icon (Ctrl+Shift+T, Ctrl+Alt+I).
-- **Home** (Ctrl+0): what's overdue, due this week, and in progress across every project. Each
-project's Overview, Modules, and Labels show how much is done.
+- **Home** (Ctrl+0): where every project stands. Deadlines by date, what's in progress and who
+holds it, what changed last and what was finished, a tile per project, and the item to start next.
+Each project's Overview, Modules, and Labels show how much is done.
 - **Ctrl+K** searches every project (titles, ids, notes, labels, modules; words in any order, any
 language), finds settings, and runs commands.
 - **Archive** work items: off the board and out of search, history kept, back in a click.

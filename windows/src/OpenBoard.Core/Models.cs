@@ -174,6 +174,62 @@ public sealed record AgentProvider
     public string Name { get; set; } = "Agent";
 }
 
+/// <summary>Home's numbers and lists across every project, as the core's <c>home</c> call returns them.</summary>
+public sealed record HomeData
+{
+    public HomeCounts Counts { get; set; } = new();
+    public List<HomeDeadline> Deadlines { get; set; } = new();
+    public List<HomeInProgress> InProgress { get; set; } = new();
+    public List<HomeRecent> Recent { get; set; } = new();
+    public List<TaskItem> Done { get; set; } = new();
+    public List<HomeProject> Projects { get; set; } = new();
+}
+
+public sealed record HomeCounts
+{
+    public int Open { get; set; }
+    public int InProgress { get; set; }
+    public int DueThisWeek { get; set; }
+    public int Overdue { get; set; }
+    public int DoneThisWeek { get; set; }
+}
+
+public enum DeadlineGroup { Overdue, Today, Tomorrow, ThisWeek, NextWeek, Later }
+
+public sealed record HomeDeadline
+{
+    public DeadlineGroup Group { get; set; }
+    public TaskItem Task { get; set; } = new();
+}
+
+public sealed record HomeInProgress
+{
+    public TaskItem Task { get; set; } = new();
+    public string Lane { get; set; } = "";
+}
+
+public sealed record HomeRecent
+{
+    public TaskItem Task { get; set; } = new();
+    /// <summary>What the item's latest History entry did: "created", "moved to Testing".</summary>
+    public string Change { get; set; } = "";
+    public long At { get; set; }
+    public string Actor { get; set; } = "";
+}
+
+public sealed record HomeProject
+{
+    public string ProjectId { get; set; } = "";
+    public int Backlog { get; set; }
+    public int Todo { get; set; }
+    public int Doing { get; set; }
+    public int Done { get; set; }
+    public string? NextDue { get; set; }
+    public long ChangedAt { get; set; }
+    public TaskItem? UpNext { get; set; }
+    public int Open => Backlog + Todo + Doing;
+}
+
 /// <summary>An image on a work item, kept by the core in the folder beside the store.</summary>
 public sealed record Attachment
 {

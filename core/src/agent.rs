@@ -1597,14 +1597,6 @@ fn pick_next(store: &ProjectStore, args: &Args) -> Result<Option<(Context, TaskI
     let label_filter = args.text("label").filter(|text| !text.trim().is_empty());
     let module_filter = args.text("module").filter(|text| !text.trim().is_empty());
 
-    let priority_rank = |priority: Priority| match priority {
-        Priority::Urgent => 0_u8,
-        Priority::High => 1,
-        Priority::Medium => 2,
-        Priority::Low => 3,
-        _ => 4,
-    };
-
     type RankKey = (u8, u8, String, i64, i64);
     let mut best: Option<(RankKey, Context, TaskItem)> = None;
     for project in projects {
@@ -1646,9 +1638,8 @@ fn pick_next(store: &ProjectStore, args: &Args) -> Result<Option<(Context, TaskI
             {
                 continue;
             }
-            let due_missing = u8::from(task.due_date.is_none());
-            let due_key = task.due_date.clone().unwrap_or_default();
-            let key = (priority_rank(task.priority), due_missing, due_key, task.sort_order, task.created_at);
+            // The same order as Home's "Up next" (`home.rs`).
+            let key = crate::home::next_key(&task);
             if top.as_ref().is_none_or(|(top_key, _)| key < *top_key) {
                 top = Some((key, task));
             }

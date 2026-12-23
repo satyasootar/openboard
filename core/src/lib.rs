@@ -13,6 +13,7 @@ mod external_import;
 mod feed;
 pub mod ffi;
 mod git;
+mod home;
 mod model;
 pub mod provider;
 mod restore;
@@ -24,6 +25,7 @@ pub mod update;
 pub use attachments::Attachment;
 pub use error::CoreError;
 pub use git::{CommitDetails, GitCommit};
+pub use home::{DeadlineGroup, Home, HomeCounts, HomeDeadline, HomeInProgress, HomeProject, HomeRecent};
 pub use model::{
     AgentSession, Cycle, ItemLink, Lane, LinkKind, Module, NewProject, OutsideLink, Pin, PinKind, Priority, Project,
     TaskChange, TaskItem, TaskKind, TaskLabel, TaskStatus, ThemeMode,

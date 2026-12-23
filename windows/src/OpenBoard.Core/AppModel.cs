@@ -125,6 +125,7 @@ public sealed class AppModel : INotifyPropertyChanged
         Store = store;
         StorePath = storePath;
         Settings = settings;
+        Reloaded += () => home = null;
         Projects = Attempt(() => store.Projects(false)) ?? new List<Project>();
         IndexProjects();
         var last = settings.String(SettingKey.LastProjectId);
@@ -510,6 +511,26 @@ public sealed class AppModel : INotifyPropertyChanged
         seenDataVersion = version;
         Reload();
         return true;
+    }
+
+    private HomeData? home;
+    private string homeDay = "";
+
+    /// <summary>
+    /// What Home shows, from the core's one call. Kept until the store's data is loaded again
+    /// (<see cref="Reloaded"/>) or the day changes, so drawing Home again reads nothing.
+    /// </summary>
+    public HomeData Home
+    {
+        get
+        {
+            if (home is null || homeDay != Day.Today)
+            {
+                homeDay = Day.Today;
+                home = Attempt(() => Store.Home(homeDay, new DateTimeOffset(Day.Now().Date).ToUnixTimeMilliseconds())) ?? new HomeData();
+            }
+            return home;
+        }
     }
 
     public void Open(TaskItem task)

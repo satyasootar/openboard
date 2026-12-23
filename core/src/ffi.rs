@@ -220,6 +220,7 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         )),
         "archived_tasks" => to_json(store.archived_tasks(a.get("project_id")?)),
         "task_history" => to_json(store.task_history(a.get("task_id")?)),
+        "home" => to_json(store.home(a.get("today")?, a.get("today_started")?)),
         // Not a store call, but the apps ask here so one table decides whose mark an actor gets.
         "agent_provider" => Ok(json!(crate::provider::provider(&a.get::<String>("actor")?))),
         "attachments" => to_json(store.attachments(a.get("task_id")?)),
@@ -525,6 +526,25 @@ mod tests {
         );
         assert_eq!(ok(call(&store, "agent_provider", &json!({ "actor": "" })))["id"], "you");
         assert_eq!(ok(call(&store, "agent_provider", &json!({ "actor": "my-bot" })))["id"], "agent");
+    }
+
+    #[test]
+    fn home_is_one_call() {
+        let store = store();
+        let project = ok(call(&store, "create_project", &json!({ "name": "Website" })));
+        let lanes = ok(call(&store, "lanes", &json!({ "project_id": project["id"] })));
+        let task =
+            ok(call(&store, "create_task", &json!({ "lane_id": lanes[1]["id"], "title": "First", "at_top": false })));
+        let home = ok(call(&store, "home", &json!({ "today": "2026-12-23", "today_started": 0 })));
+        assert_eq!(home["counts"]["open"], 1);
+        assert_eq!(home["recent"][0]["task"]["id"], task["id"]);
+        assert_eq!(home["recent"][0]["change"], "created");
+        assert_eq!(home["projects"][0]["project_id"], project["id"]);
+        for list in ["deadlines", "in_progress", "done"] {
+            assert_eq!(home[list], json!([]), "{list}");
+        }
+        let refused = call(&store, "home", &json!({ "today": "soon", "today_started": 0 }));
+        assert_eq!(refused["error"]["kind"], "invalid_input");
     }
 
     #[test]
