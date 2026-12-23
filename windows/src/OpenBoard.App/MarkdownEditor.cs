@@ -360,7 +360,10 @@ public sealed class MarkdownEditor
             all.ParagraphFormat.SpaceAfter = 2 * Points;
             all.ParagraphFormat.ListType = MarkerType.None;
             all.ParagraphFormat.SetIndents(0, 0, 0);
-            var codeBackground = Ui.IsDark ? Ui.Argb(0x22, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x10, 0, 0, 0);
+            // Opaque grays: the rich edit control drops a color's alpha, so a faint black drew as
+            // solid black in the light theme and a faint white as nothing in the dark one. These
+            // are what the formatted view's shading comes to on the field's background.
+            var codeBackground = Ui.IsDark ? Ui.Argb(0xFF, 0x46, 0x46, 0x46) : Ui.Argb(0xFF, 0xEE, 0xEE, 0xEE);
             foreach (var line in result.Lines)
             {
                 var range = document.GetRange(line.Start, line.Start + line.Length);
