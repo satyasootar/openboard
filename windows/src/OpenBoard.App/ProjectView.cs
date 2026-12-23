@@ -44,6 +44,7 @@ public sealed partial class ProjectView
     };
     /// A long description is cut here with a fade and Show more; the card doesn't scroll (OB-43).
     private const double DescriptionFold = 320;
+    private const double DescriptionWidth = 900;
     private readonly ScrollViewer descriptionClip;
     private readonly Border descriptionFade = new() { Height = 64, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
     private readonly Button descriptionMore;
@@ -79,7 +80,9 @@ public sealed partial class ProjectView
         // Its toolbar stays above the fold: the text under it is what Show more cuts.
         description = new MarkdownEditor(shell, inputId: "overview-description-input", inputName: "Project description", detachedToolbar: true) { Placeholder = "Add a description…" };
         // A readable line length: on a wide window the card is wide, the text in it is not (OB-15).
-        description.Element.MaxWidth = 900;
+        // The field has that width whatever is in it (set below, from the card's): left to size
+        // itself it was only as wide as its text while that was being edited.
+        description.Element.MaxWidth = DescriptionWidth;
         description.Element.HorizontalAlignment = HorizontalAlignment.Left;
         // A viewer that never scrolls: it measures the whole text and shows the top of it, so the
         // text's own height says whether there is more.
@@ -91,6 +94,7 @@ public sealed partial class ProjectView
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             IsTabStop = false,
         };
+        descriptionClip.SizeChanged += (_, e) => description.Element.Width = Math.Min(DescriptionWidth, e.NewSize.Width);
         descriptionMore = Ui.Button("Show more", ToggleDescription).Id("overview-description-more", "Show more of the description");
         descriptionMore.HorizontalAlignment = HorizontalAlignment.Left;
         var descriptionText = new Grid();
