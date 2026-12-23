@@ -58,6 +58,9 @@ public sealed partial class ProjectView
         this.shell = shell;
         board = new BoardView(shell);
         description = new MarkdownEditor(shell, inputId: "overview-description-input", inputName: "Project description") { Placeholder = "Add a description…" };
+        // A readable line length: on a wide window the card is wide, the text in it is not (OB-15).
+        description.Element.MaxWidth = 900;
+        description.Element.HorizontalAlignment = HorizontalAlignment.Left;
         descriptionCard = Ui.Card(Ui.Column(10, Ui.Subtitle("Description"),
             new ScrollViewer { Content = description.Element, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }), 20, 12)
             .Id("overview-description", "Project description");

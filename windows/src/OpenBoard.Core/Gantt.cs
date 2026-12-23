@@ -89,6 +89,12 @@ public static class Gantt
         };
     }
 
+    /// How many days the timeline draws: the chart's own, and at least enough to fill `room` to the
+    /// right of `left`, where its left edge is scrolled to. With that, the left edge can stay on
+    /// its day however wide the page gets.
+    public static int DaysToDraw(int chartDays, double left, double room, double dayWidth) =>
+        Math.Max(chartDays, (int)Math.Ceiling((left + room) / dayWidth));
+
     /// Where a bar is against the part of the timeline in view: -1 off to the left, 1 off to the
     /// right, 0 when any of it shows. The arrow on a row points that way and goes at 0.
     public static int OutOfView(double left, double width, double offset, double viewport) =>

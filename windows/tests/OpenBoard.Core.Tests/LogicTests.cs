@@ -472,6 +472,21 @@ public class GanttTests
         Assert.Equal((18, 31), (quarter.Cells[1].Offset, quarter.Cells[1].Days));
     }
 
+    [Theory]
+    [InlineData(1100)]
+    [InlineData(1650)]
+    [InlineData(2300)]
+    public void TheLeftEdgeCanStayOnItsDayAtAnyWidth(double page)
+    {
+        // OB-22: 40 days at 44 px, scrolled to day 20. However wide the page, the timeline is long
+        // enough to scroll there, so widening the window and narrowing it again shows the same dates.
+        const double dayWidth = 44, left = 20 * dayWidth;
+        var room = page - 32 - 340;
+        var days = Gantt.DaysToDraw(40, left, room, dayWidth);
+        Assert.True(days >= 40);
+        Assert.True(days * dayWidth - room >= left);
+    }
+
     [Fact]
     public void TheScaleIsKeptPerProject()
     {
