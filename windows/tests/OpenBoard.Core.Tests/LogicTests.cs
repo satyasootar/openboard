@@ -495,6 +495,59 @@ public class GanttTests
     }
 
     [Fact]
+    public void TheTimelineOpensAtTheStartOfAHeaderCell()
+    {
+        // From Monday 2026-12-14. Day 9 is Wednesday the 23rd.
+        var from = new DateTime(2026, 12, 14);
+        Assert.Equal(9, Gantt.CellStart(GanttScale.Week, from, 9));
+        // Month scale: a cell is a week, so the edge goes to that week's Monday.
+        Assert.Equal(7, Gantt.CellStart(GanttScale.Month, from, 9));
+        Assert.Equal(7, Gantt.CellStart(GanttScale.Month, from, 7));
+        Assert.Equal(0, Gantt.CellStart(GanttScale.Month, from, 6));
+        // Quarter scale: a cell is a month. December started before the timeline; January starts on day 18.
+        Assert.Equal(0, Gantt.CellStart(GanttScale.Quarter, from, 9));
+        Assert.Equal(18, Gantt.CellStart(GanttScale.Quarter, from, 30));
+        Assert.Equal(18, Gantt.CellStart(GanttScale.Quarter, from, 18));
+    }
+
+    [Fact]
+    public void ABarGetsRedderAsItsDueDateComesNearer()
+    {
+        var today = new DateTime(2026, 12, 23);
+        double Red(string? due, TaskStatus status = TaskStatus.Todo) => Gantt.Urgency(new TaskItem { DueDate = due, Status = status }, today);
+        Assert.Equal(0, Red("2027-01-10"));
+        Assert.Equal(0, Red("2026-12-31"));
+        Assert.Equal(0, Red("2026-12-30"));
+        Assert.Equal(0.125, Red("2026-12-29"));
+        Assert.Equal(0.5, Red("2026-12-26"));
+        Assert.Equal(0.875, Red("2026-12-23"));
+        Assert.Equal(1, Red("2026-12-22"));
+        Assert.Equal(1, Red("2025-01-01", TaskStatus.Doing));
+        Assert.Equal(0, Red("2026-12-22", TaskStatus.Done));
+        Assert.Equal(0, Red(null));
+        Assert.Equal(0, Gantt.Urgency(new TaskItem { StartDate = "2026-12-01" }, today));
+        // Each day nearer is redder.
+        var week = Enumerable.Range(0, 9).Select(days => Red(Day.String(today.AddDays(8 - days)))).ToList();
+        Assert.Equal(week.OrderBy(value => value), week);
+
+        // The color: the status color far from the due date, red once overdue, between the two in between.
+        var gray = Palette.Hex("gray");
+        Assert.Equal(Hsb.Mix(gray, gray, 0), Gantt.BarColor(new TaskItem { DueDate = "2027-02-01" }, today));
+        Assert.Equal(Hsb.Mix(Palette.Hex("red"), gray, 0), Gantt.BarColor(new TaskItem { DueDate = "2026-12-01" }, today));
+        Assert.Equal(Hsb.Mix(Palette.Hex("green"), gray, 0), Gantt.BarColor(new TaskItem { DueDate = "2026-12-01", Status = TaskStatus.Done }, today));
+        Assert.Equal(Hsb.Mix(Palette.Hex("orange"), Palette.Hex("red"), 0.5), Gantt.BarColor(new TaskItem { DueDate = "2026-12-26", Status = TaskStatus.Doing }, today));
+    }
+
+    [Fact]
+    public void ANarrowLeftTableHasNoDurationColumn()
+    {
+        Assert.True(Gantt.ShowsDuration(340));
+        Assert.True(Gantt.ShowsDuration(240));
+        Assert.False(Gantt.ShowsDuration(239));
+        Assert.False(Gantt.ShowsDuration(170));
+    }
+
+    [Fact]
     public void ABarOutOfViewSaysWhichWay()
     {
         Assert.Equal(-1, Gantt.OutOfView(left: 10, width: 40, offset: 50, viewport: 300));

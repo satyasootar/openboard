@@ -83,10 +83,11 @@ public sealed partial class ProjectView
         var dayWidth = scale switch { GanttScale.Week => 44.0, GanttScale.Month => 8.0, _ => 3.0 };
         var namesWidth = GanttNamesWidth;
         var todayColumn = chart.Offset(today);
-        // Where the left edge goes: the day it was on, or today a little in from the left.
+        // Where the left edge goes: the day it was on, or today a little in from the left, at the
+        // start of a header cell so the cell's text isn't cut by the edge.
         var offset = ganttLeft is { } leftDay
             ? Math.Max(0, (leftDay - chart.From).TotalDays * dayWidth)
-            : Math.Max(0, todayColumn * dayWidth - Math.Max(3 * dayWidth, 60));
+            : Gantt.CellStart(scale, chart.From, (int)Math.Floor(Math.Max(0, todayColumn * dayWidth - Math.Max(3 * dayWidth, 60)) / dayWidth)) * dayWidth;
         // At least as many days as fill the page from there, so a zoomed-out timeline isn't a strip
         // in the middle and the left edge can stay on its day however wide the window gets.
         var room = Math.Max(scroll.ActualWidth - 32 - namesWidth, 0);
@@ -98,7 +99,11 @@ public sealed partial class ProjectView
         var time = new Canvas { Width = width, Height = height, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         // Over the timeline, not scrolled with it: the arrows of the rows whose bar is out of view.
         var arrows = new Canvas { Height = height, VerticalAlignment = VerticalAlignment.Top };
-        var reveal = new List<(Button Arrow, double Left, double Width)>();
+        var reveal = new List<(Button Arrow, double Left, double Width, TextBlock? Beside)>();
+        // The titles inside bars: one follows the left edge while its bar is scrolled through, like a stretch's name in the header.
+        var insideTitles = new List<(TextBlock Text, double Left, double Room)>();
+        // A narrow page: the title in the left table gets the Duration column's room.
+        var showsDuration = Gantt.ShowsDuration(namesWidth);
 
         void Place(Canvas canvas, FrameworkElement element, double x, double y)
         {
@@ -156,8 +161,9 @@ public sealed partial class ProjectView
                 text.Opacity = whole ? 1 : 0;
                 if (whole && follows) Canvas.SetLeft(text, at);
             }
+            foreach (var (text, left, room) in insideTitles)
+                text.Margin = new Thickness(Math.Clamp(scrolledTo - left, 0, room), 0, 0, 0);
         }
-        PlaceLabels(offset);
         foreach (var cell in header.Cells)
         {
             var (x, w) = (cell.Offset * dayWidth, cell.Days * dayWidth);
@@ -179,10 +185,13 @@ public sealed partial class ProjectView
         }
         Place(time, Fill(Ui.Divider, width, 1), 0, GanttHeaderHeight);
         Place(names, Ui.Text("Work items", 12, FontWeights.SemiBold, Ui.TextSecondary), 12, 16);
-        var durationTitle = Ui.Text("Duration", 12, FontWeights.SemiBold, Ui.TextSecondary);
-        durationTitle.Width = GanttDurationWidth;
-        durationTitle.TextAlignment = TextAlignment.Right;
-        Place(names, durationTitle, namesWidth - GanttDurationWidth - 12, 16);
+        if (showsDuration)
+        {
+            var durationTitle = Ui.Text("Duration", 12, FontWeights.SemiBold, Ui.TextSecondary);
+            durationTitle.Width = GanttDurationWidth;
+            durationTitle.TextAlignment = TextAlignment.Right;
+            Place(names, durationTitle, namesWidth - GanttDurationWidth - 12, 16);
+        }
         Place(names, Fill(Ui.Divider, namesWidth, 1), 0, GanttHeaderHeight);
 
         ScrollViewer timeScroll = null!;
@@ -200,13 +209,19 @@ public sealed partial class ProjectView
                 var done = task.Status == TaskStatus.Done;
                 var title = Ui.Text(task.Title, 13, null, done ? Ui.TextSecondary : Ui.TextPrimary);
                 title.TextTrimming = TextTrimming.CharacterEllipsis;
-                var duration = Ui.Text(Gantt.Duration(task), 12, null, Ui.TextSecondary).Id($"gantt-duration-{id}");
-                duration.Width = GanttDurationWidth;
-                duration.TextAlignment = TextAlignment.Right;
+                TextBlock? duration = null;
+                if (showsDuration)
+                {
+                    duration = Ui.Text(Gantt.Duration(task), 12, null, Ui.TextSecondary).Id($"gantt-duration-{id}");
+                    duration.Width = GanttDurationWidth;
+                    duration.TextAlignment = TextAlignment.Right;
+                }
                 var name = OverviewLink(
                     Ui.Columns("auto,auto,*,auto", Parts.KindIcon(task.Kind, 13).Margin(0, 0, 8, 0),
                         Ui.Text(id, 12, FontWeights.Medium, Ui.TextSecondary).Margin(0, 0, 8, 0), title, duration),
                     $"gantt-row-{id}", $"{id} {task.Title}", () => Model.Open(task));
+                // The whole title, and the duration where its column is left out.
+                ToolTipService.SetToolTip(name, string.Join("\n", new[] { $"{id} {task.Title}", GanttDates(task), Gantt.Duration(task) }.Where(line => line.Length > 0)));
                 name.Width = namesWidth - 8;
                 name.Height = GanttRowHeight - 4;
                 name.Padding = new Thickness(8, 0, 8, 0);
@@ -214,8 +229,11 @@ public sealed partial class ProjectView
                 name.ContextFlyout = Parts.TaskMenu(shell, task);
                 Place(names, name, 4, y + 2);
 
-                // The bar takes its lane's status color, with the title inside when it fits and beside it when it doesn't.
-                var color = Ui.Hex(task.Status.Color() ?? Palette.Hex("gray"));
+                // The bar takes its lane's status color, redder as the due date of an open item comes
+                // nearer and red once it is overdue (`Gantt.BarColor`), with the title inside when it
+                // fits and beside it when it doesn't. The ink follows the fill, so it reads on every shade.
+                var overdue = !done && task.DueDate is { } dueDay && Day.IsOverdue(dueDay);
+                var color = Ui.Hex(Gantt.BarColor(task, today));
                 var length = (bar.End - bar.Start).Days + 1;
                 var barWidth = Math.Max(length * dayWidth - 4, 8);
                 var inside = Ui.Text(task.Title, 12, FontWeights.Medium, Ui.Solid(Ui.ContrastInk(color)));
@@ -229,12 +247,14 @@ public sealed partial class ProjectView
                     Background = Ui.Solid(color),
                     Padding = new Thickness(7, 0, 7, 1),
                     Child = fits ? inside.Align(HorizontalAlignment.Left, VerticalAlignment.Center) : null,
-                }.Id($"gantt-bar-{id}", $"{id} {task.Title}, {GanttDates(task)}");
-                ToolTipService.SetToolTip(shape, $"{id} {task.Title}\n{GanttDates(task)}");
+                }.Id($"gantt-bar-{id}", $"{id} {task.Title}, {GanttDates(task)}" + (overdue ? ", overdue" : ""));
+                ToolTipService.SetToolTip(shape, $"{id} {task.Title}\n{GanttDates(task)}" + (overdue ? " (overdue)" : ""));
                 shape.Hand().Tapped += (_, _) => Model.Open(task);
                 var left = chart.Offset(bar.Start) * dayWidth + 2;
                 Place(time, shape, left, y + (GanttRowHeight - 22) / 2);
-                if (!fits) Place(time, Ui.Text(task.Title, 12, null, Ui.TextSecondary), left + barWidth + 8, y + 8);
+                TextBlock? beside = null;
+                if (fits) insideTitles.Add((inside, left, barWidth - 14 - inside.DesiredSize.Width));
+                else Place(time, beside = Ui.Text(task.Title, 12, null, Ui.TextSecondary), left + barWidth + 8, y + 8);
 
                 var arrow = new Button
                 {
@@ -250,11 +270,12 @@ public sealed partial class ProjectView
                 // The bar lands a little in from the left edge.
                 arrow.Click += (_, _) => timeScroll.ChangeView(Math.Max(0, left - 2 * dayWidth - 24), null, null);
                 Place(arrows, arrow, 6, y + 5);
-                reveal.Add((arrow, left, barWidth));
+                reveal.Add((arrow, left, barWidth, beside));
                 y += GanttRowHeight;
             }
         }
 
+        PlaceLabels(offset);
         timeScroll = new ScrollViewer
         {
             Content = time,
@@ -270,10 +291,12 @@ public sealed partial class ProjectView
         {
             var viewport = timeScroll.ViewportWidth;
             if (viewport <= 0) return;
-            foreach (var (arrow, left, barWidth) in reveal)
+            foreach (var (arrow, left, barWidth, beside) in reveal)
             {
                 var side = Gantt.OutOfView(left, barWidth, timeScroll.HorizontalOffset, viewport);
                 arrow.Visibility = side == 0 ? Visibility.Collapsed : Visibility.Visible;
+                // The title beside a short bar goes with the bar: left alone at the edge, it sat under the arrow.
+                if (beside is not null) beside.Opacity = side == 0 ? 1 : 0;
                 if (side == 0) continue;
                 ((FontIcon)arrow.Content).Glyph = side < 0 ? "\uE72B" : "\uE72A";
                 Canvas.SetLeft(arrow, side < 0 ? 6 : Math.Max(6, viewport - 34));

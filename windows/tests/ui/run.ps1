@@ -557,7 +557,18 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'gantt-count'
         $duration = Ui get-property "gantt-duration-$($dated.id)" --property Name
         if ($duration -notmatch '8 days') { throw "expected a duration of 8 days, got: $duration" }
+        # An open item past its due date has a red bar that says so; the one due in 9 days does not.
+        $lateStart = (Get-Date).AddDays(-6).ToString('yyyy-MM-dd')
+        $lateDue = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd')
+        $late = Agent add WEB 'Late on the timeline' --start $lateStart --due $lateDue
+        Wait "gantt-bar-$($late.id)" 5000
+        $lateName = Ui get-property "gantt-bar-$($late.id)" --property Name
+        if ($lateName -notmatch 'overdue') { throw "expected the late bar to say overdue, got: $lateName" }
+        $datedName = Ui get-property "gantt-bar-$($dated.id)" --property Name
+        if ($datedName -match 'overdue') { throw "a bar due in 9 days says overdue: $datedName" }
         Shot 'gantt'
+        Agent archive $late.id | Out-Null
+        Gone "gantt-bar-$($late.id)"
         # The three scales draw the same rows; the choice is kept per project.
         Invoke-Ui 'gantt-scale-month'
         Wait "gantt-bar-$($dated.id)"
