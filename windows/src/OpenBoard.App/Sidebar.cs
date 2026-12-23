@@ -34,6 +34,23 @@ public sealed class SidebarView
     /// The Up next card: a little lighter than the sidebar it sits on.
     private readonly SolidColorBrush cardFill = new();
     private readonly SolidColorBrush cardHoverFill = new();
+    // Motion: what each page showed when it was last built, so a rebuild can move from there to
+    // what it shows now. Every move is a FrameAnimation, which follows the Windows "Animation
+    // effects" setting (Motion.Enabled): with that off, each change lands at once.
+    /// The page row that had the selection, and on which project's page.
+    private (string Project, int Row) shownPage = ("", -1);
+    /// The shares of the progress bar's four parts, by project id.
+    private readonly Dictionary<string, double[]> shownBar = new(StringComparer.Ordinal);
+    /// The parts of a module's ring with their shares, by module id.
+    private readonly Dictionary<string, List<(ProgressPart Part, double Share)>> shownRings = new(StringComparer.Ordinal);
+    /// What `shownRings` held when this build began: a pinned module's ring is drawn twice in one build, and both move.
+    private readonly Dictionary<string, List<(ProgressPart Part, double Share)>?> ringsBefore = new(StringComparer.Ordinal);
+    /// How far a project's page was scrolled, so a rebuild doesn't jump back to the top.
+    private readonly Dictionary<string, double> scrolled = new(StringComparer.Ordinal);
+    /// The section a click just unfolded: its rows open when the page is rebuilt with them.
+    private string? unfolding;
+    /// The rows of the pages being built, by id, so a rebuild can put the keyboard back on the row it was on.
+    private readonly Dictionary<string, Button> rowsById = new(StringComparer.Ordinal);
     private Flyout? openFlyout;
     private string? openFlyoutKey;
     private string? lastSidebarKey;
@@ -106,15 +123,27 @@ public sealed class SidebarView
             return;
         }
         lastSidebarKey = sig;
+        var keyboardRow = KeyboardRow();
         Ui.IsDark = dark;
         try
         {
             Pager.RenderPages(pages);
             RenderSpaceBar();
+            // Return on a row rebuilds the page: the keyboard goes on from the same row, unless a dialog took it.
+            if (keyboardRow is not null && rowsById.TryGetValue(keyboardRow, out var again))
+            {
+                again.Loaded += (_, _) =>
+                {
+                    if (Model.OpenPresentation is null) again.Focus(FocusState.Keyboard);
+                };
+            }
         }
         finally
         {
             Ui.IsDark = saved;
+            unfolding = null;
+            rowsById.Clear();
+            ringsBefore.Clear();
         }
         SyncFlyouts();
     }
@@ -133,7 +162,20 @@ public sealed class SidebarView
         finally
         {
             Ui.IsDark = saved;
+            rowsById.Clear();
+            ringsBefore.Clear();
         }
+    }
+
+    /// The id of the row the keyboard is on, when it is on one of the pages' rows.
+    private string? KeyboardRow()
+    {
+        if (root.XamlRoot is not { } window || FocusManager.GetFocusedElement(window) is not Button { FocusState: FocusState.Keyboard } button) return null;
+        for (DependencyObject? at = button; at is not null; at = VisualTreeHelper.GetParent(at))
+        {
+            if (ReferenceEquals(at, pages)) return Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(button);
+        }
+        return null;
     }
 
     private string? ComputeSignature(bool dark)
@@ -203,7 +245,7 @@ public sealed class SidebarView
     /// A button, so the keyboard and a screen reader reach it. The fill under the pointer comes from
     /// resources the page sets once for all its rows, not from each row.
     private Button Row(string id, string title, bool selected, Action click, FrameworkElement icon, UIElement? trailing = null, string? says = null,
-        double height = RowHeight)
+        double height = RowHeight, bool filled = true)
     {
         icon.Margin = new Thickness(0, 0, 12, 0);
         icon.VerticalAlignment = VerticalAlignment.Center;
@@ -215,7 +257,7 @@ public sealed class SidebarView
             Content = content,
             Height = height,
             CornerRadius = new CornerRadius(8),
-            Background = selected ? selectedFill : Ui.Transparent,
+            Background = selected && filled ? selectedFill : Ui.Transparent,
             Margin = new Thickness(0, 1, 0, 1),
             Padding = new Thickness(0),
             BorderThickness = new Thickness(0),
@@ -223,9 +265,12 @@ public sealed class SidebarView
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
         };
         // Under the pointer a selected row keeps its fill: the lighter one would read as deselecting it.
-        if (selected) row.Resources["ButtonBackgroundPointerOver"] = selectedFill;
+        // A page's row has no fill of its own: the one that slides is behind it.
+        if (selected) row.Resources["ButtonBackgroundPointerOver"] = filled ? selectedFill : Ui.Transparent;
         row.Click += (_, _) => click();
         row.Id(id, says ?? title);
+        // The current page is built first: its row is the one kept when a neighbor has the same id.
+        rowsById.TryAdd(id, row);
         return row;
     }
 
@@ -306,8 +351,12 @@ public sealed class SidebarView
         var column = new StackPanel { Margin = new Thickness(Pad, 0, Pad, Pad) };
         column.Resources["ButtonBackgroundPointerOver"] = hoverFill;
         column.Resources["ButtonBackgroundPressed"] = selectedFill;
-        column.Children.Add(Row("sidebar-home", "Home", Model.Destination.IsHome, () => Model.Destination = Destination.Home,
-            Icons.Of(LineIcon.Home, primaryInk)));
+        // Up and Down move along the rows; Tab does too.
+        column.XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled;
+        var pageRows = new StackPanel();
+        var selectedPage = Model.Destination.IsHome ? 0 : -1;
+        pageRows.Children.Add(Row("sidebar-home", "Home", Model.Destination.IsHome, () => Model.Destination = Destination.Home,
+            Icons.Of(LineIcon.Home, primaryInk), filled: false));
         foreach (var tab in ProjectTabs.All)
         {
             var (trailing, says) = tab switch
@@ -318,18 +367,20 @@ public sealed class SidebarView
                 ProjectTab.Labels => (Count(labels.Count.ToString()), $"{tab.Title()}, {labels.Count}"),
                 _ => ((UIElement?)null, tab.Title()),
             };
-            column.Children.Add(Row($"sidebar-tab-{AppSettings.RawValue(tab)}", tab.Title(), isCurrent && Model.ProjectTab == tab, () =>
+            if (isCurrent && Model.ProjectTab == tab) selectedPage = pageRows.Children.Count;
+            pageRows.Children.Add(Row($"sidebar-tab-{AppSettings.RawValue(tab)}", tab.Title(), isCurrent && Model.ProjectTab == tab, () =>
             {
                 Model.Destination = Destination.Project(project.Id);
                 Model.ProjectTab = tab;
-            }, Icons.Of(tab.Icon(), primaryInk), trailing, says));
+            }, Icons.Of(tab.Icon(), primaryInk), trailing, says, filled: false));
         }
+        column.Children.Add(OverSlidingFill(project.Id, pageRows, selectedPage));
         column.Children.Add(Progress(project, tasks, lanes, isCurrent));
         moduleLook = module =>
         {
             var own = tasks.Where(task => task.ModuleId == module.Id).ToList();
             var (ringParts, total) = ModuleProgress.Of(own, lanes);
-            return (Parts.ProgressRing(ringParts, total, primaryInk), ModuleProgress.Summary(ringParts, total),
+            return (Ring(module.Id, ringParts, total), ModuleProgress.Summary(ringParts, total),
                 total == 0 ? "" : Parts.Progress(own).Percent);
         };
         var pinned = Model.PinnedItems(project.Id);
@@ -368,10 +419,82 @@ public sealed class SidebarView
             }
         }
         // The header and the button stay; what is under them scrolls.
-        var page = Ui.Rows("auto,auto,*,auto", Header(project), NewItemButton(), Ui.Scroll(column), UpNext(project, tasks));
+        var scroll = Ui.Scroll(column);
+        if (scrolled.TryGetValue(project.Id, out var offset) && offset > 0) scroll.Loaded += (_, _) => scroll.ChangeView(null, offset, null, true);
+        scroll.ViewChanged += (_, _) => scrolled[project.Id] = scroll.VerticalOffset;
+        var page = Ui.Rows("auto,auto,*,auto", Header(project), NewItemButton(), scroll, UpNext(project, tasks));
         page.Background = Ui.Transparent;
         page.ContextFlyout = Parts.ProjectMenu(shell, project);
         return page;
+    }
+
+    /// The pages' rows over one fill, which slides from the row that was selected to the one that is (180 ms).
+    private Grid OverSlidingFill(string projectId, StackPanel rows, int selected)
+    {
+        const double pitch = RowHeight + 2;
+        var position = new TranslateTransform { Y = Math.Max(0, selected) * pitch };
+        var fill = new Border
+        {
+            Height = RowHeight,
+            CornerRadius = new CornerRadius(8),
+            Background = selectedFill,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 1, 0, 0),
+            RenderTransform = position,
+            Visibility = selected < 0 ? Visibility.Collapsed : Visibility.Visible,
+        };
+        if (selected < 0) return new Grid { Children = { fill, rows } };
+        // Only on the page it was on: arriving at another project, the fill is simply where it belongs.
+        if (shownPage.Project == projectId && shownPage.Row != selected)
+        {
+            double from = shownPage.Row * pitch, to = selected * pitch;
+            position.Y = from;
+            new FrameAnimation().Start(180, progress => position.Y = from + (to - from) * progress);
+        }
+        shownPage = (projectId, selected);
+        return new Grid { Children = { fill, rows } };
+    }
+
+    /// A module's progress ring. When its numbers changed since the page was last built, the
+    /// parts move from the shares they had to the ones they have (300 ms).
+    private FrameworkElement Ring(string moduleId, IReadOnlyList<ProgressPart> parts, int total)
+    {
+        var now = parts.Select(part => (Part: part with { Count = 0 }, Share: total > 0 ? (double)part.Count / total : 0)).ToList();
+        var host = new Border { Width = 16, Height = 16, Child = Parts.ProgressRing(parts, total, primaryInk) };
+        if (!ringsBefore.TryGetValue(moduleId, out var before))
+        {
+            shownRings.TryGetValue(moduleId, out before);
+            ringsBefore[moduleId] = before;
+        }
+        if (before is not null && !before.SequenceEqual(now))
+        {
+            // Every part of either ring, in the ring's order: Done, then the In Progress lanes from the one nearest Done.
+            var all = before.Concat(now).Select(item => item.Part).Distinct()
+                .OrderBy(part => part.Status == TaskStatus.Done ? 0 : 1).ThenByDescending(part => part.Step).ToList();
+            static double Of(List<(ProgressPart Part, double Share)> shares, ProgressPart part) => shares.FirstOrDefault(item => item.Part == part).Share;
+            // A frame is drawn outside a render: the status colors need the sidebar's own light or dark.
+            void Draw(double progress) => InSidebarColors(() => host.Child = Parts.ProgressRing(
+                all.Select(part => part with { Count = (int)Math.Round((Of(before, part) + (Of(now, part) - Of(before, part)) * progress) * 1000) })
+                    .Where(part => part.Count > 0).ToList(), 1000, primaryInk));
+            Draw(0);
+            new FrameAnimation().Start(300, Draw, () => InSidebarColors(() => host.Child = Parts.ProgressRing(parts, total, primaryInk)));
+        }
+        shownRings[moduleId] = now;
+        return host;
+    }
+
+    private void InSidebarColors(Action draw)
+    {
+        var saved = Ui.IsDark;
+        Ui.IsDark = shell.Backdrop.SidebarIsDark();
+        try
+        {
+            draw();
+        }
+        finally
+        {
+            Ui.IsDark = saved;
+        }
     }
 
     /// Where the project stands, in place of a look at the Overview: under a thin line, its work as
@@ -388,30 +511,50 @@ public sealed class SidebarView
         const double height = 6;
         var bar = new Grid { Height = height, Margin = new Thickness(10, 0, 10, 7) };
         var says = new List<string>();
-        foreach (var status in new[] { TaskStatus.Done, TaskStatus.Doing, TaskStatus.Todo, TaskStatus.Backlog })
+        var shares = new double[4];
+        var segments = new Border[4];
+        for (var index = 0; index < 4; index++)
         {
+            var status = new[] { TaskStatus.Done, TaskStatus.Doing, TaskStatus.Todo, TaskStatus.Backlog }[index];
             var count = ordered.Where(lane => lane.Status == status).Sum(lane => counts.GetValueOrDefault(lane.Id));
             says.Add($"{status.Title()} {count}");
-            // A status with a few items among hundreds still shows.
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(count, GridUnitType.Star), MinWidth = count > 0 ? 5 : 0 });
-            var segment = new Border
-            {
-                CornerRadius = new CornerRadius(height / 2),
-                Background = Tint(status),
-                Margin = new Thickness(0, 0, 2, 0),
-                Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed,
-            };
-            Grid.SetColumn(segment, bar.Children.Count);
-            bar.Children.Add(segment);
+            shares[index] = count;
+            bar.ColumnDefinitions.Add(new ColumnDefinition());
+            segments[index] = new Border { CornerRadius = new CornerRadius(height / 2), Background = Tint(status), Margin = new Thickness(0, 0, 2, 0) };
+            Grid.SetColumn(segments[index], index);
+            bar.Children.Add(segments[index]);
         }
-        // A project with no items: an empty track.
-        if (bar.Children.All(segment => segment.Visibility == Visibility.Collapsed))
+        var all = shares.Sum();
+        if (all > 0) shares = shares.Select(count => count / all).ToArray();
+        void Lay(double[] at, bool settled)
         {
-            var track = new Border { CornerRadius = new CornerRadius(height / 2), Background = hairline };
-            Grid.SetColumnSpan(track, 4);
-            bar.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
-            bar.Children.Add(track);
+            for (var index = 0; index < 4; index++)
+            {
+                bar.ColumnDefinitions[index].Width = new GridLength(at[index], GridUnitType.Star);
+                // At rest, a status with a few items among hundreds still shows.
+                bar.ColumnDefinitions[index].MinWidth = settled && at[index] > 0 ? 5 : 0;
+                segments[index].Visibility = at[index] > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
+        if (all == 0)
+        {
+            // A project with no items: an empty track.
+            Lay(new double[] { 1, 0, 0, 0 }, false);
+            segments[0].Background = hairline;
+            segments[0].Margin = new Thickness(0);
+        }
+        else if (shownBar.TryGetValue(project.Id, out var before) && before.Sum() > 0 && !before.SequenceEqual(shares))
+        {
+            // The counts changed since this page was last built: the parts move to their new widths (300 ms).
+            Lay(before, false);
+            new FrameAnimation().Start(300, progress =>
+                Lay(shares.Select((share, index) => before[index] + (share - before[index]) * progress).ToArray(), progress >= 1));
+        }
+        else
+        {
+            Lay(shares, true);
+        }
+        shownBar[project.Id] = shares;
         var summary = string.Join(" \u00B7 ", says);
         bar.Id("sidebar-progress", summary).Tip(summary);
 
@@ -675,8 +818,8 @@ public sealed class SidebarView
     /// shows while the pointer or the keyboard is on the title, and the rows hanging from a thin line.
     private FrameworkElement Section(string key, string title, List<FrameworkElement> rows, (string Tip, string Id, Action Run)? add = null)
     {
-        var folded = shell.Settings.String(SettingKey.FoldedSidebarSections).Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
-        var isFolded = folded.Contains(key);
+        HashSet<string> Folded() => shell.Settings.String(SettingKey.FoldedSidebarSections).Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+        var isFolded = Folded().Contains(key);
         var chevron = Icons.Of(LineIcon.ChevronDown, tertiaryInk, 12);
         chevron.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
         chevron.RenderTransform = new RotateTransform { Angle = isFolded ? -90 : 0 };
@@ -700,10 +843,45 @@ public sealed class SidebarView
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
         }.Id($"sidebar-section-{key}", $"{title}, {(isFolded ? "collapsed" : "expanded")}");
+        rowsById.TryAdd($"sidebar-section-{key}", fold);
+        // Folding: the rows close by height with a fade and the chevron turns with them (200 ms), then
+        // the page is rebuilt without them. Unfolding: the page is rebuilt with them, and they open.
+        Border? hanging = null;
+        var turn = (RotateTransform)chevron.RenderTransform;
+        var full = rows.Count * (RowHeight + 2);
+        void Lay(double open)
+        {
+            turn.Angle = -90 * (1 - open);
+            if (hanging is null) return;
+            hanging.Opacity = open;
+            if (open >= 1)
+            {
+                hanging.ClearValue(FrameworkElement.HeightProperty);
+                hanging.Clip = null;
+                return;
+            }
+            hanging.Height = full * open;
+            hanging.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, 4000, full * open) };
+        }
+        var busy = false;
         fold.Click += (_, _) =>
         {
-            if (!folded.Remove(key)) folded.Add(key);
-            shell.Settings.Set(SettingKey.FoldedSidebarSections, string.Join(",", folded));
+            if (busy) return;
+            busy = true;
+            void Save()
+            {
+                // Read again: another section may have folded while this one was closing.
+                var folded = Folded();
+                if (isFolded ? !folded.Remove(key) : !folded.Add(key)) return;
+                shell.Settings.Set(SettingKey.FoldedSidebarSections, string.Join(",", folded));
+            }
+            if (isFolded)
+            {
+                unfolding = key;
+                Save();
+                return;
+            }
+            new FrameAnimation().Start(200, progress => Lay(1 - progress), Save);
         };
         Button? action = null;
         if (add is { } does)
@@ -719,14 +897,20 @@ public sealed class SidebarView
         var list = new StackPanel();
         foreach (var row in rows) list.Children.Add(row);
         // The line the rows hang from sits under the icons of the pages above.
-        column.Children.Add(new Border
+        hanging = new Border
         {
             Child = list,
             BorderBrush = hairline,
             BorderThickness = new Thickness(1, 0, 0, 0),
             Margin = new Thickness(17, 0, 0, 0),
             Padding = new Thickness(6, 0, 0, 0),
-        });
+        };
+        column.Children.Add(hanging);
+        if (unfolding == key)
+        {
+            Lay(0);
+            new FrameAnimation().Start(200, Lay);
+        }
         return column;
     }
 
@@ -933,6 +1117,8 @@ public sealed class SidebarPager : IPager
     private double velocity;
     private long lastWheel;
     private DispatcherTimer? release;
+    private FrameworkElement? currentPage;
+    private FrameworkElement? neighborPage;
 
     public double Width { get; set; } = 250;
     public int Direction => Math.Sign(side);
@@ -1024,11 +1210,14 @@ public sealed class SidebarPager : IPager
         pages.Children.Clear();
         current.RenderTransform = currentShift;
         pages.Children.Add(current);
+        currentPage = current;
+        neighborPage = null;
         if (neighborId is not null)
         {
             var neighbor = sidebar.Page(neighborId);
             neighbor.RenderTransform = neighborShift;
             pages.Children.Add(neighbor);
+            neighborPage = neighbor;
         }
         Apply();
     }
@@ -1038,6 +1227,9 @@ public sealed class SidebarPager : IPager
         currentShift.X = offset;
         neighborShift.X = offset + side * Width;
         var progress = Width > 0 ? Math.Min(1, Math.Abs(offset) / Width) : 0;
+        // The pages cross-fade as they slide: the one leaving thins out late, the one arriving fills in early.
+        if (currentPage is not null) currentPage.Opacity = neighborId is null ? 1 : 1 - progress * progress;
+        if (neighborPage is not null) neighborPage.Opacity = 1 - (1 - progress) * (1 - progress);
         var neighbor = neighborId is null ? null : shell.Model.ProjectWithId(neighborId);
         shell.Backdrop.Blend = (neighbor, neighborId is null ? 0 : progress);
         shell.Backdrop.Render();
