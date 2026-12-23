@@ -149,6 +149,7 @@ public sealed partial class ProjectView
                 if (workLayout == WorkLayout.List) Show(ListLayout(), keepScroll);
                 else if (workLayout == WorkLayout.Gantt) Show(GanttLayout(), keepScroll);
                 else if (workLayout == WorkLayout.Calendar) Show(CalendarPage(), keepScroll);
+                else if (workLayout == WorkLayout.Spreadsheet) content.Content = SpreadsheetLayout();
                 else
                 {
                     content.Content = board.Element;

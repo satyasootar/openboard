@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (135 feature rows; a cell's first
+Counts generated mechanically from the tables below (137 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 19 | 135 |
-| Windows | 89 | 27 | 19 | 135 |
-| Linux | 32 | 51 | 52 | 135 |
+| macOS | 102 | 14 | 21 | 137 |
+| Windows | 91 | 27 | 19 | 137 |
+| Linux | 32 | 51 | 54 | 137 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -96,7 +96,7 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Work Items header: count of open items, icon view switcher with a shortcut per view, one Filters button with a chip per filter in use | ◐ tab named Board; a Layout menu and a Filters menu, no count, no view shortcuts, no chips but the module chip | ✅ count chip follows the filters; List, Kanban, Calendar, Gantt icons (Ctrl+Shift+1–4, also in Ctrl K and the View menu); chips with ✕ and Clear all; text buttons fold to icons below 1000 px | ◐ tab named Board; layout buttons and a Filters menu, no count, no view shortcuts, no chips but the module pill |
+| Work Items header: count of open items, icon view switcher with a shortcut per view, one Filters button with a chip per filter in use | ◐ tab named Board; a Layout menu and a Filters menu, no count, no view shortcuts, no chips but the module chip | ✅ count chip follows the filters; List, Kanban, Calendar, Spreadsheet, Gantt icons (Ctrl+Shift+1–5, also in Ctrl K and the View menu); chips with ✕ and Clear all; text buttons fold to icons below 1000 px | ◐ tab named Board; layout buttons and a Filters menu, no count, no view shortcuts, no chips but the module pill |
 | Kanban board with backlog-first column toggle | ✅ lanes 240–300pt, shrink to 240 before scrolling | ✅ width clamped 240–380 | ✅ 304px columns |
 | Board cards: type/id/title/property chips | ✅ priority, ≤2 labels or "N labels", module, due, agent | ✅ priority, start and due date as one range (red when overdue), module, labels (one "N labels" chip past one), agent, blocked; the chips change the value in place; an item without dates gets a calendar button on hover | ◐ every label as its own chip (no ≤2 / "N labels" cap); labels and module only on the current project's board; no blocked chip |
 | Priority fades to neutral gray on done items | ❌ stays in priority color (Urgent stays red) | ✅ Urgent badge and signal bars use gray/tertiary on board, list, and Home; green reserved for Done/Improvement | ❌ stays in priority color |
@@ -113,6 +113,8 @@ Headline gaps:
 | Gantt scales Week/Month/Quarter kept per project, ISO week numbers in the header, Duration column, today column, arrows to bars out of view, row count | ❌ Days/Weeks/Months zoom, not remembered; no week numbers, no duration | ✅ | ❌ one scale (weeks); no week numbers, no duration |
 | Calendar view (month or week; items on their due date, bars from start to due date; Today, weekends, first weekday) | ❌ | ✅ drag to another day moves the dates; `+` on a day adds an item due that day; four lines a week, then "+N more"; arrow keys between days; options kept per project | ❌ |
 | Calendar: items without a due date listed under the grid, draggable onto a day | ❌ | ✅ first 60 shown | ❌ |
+| Spreadsheet view (a row per item, a column per property, fixed first column, values changed in the cell, title edited in place) | ❌ | ✅ Status, Priority, Type, Start date, Due date, Module, Labels, Created, Completed, Commit; rows made as they scroll into view; arrow keys between cells, F2 for the title; quick add under the rows | ❌ |
+| Spreadsheet: sort by a column (header click: up, down, board order), hide columns, change widths, kept per project | ❌ | ✅ | ❌ |
 | List view grouped by lane | ◐ no drag; always shows backlog, ignores swimlanes | ◐ no drag; always shows backlog, ignores swimlanes | ◐ no drag; always shows backlog; opening a row clears active filters |
 | List rows: chips that change the value in place (status, priority, start and due date as one range, module, labels), every group folds (kept per project), quick add and Load more under each group | ❌ read-only chips; no folding, no quick add in the list | ✅ empty values show as quiet chips on hover or focus; Done groups fold by the Done lanes setting | ❌ read-only chips; no folding, no quick add in the list |
 | Task context menu (card and row) | ✅ rename, pin, status/priority/type/labels, copy ID, release, archive, delete | ✅ same + Open…, Add Link… | ◐ Move to lane (lands at its end), pin, release, archive, delete; no rename, copy ID, or field pickers |

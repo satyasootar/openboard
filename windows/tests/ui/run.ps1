@@ -590,6 +590,66 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'board'
     }
 
+    Step 'spreadsheet layout' {
+        Invoke-Ui 'view-spreadsheet'
+        Wait 'sheet'
+        Wait 'sheet-open-WEB-4'
+        Wait 'sheet-header-status'
+        Wait 'sheet-header-commit'
+        Shot 'spreadsheet'
+        # A cell is the List's chip: it changes the value in place, and the store has it.
+        Invoke-Ui 'chip-priority-WEB-5'
+        Invoke-Ui 'Urgent' --type MenuItem
+        Start-Sleep -Milliseconds 500
+        if ((Agent show WEB-5).priority -ne 'urgent') { throw "the priority cell left WEB-5 at $((Agent show WEB-5).priority)" }
+        Invoke-Ui 'chip-priority-WEB-5'
+        Invoke-Ui 'Medium' --type MenuItem
+        # A click on a header sorts up, then down, then goes back to board order.
+        foreach ($state in 'sorted ascending', 'sorted descending', 'not sorted') {
+            Invoke-Ui 'sheet-header-priority'
+            Start-Sleep -Milliseconds 500
+            $header = Ui get-property 'sheet-header-priority' --property Name
+            if ($header -notmatch $state) { throw "expected the Priority header $state, got: $header" }
+        }
+        # The Columns button hides a column and shows it again.
+        Invoke-Ui 'sheet-columns'
+        Invoke-Ui 'sheet-column-commit'
+        Gone 'sheet-header-commit'
+        Invoke-Ui 'sheet-columns'
+        Invoke-Ui 'sheet-column-commit'
+        Wait 'sheet-header-commit'
+        # F2 edits the title in place; Return saves it.
+        $title = (Agent show WEB-5).title
+        Ui focus 'sheet-open-WEB-5' | Out-Null
+        Keys 'f2'
+        Wait 'sheet-rename'
+        Set-UiValue 'sheet-rename' 'Renamed in the sheet'
+        Keys 'enter'
+        Gone 'sheet-rename'
+        if ((Agent show WEB-5).title -ne 'Renamed in the sheet') { throw "the title cell left WEB-5 as $((Agent show WEB-5).title)" }
+        Agent edit WEB-5 --title $title | Out-Null
+        # New work item under the rows is the quick add.
+        Invoke-Ui 'sheet-new'
+        Wait 'list-new-field-To Do'
+        Set-UiValue 'list-new-field-To Do' 'Added from the sheet'
+        Keys 'enter'
+        $added = @(@(Agent tasks WEB --status 'To Do') | Where-Object { $_.title -eq 'Added from the sheet' })
+        if ($added.Count -ne 1) { throw "expected 1 work item added from the sheet, found $($added.Count)" }
+        Keys 'esc'
+        Gone 'list-new-field-To Do'
+        Wait "sheet-open-$($added[0].id)" 5000
+        Shot 'spreadsheet-after-edits'
+        # Its shortcut, in the switcher's order: List, Kanban, Calendar, Spreadsheet, Gantt.
+        Invoke-Ui 'view-kanban'
+        Wait 'board'
+        Keys 'ctrl+shift+4'
+        Wait 'sheet'
+        Keys 'ctrl+shift+5'
+        Wait 'gantt-timeline'
+        Invoke-Ui 'view-kanban'
+        Wait 'board'
+    }
+
     Step 'modules and labels' {
         Keys 'ctrl+3'
         Wait 'modules-page'

@@ -58,7 +58,17 @@ public sealed class ProjectStore : IDisposable
 
     public List<TaskItem> Tasks(string projectId) => Call<List<TaskItem>>("tasks", new { project_id = projectId });
     public TaskItem CreateTask(string laneId, string title, bool atTop) => Call<TaskItem>("create_task", new { lane_id = laneId, title, at_top = atTop });
-    public TaskItem UpdateTask(TaskItem task) => Call<TaskItem>("update_task", new { task });
+    public TaskItem UpdateTask(TaskItem task) => Call<TaskItem>("update_task", new { task = WithoutCommit(task) });
+
+    /// A task as `update_task` gets it: without the commit link, which only the command and agents
+    /// set. With `commit_id` in it the core would resolve the commit again on every save.
+    public static System.Text.Json.Nodes.JsonObject WithoutCommit(TaskItem task)
+    {
+        var node = JsonSerializer.SerializeToNode(task, Json.Options)!.AsObject();
+        node.Remove("commit_id");
+        node.Remove("commit_date");
+        return node;
+    }
     public TaskItem MoveTask(string id, string laneId, int index) => Call<TaskItem>("move_task", new { id, lane_id = laneId, index = Index(index) });
     public TaskItem SetTaskStatus(string id, TaskStatus status) => Call<TaskItem>("set_task_status", new { id, status });
     public void DeleteTask(string id) => Run("delete_task", new { id });

@@ -92,7 +92,7 @@ macOS-only mechanisms are replaced by the Windows way of doing the same job; tho
 |---|---|---|---|
 | 7.1 | Breadcrumb: icon (click: icon picker), name (double-click rename), tab | Same | U |
 | 7.2 | Overview: header, stats (Open/In progress/Overdue/Done), progress bar by status, Due soon, Recently completed, Labels and Modules progress | Same | U |
-| 7.3 | Board: Layout (Kanban/List), split Filters (type, priority, labels, module, per-filter clear), Display (card fields, backlog column, density, done window), Add work item | Work Items header: count chip, icon view switcher (List, Kanban, Calendar, Gantt; Ctrl+Shift+1–4), one Filters button with a chip per filter in use and Clear all, Display, Add work item | U |
+| 7.3 | Board: Layout (Kanban/List), split Filters (type, priority, labels, module, per-filter clear), Display (card fields, backlog column, density, done window), Add work item | Work Items header: count chip, icon view switcher (List, Kanban, Calendar, Spreadsheet, Gantt; Ctrl+Shift+1–5), one Filters button with a chip per filter in use and Clear all, Display, Add work item | U |
 | 7.4 | Module scope chip with clear | Same | U |
 | 7.5 | Modules tab: cards with progress, menu Edit/Delete/Pin, New Module, empty state | Same | U |
 | 7.6 | Labels tab: cards with progress, View on Board, empty state | Same; the button reads View in Work Items | U |
