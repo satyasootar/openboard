@@ -35,6 +35,7 @@ public sealed partial class ProjectView
     // through a render.
     private readonly MarkdownEditor description;
     private readonly Border descriptionCard;
+    private readonly TextBlock descriptionTitle = Ui.Subtitle("Description");
     private readonly StackPanel overviewPage = new()
     {
         Spacing = 20,
@@ -95,7 +96,7 @@ public sealed partial class ProjectView
         var descriptionText = new Grid();
         descriptionText.Children.Add(descriptionClip);
         descriptionText.Children.Add(descriptionFade);
-        descriptionCard = Ui.Card(Ui.Column(10, Ui.Subtitle("Description"), description.Toolbar, descriptionText, descriptionMore), 20, 12)
+        descriptionCard = Ui.Card(Ui.Column(10, descriptionTitle, description.Toolbar, descriptionText, descriptionMore), 20, 12)
             .Id("overview-description", "Project description");
         overviewPage.Children.Add(descriptionCard);
         description.Element.SizeChanged += (_, _) => RefreshDescriptionFold();
@@ -758,6 +759,10 @@ public sealed partial class ProjectView
         {
             description.Text = project.Notes;
         }
+        // The card is kept, so it takes the theme's colors on each render, as a card built again does.
+        descriptionCard.Background = Ui.CardBackground;
+        descriptionCard.BorderBrush = Ui.CardStroke;
+        descriptionTitle.Foreground = Ui.TextPrimary;
         description.RefreshTheme();
         RefreshDescriptionFold();
         // Under the card: this render's lists and summary in place of the last one's.
