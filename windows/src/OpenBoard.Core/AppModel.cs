@@ -20,7 +20,7 @@ public static class ProjectTabs
     public static string Title(this ProjectTab tab) => tab switch
     {
         ProjectTab.Overview => "Overview",
-        ProjectTab.WorkItems => "Board",
+        ProjectTab.WorkItems => "Work Items",
         ProjectTab.Modules => "Modules",
         _ => "Labels",
     };
@@ -62,10 +62,13 @@ public sealed record TaskDraft
 
 public sealed record PinnedItem(Pin Pin, TaskItem? Task, Module? Module);
 
+/// A filter in use on Work Items, as its chip shows it: "Priority: Urgent", and `Remove` takes it off.
+public sealed record ActiveFilter(string Id, string Kind, string Title, Action Remove);
+
 public enum Presentation
 {
     Search, NewTask, ThemeEditor, IconEditor, ManageProjects, Archive, ProjectSettings,
-    ProjectDeletion, LaneRename, LaneDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList,
+    ProjectDeletion, LaneRename, LaneDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, Analytics,
 }
 
 public interface IPager
@@ -255,6 +258,8 @@ public sealed class AppModel : INotifyPropertyChanged
         TasksIn(lane).Where(task =>
         {
             if (!MatchesFilters(task)) return false;
+            // Asked for by status (a number of the Analytics panel), done items all show, old ones too.
+            if (StatusFilter.Contains(TaskStatus.Done)) return true;
             if (lane.Status != TaskStatus.Done || doneCutoff is not { } cutoff || task.CompletedAt is not { } completed) return true;
             return completed >= cutoff;
         }).ToList();
@@ -550,6 +555,11 @@ public sealed class AppModel : INotifyPropertyChanged
     public HashSet<TaskKind> KindFilter { get => kindFilter; set { kindFilter = value; FiltersChanged(); } }
     private string? moduleFilter;
     public string? ModuleFilter { get => moduleFilter; set { moduleFilter = value; FiltersChanged(); } }
+    private HashSet<TaskStatus> statusFilter = new();
+    public HashSet<TaskStatus> StatusFilter { get => statusFilter; set { statusFilter = value; FiltersChanged(); } }
+    private bool overdueFilter;
+    /// Only open items whose due date has passed.
+    public bool OverdueFilter { get => overdueFilter; set { overdueFilter = value; FiltersChanged(); } }
 
     private void FiltersChanged()
     {
@@ -557,7 +567,46 @@ public sealed class AppModel : INotifyPropertyChanged
         Changed("Filters");
     }
 
-    public bool HasActiveFilters => PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || ModuleFilter is not null;
+    public bool HasActiveFilters =>
+        PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || ModuleFilter is not null || StatusFilter.Count > 0 || OverdueFilter;
+
+    /// The lanes folded in the List and Kanban views, kept per project (`foldedLanes`, lane ids
+    /// with commas between). Done lanes fold by the Done lanes setting, not by this.
+    public bool IsLaneFolded(Lane lane) => FoldedLaneIds().Contains(lane.Id);
+
+    public void SetLaneFolded(Lane lane, bool folded)
+    {
+        var ids = FoldedLaneIds();
+        if (!(folded ? ids.Add(lane.Id) : ids.Remove(lane.Id))) return;
+        // Lanes that were deleted drop out here, so the setting doesn't grow.
+        if (lane.ProjectId == SelectedProject?.Id) ids.IntersectWith(Lanes.Select(item => item.Id));
+        Settings.Set(SettingKey.FoldedLanes, string.Join(",", ids.Order(StringComparer.Ordinal)));
+    }
+
+    private HashSet<string> FoldedLaneIds() =>
+        Settings.String(SettingKey.FoldedLanes).Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+
+    /// What the Work Items count chip shows: the project's open items that pass the filters.
+    /// Archived items are never loaded, so they are never counted.
+    public int OpenTaskCount => Tasks.Count(task => task.Status != TaskStatus.Done && MatchesFilters(task));
+
+    /// One entry per filter in use, in the order the Filters menu lists them, each with what takes it off.
+    public List<ActiveFilter> ActiveFilters()
+    {
+        var filters = new List<ActiveFilter>();
+        foreach (var status in Names.Statuses.Where(StatusFilter.Contains))
+            filters.Add(new ActiveFilter($"status-{AppSettings.RawValue(status)}", "Status", status.Title(), () => StatusFilter = StatusFilter.Where(value => value != status).ToHashSet()));
+        if (OverdueFilter) filters.Add(new ActiveFilter("overdue", "Due", "Overdue", () => OverdueFilter = false));
+        foreach (var kind in Names.Kinds.Where(KindFilter.Contains))
+            filters.Add(new ActiveFilter($"kind-{AppSettings.RawValue(kind)}", "Type", kind.Title(), () => KindFilter = KindFilter.Where(value => value != kind).ToHashSet()));
+        foreach (var priority in Names.Priorities.Where(PriorityFilter.Contains))
+            filters.Add(new ActiveFilter($"priority-{AppSettings.RawValue(priority)}", "Priority", priority.Title(), () => PriorityFilter = PriorityFilter.Where(value => value != priority).ToHashSet()));
+        foreach (var label in Labels.Where(label => LabelFilter.Contains(label.Id)))
+            filters.Add(new ActiveFilter($"label-{label.Name}", "Label", label.Name, () => LabelFilter = LabelFilter.Where(value => value != label.Id).ToHashSet()));
+        if (ModuleFilter is { } moduleId && modulesById.TryGetValue(moduleId, out var module))
+            filters.Add(new ActiveFilter("module", "Module", module.Name, () => ModuleFilter = null));
+        return filters;
+    }
 
     public void ClearFilters()
     {
@@ -565,6 +614,8 @@ public sealed class AppModel : INotifyPropertyChanged
         labelFilter = new();
         kindFilter = new();
         moduleFilter = null;
+        statusFilter = new();
+        overdueFilter = false;
         FiltersChanged();
     }
 
@@ -574,6 +625,8 @@ public sealed class AppModel : INotifyPropertyChanged
         if (LabelFilter.Count > 0 && !task.LabelIds.Any(LabelFilter.Contains)) return false;
         if (KindFilter.Count > 0 && !KindFilter.Contains(task.Kind)) return false;
         if (ModuleFilter is { } module && task.ModuleId != module) return false;
+        if (StatusFilter.Count > 0 && !StatusFilter.Contains(task.Status)) return false;
+        if (OverdueFilter && (task.Status == TaskStatus.Done || task.DueDate is not { } due || !Day.IsOverdue(due))) return false;
         return true;
     }
 
@@ -725,6 +778,31 @@ public sealed class AppModel : INotifyPropertyChanged
         set { if (Set(ref archiveProjectId, value) && value is not null) Opened(Presentation.Archive); }
     }
 
+    private string? analyticsProjectId;
+    /// The project whose Analytics panel is open.
+    public string? AnalyticsProjectId
+    {
+        get => analyticsProjectId;
+        set { if (Set(ref analyticsProjectId, value) && value is not null) Opened(Presentation.Analytics); }
+    }
+
+    /// The numbers of a project's Analytics panel, from the core, for today on this PC's clock.
+    public Analytics? ProjectAnalytics(string projectId) =>
+        Attempt(() => Store.ProjectAnalytics(projectId, Day.NowMillis, (int)TimeZoneInfo.Local.GetUtcOffset(Day.Now()).TotalMinutes));
+
+    /// From a number of the Analytics panel: closes it and shows those items in Work Items, as a
+    /// filter the header shows and clears. No status and not overdue shows every item.
+    public void ShowInWorkItems(string projectId, TaskStatus? status, bool overdue = false)
+    {
+        AnalyticsProjectId = null;
+        if (SelectedProject?.Id != projectId) Destination = Destination.Project(projectId);
+        ClearFilters();
+        if (status is { } only) statusFilter = new() { only };
+        overdueFilter = overdue;
+        FiltersChanged();
+        ProjectTab = ProjectTab.WorkItems;
+    }
+
     private Project? projectBeingEdited;
     public Project? ProjectBeingEdited
     {
@@ -791,6 +869,7 @@ public sealed class AppModel : INotifyPropertyChanged
         : IconEditorProjectId is not null ? Presentation.IconEditor
         : IsManagingProjects ? Presentation.ManageProjects
         : ArchiveProjectId is not null ? Presentation.Archive
+        : AnalyticsProjectId is not null ? Presentation.Analytics
         : ProjectBeingEdited is not null ? Presentation.ProjectSettings
         : ProjectPendingDeletion is not null ? Presentation.ProjectDeletion
         : LaneBeingRenamed is not null ? Presentation.LaneRename
@@ -816,6 +895,7 @@ public sealed class AppModel : INotifyPropertyChanged
             if (kept != Presentation.IconEditor) IconEditorProjectId = null;
             if (kept != Presentation.ManageProjects) IsManagingProjects = false;
             if (kept != Presentation.Archive) ArchiveProjectId = null;
+            if (kept != Presentation.Analytics) AnalyticsProjectId = null;
             if (kept != Presentation.ProjectSettings) ProjectBeingEdited = null;
             if (kept != Presentation.ProjectDeletion) ProjectPendingDeletion = null;
             if (kept != Presentation.LaneRename) LaneBeingRenamed = null;
@@ -841,6 +921,7 @@ public sealed class AppModel : INotifyPropertyChanged
         IconEditorProjectId = null;
         IsManagingProjects = false;
         ArchiveProjectId = null;
+        AnalyticsProjectId = null;
         ProjectBeingEdited = null;
         ProjectPendingDeletion = null;
         LaneBeingRenamed = null;
@@ -1265,13 +1346,14 @@ public sealed class AppModel : INotifyPropertyChanged
         return true;
     }
 
-    public bool AddTask(string title, Lane lane)
+    /// Adds a work item to a lane; `due` gives it that due date (the Calendar's `+` on a day).
+    public bool AddTask(string title, Lane lane, string? due = null)
     {
         var atTop = NewTasksGoOnTop;
         if (Attempt(() => Store.CreateTask(lane.Id, title, atTop)) is not { } task) return false;
-        if (ModuleFilter is { } module)
+        if (ModuleFilter is not null || due is not null)
         {
-            if (Attempt(() => Store.UpdateTask(task with { ModuleId = module })) is { } updated) task = updated;
+            if (Attempt(() => Store.UpdateTask(task with { ModuleId = ModuleFilter ?? task.ModuleId, DueDate = due ?? task.DueDate })) is { } updated) task = updated;
         }
         if (lane.ProjectId == SelectedProject?.Id) InsertLocally(task, atTop);
         else ReloadTasks();

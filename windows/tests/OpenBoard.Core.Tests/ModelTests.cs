@@ -115,6 +115,110 @@ public class ModelTests
     }
 
     [Fact]
+    public void WorkItemsHeaderFollowsTheFilters()
+    {
+        using var temp = new TempStore(seeded: true);
+        var model = temp.Model();
+        model.Destination = Destination.Project(model.Projects[0].Id);
+        Assert.Equal("Work Items", ProjectTab.WorkItems.Title());
+        var open = model.Tasks.Count(task => task.Status != TaskStatus.Done);
+        Assert.True(open < model.Tasks.Count);
+        Assert.Equal(open, model.OpenTaskCount);
+        Assert.Empty(model.ActiveFilters());
+
+        // The count follows what is added and archived.
+        var todo = model.BoardLanes.First(lane => lane.Status == TaskStatus.Todo);
+        model.AddTask("One more", todo);
+        Assert.Equal(open + 1, model.OpenTaskCount);
+        model.ArchiveTask(model.Tasks.First(task => task.Title == "One more"));
+        Assert.Equal(open, model.OpenTaskCount);
+
+        model.PriorityFilter = new() { Priority.Urgent, Priority.Low };
+        model.LabelFilter = new() { model.Labels.First(label => label.Name == "Bug").Id };
+        model.ModuleFilter = model.Modules.First(module => module.Name == "Launch").Id;
+        Assert.Equal(new[] { "Label: Bug", "Module: Launch", "Priority: Low", "Priority: Urgent" },
+            model.ActiveFilters().Select(filter => $"{filter.Kind}: {filter.Title}").Order());
+        Assert.Equal(new[] { "label-Bug", "module", "priority-low", "priority-urgent" }, model.ActiveFilters().Select(filter => filter.Id).Order());
+        Assert.Equal(1, model.OpenTaskCount);
+
+        // Each chip's x takes off its own filter and leaves the others.
+        model.ActiveFilters().Single(filter => filter.Id == "priority-low").Remove();
+        Assert.Equal(new[] { Priority.Urgent }, model.PriorityFilter);
+        model.ActiveFilters().Single(filter => filter.Id == "module").Remove();
+        Assert.Null(model.ModuleFilter);
+        Assert.Equal(2, model.ActiveFilters().Count);
+        model.ClearFilters();
+        Assert.Empty(model.ActiveFilters());
+        Assert.Equal(open, model.OpenTaskCount);
+    }
+
+    [Fact]
+    public void AStartAfterTheDueDateIsRefusedAndShown()
+    {
+        using var temp = new TempStore(seeded: true);
+        var model = temp.Model();
+        model.Destination = Destination.Project(model.Projects[0].Id);
+        var task = model.Tasks.First(item => item.Status == TaskStatus.Todo);
+        model.Save(task with { StartDate = "2026-12-20", DueDate = "2026-12-26" });
+        Assert.Null(model.ErrorMessage);
+        // What the date chip does when it closes with a start after the due date.
+        var saved = model.Tasks.First(item => item.Id == task.Id);
+        model.Save(saved with { StartDate = "2026-12-27" });
+        Assert.NotNull(model.ErrorMessage);
+        var after = temp.Store.Tasks(task.ProjectId).First(item => item.Id == task.Id);
+        Assert.Equal(("2026-12-20", "2026-12-26"), (after.StartDate, after.DueDate));
+    }
+
+    [Fact]
+    public void FoldedLanesAreKeptPerProject()
+    {
+        using var temp = new TempStore(seeded: true);
+        var settingsPath = Path.Combine(temp.Folder, "settings.json");
+        var model = temp.Model(AppSettings.Load(settingsPath));
+        var (first, second) = (model.Projects[0], model.Projects[1]);
+        model.Destination = Destination.Project(first.Id);
+        var todo = model.BoardLanes.First(lane => lane.Status == TaskStatus.Todo);
+        var doing = model.BoardLanes.First(lane => lane.Status == TaskStatus.Doing);
+        Assert.False(model.IsLaneFolded(todo));
+        model.SetLaneFolded(todo, true);
+        model.SetLaneFolded(doing, true);
+        model.SetLaneFolded(doing, false);
+        Assert.True(model.IsLaneFolded(todo));
+        Assert.False(model.IsLaneFolded(doing));
+
+        model.Destination = Destination.Project(second.Id);
+        Assert.All(model.Lanes, lane => Assert.False(model.IsLaneFolded(lane)));
+
+        // Still folded after a restart, and only in its own project.
+        var again = temp.Model(AppSettings.Load(settingsPath));
+        again.Destination = Destination.Project(first.Id);
+        Assert.Equal(new[] { todo.Id }, again.Lanes.Where(again.IsLaneFolded).Select(lane => lane.Id));
+    }
+
+    [Fact]
+    public void EveryViewIsInTheSwitcherWithAShortcut()
+    {
+        Assert.Equal(Enum.GetValues<WorkLayout>().Order(), WorkLayouts.All.Order());
+        Assert.Equal("Ctrl+Shift+1", WorkLayouts.All[0].Shortcut());
+        Assert.Equal($"Ctrl+Shift+{WorkLayouts.All.Length}", WorkLayout.Gantt.Shortcut());
+        using var temp = new TempStore(seeded: true);
+        var model = temp.Model();
+        model.Destination = Destination.Project(model.Projects[0].Id);
+        var commands = PaletteCommand.Available(model);
+        foreach (var layout in WorkLayouts.All)
+        {
+            var command = commands.Single(command => command.Id == $"layout-{AppSettings.RawValue(layout)}");
+            Assert.Equal(layout.Shortcut(), command.Shortcut);
+            // No other command of the palette is on a view's keys.
+            Assert.Single(commands, other => other.Shortcut == layout.Shortcut());
+            model.ProjectTab = ProjectTab.Overview;
+            command.Run(model);
+            Assert.Equal(layout, model.Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban));
+            Assert.Equal(ProjectTab.WorkItems, model.ProjectTab);
+        }
+    }
+
+    [Fact]
     public void CreatesAndEditsWorkItemsFromDrafts()
     {
         using var temp = new TempStore(seeded: true);

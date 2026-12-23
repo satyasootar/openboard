@@ -27,6 +27,21 @@ public static class Day
             : date.ToString("MMM d, yyyy", culture);
     }
 
+    /// A work item's start and due date as one label: "Dec 20 - 26, 2026", "Nov 28 - Dec 2, 2026",
+    /// "Dec 28, 2026 - Jan 2, 2027"; one date when both are the same day or only the due date is
+    /// set; "From Dec 20, 2026" with only a start; empty with neither.
+    public static string Range(string? start, string? due, CultureInfo? culture = null)
+    {
+        culture ??= CultureInfo.CurrentCulture;
+        string Full(DateTime day) => day.ToString("MMM d, yyyy", culture);
+        string Short(DateTime day) => day.ToString("MMM d", culture);
+        if (Date(start) is not { } from) return Date(due) is { } only ? Full(only) : "";
+        if (Date(due) is not { } to) return $"From {Full(from)}";
+        if (from == to) return Full(from);
+        if (from.Year != to.Year) return $"{Full(from)} - {Full(to)}";
+        return from.Month == to.Month ? $"{Short(from)} - {to.Day.ToString(culture)}, {to.ToString("yyyy", culture)}" : $"{Short(from)} - {Full(to)}";
+    }
+
     public static bool IsOverdue(string day) => string.CompareOrdinal(day, Today) < 0;
 
     public static DateTime FromMillis(long millis) => DateTimeOffset.FromUnixTimeMilliseconds(millis).LocalDateTime;
@@ -67,6 +82,7 @@ public static class Names
 {
     public static readonly TaskStatus[] BoardKinds = { TaskStatus.Todo, TaskStatus.Doing, TaskStatus.Done };
     public static readonly TaskKind[] Kinds = { TaskKind.Task, TaskKind.Feature, TaskKind.Improvement, TaskKind.Bug };
+    public static readonly TaskStatus[] Statuses = { TaskStatus.Backlog, TaskStatus.Todo, TaskStatus.Doing, TaskStatus.Done };
     public static readonly Priority[] Priorities = { Priority.Urgent, Priority.High, Priority.Medium, Priority.Low, Priority.None };
 
     public static string Title(this TaskStatus status) => status switch

@@ -404,8 +404,105 @@ public class ModuleProgressTests
     }
 }
 
+public class DateRangeTests
+{
+    [Theory]
+    [InlineData("2026-12-20", "2026-12-26", "Dec 20 - 26, 2026")]
+    [InlineData("2026-11-28", "2026-12-02", "Nov 28 - Dec 2, 2026")]
+    [InlineData("2026-12-28", "2027-01-02", "Dec 28, 2026 - Jan 2, 2027")]
+    [InlineData("2026-12-20", "2026-12-20", "Dec 20, 2026")]
+    [InlineData(null, "2026-12-26", "Dec 26, 2026")]
+    [InlineData("2026-12-20", null, "From Dec 20, 2026")]
+    [InlineData(null, null, "")]
+    public void StartAndDueReadAsOneRange(string? start, string? due, string expected)
+    {
+        Assert.Equal(expected, Day.Range(start, due, System.Globalization.CultureInfo.InvariantCulture));
+    }
+}
+
 public class GanttTests
 {
+    [Theory]
+    [InlineData("2026-12-28", 2026, 53)]
+    [InlineData("2027-01-03", 2026, 53)]
+    [InlineData("2027-01-04", 2027, 1)]
+    [InlineData("2024-12-30", 2025, 1)]
+    [InlineData("2021-01-03", 2020, 53)]
+    [InlineData("2026-12-21", 2026, 52)]
+    public void WeekNumbersAreIsoWeeks(string day, int year, int week)
+    {
+        Assert.Equal((year, week), Gantt.Week(Day.Date(day)!.Value));
+    }
+
+    [Fact]
+    public void DurationCountsBothEnds()
+    {
+        Assert.Equal("1 day", Gantt.Duration(new TaskItem { StartDate = "2026-12-10", DueDate = "2026-12-10" }));
+        Assert.Equal("7 days", Gantt.Duration(new TaskItem { StartDate = "2026-12-10", DueDate = "2026-12-16" }));
+        Assert.Equal("368 days", Gantt.Duration(new TaskItem { StartDate = "2026-12-30", DueDate = "2028-01-01" }));
+        Assert.Equal("", Gantt.Duration(new TaskItem { DueDate = "2026-12-16" }));
+        Assert.Equal("", Gantt.Duration(new TaskItem { StartDate = "2026-12-16" }));
+        Assert.Equal("", Gantt.Duration(new TaskItem()));
+    }
+
+    [Fact]
+    public void HeaderNamesWeeksMonthsAndQuarters()
+    {
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        var from = new DateTime(2026, 12, 14);
+
+        // Four whole weeks over the year change, and two days of a fifth.
+        var week = Gantt.Header(GanttScale.Week, from, 30, invariant);
+        Assert.Equal(new[] { "Week 51", "Week 52", "Week 53", "Week 1", "Week 2" }, week.Top.Select(span => span.Note));
+        Assert.Equal(new[] { "Dec 2026", "Dec 2026", "Dec 2026 - Jan 2027", "Jan 2027", "Jan 2027" }, week.Top.Select(span => span.Text));
+        Assert.Equal(new[] { (0, 7), (7, 7), (14, 7), (21, 7), (28, 2) }, week.Top.Select(span => (span.Offset, span.Days)));
+        Assert.Equal(30, week.Cells.Count);
+        Assert.Equal(("Mo", "14"), (week.Cells[0].Text, week.Cells[0].Note));
+        Assert.Equal(("Fr", "1"), (week.Cells[18].Text, week.Cells[18].Note));
+
+        var month = Gantt.Header(GanttScale.Month, from, 30, invariant);
+        Assert.Equal(new[] { ("December 2026", 0, 18), ("January 2027", 18, 12) }, month.Top.Select(span => (span.Text, span.Offset, span.Days)));
+        Assert.Equal(new[] { "W51", "W52", "W53", "W1", "W2" }, month.Cells.Select(span => span.Text));
+        Assert.Equal(new[] { "14", "21", "28", "4", "11" }, month.Cells.Select(span => span.Note));
+
+        var quarter = Gantt.Header(GanttScale.Quarter, from, 120, invariant);
+        Assert.Equal(new[] { "Q4 2026", "Q1 2027", "Q2 2027" }, quarter.Top.Select(span => span.Text));
+        Assert.Equal(new[] { "Dec", "Jan", "Feb", "Mar", "Apr" }, quarter.Cells.Select(span => span.Text));
+        Assert.Equal(120, quarter.Cells.Sum(span => span.Days));
+        Assert.Equal((18, 31), (quarter.Cells[1].Offset, quarter.Cells[1].Days));
+    }
+
+    [Theory]
+    [InlineData(1100)]
+    [InlineData(1650)]
+    [InlineData(2300)]
+    public void TheLeftEdgeCanStayOnItsDayAtAnyWidth(double page)
+    {
+        // OB-22: 40 days at 44 px, scrolled to day 20. However wide the page, the timeline is long
+        // enough to scroll there, so widening the window and narrowing it again shows the same dates.
+        const double dayWidth = 44, left = 20 * dayWidth;
+        var room = page - 32 - 340;
+        var days = Gantt.DaysToDraw(40, left, room, dayWidth);
+        Assert.True(days >= 40);
+        Assert.True(days * dayWidth - room >= left);
+    }
+
+    [Fact]
+    public void TheScaleIsKeptPerProject()
+    {
+        Assert.True(BoardSettings.IsKey(SettingKey.GanttScale));
+        Assert.Equal(GanttScale.Week, AppSettings.InMemory().Choice(SettingKey.GanttScale, GanttScale.Week));
+    }
+
+    [Fact]
+    public void ABarOutOfViewSaysWhichWay()
+    {
+        Assert.Equal(-1, Gantt.OutOfView(left: 10, width: 40, offset: 50, viewport: 300));
+        Assert.Equal(0, Gantt.OutOfView(left: 10, width: 41, offset: 50, viewport: 300));
+        Assert.Equal(0, Gantt.OutOfView(left: 349, width: 40, offset: 50, viewport: 300));
+        Assert.Equal(1, Gantt.OutOfView(left: 350, width: 40, offset: 50, viewport: 300));
+    }
+
     private static TaskItem Task(string id, string? start, string? due, string? module = null) =>
         new() { Id = id, StartDate = start, DueDate = due, ModuleId = module };
 

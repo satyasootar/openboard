@@ -58,7 +58,17 @@ public sealed class ProjectStore : IDisposable
 
     public List<TaskItem> Tasks(string projectId) => Call<List<TaskItem>>("tasks", new { project_id = projectId });
     public TaskItem CreateTask(string laneId, string title, bool atTop) => Call<TaskItem>("create_task", new { lane_id = laneId, title, at_top = atTop });
-    public TaskItem UpdateTask(TaskItem task) => Call<TaskItem>("update_task", new { task });
+    public TaskItem UpdateTask(TaskItem task) => Call<TaskItem>("update_task", new { task = WithoutCommit(task) });
+
+    /// A task as `update_task` gets it: without the commit link, which only the command and agents
+    /// set. With `commit_id` in it the core would resolve the commit again on every save.
+    public static System.Text.Json.Nodes.JsonObject WithoutCommit(TaskItem task)
+    {
+        var node = JsonSerializer.SerializeToNode(task, Json.Options)!.AsObject();
+        node.Remove("commit_id");
+        node.Remove("commit_date");
+        return node;
+    }
     public TaskItem MoveTask(string id, string laneId, int index) => Call<TaskItem>("move_task", new { id, lane_id = laneId, index = Index(index) });
     public TaskItem SetTaskStatus(string id, TaskStatus status) => Call<TaskItem>("set_task_status", new { id, status });
     public void DeleteTask(string id) => Run("delete_task", new { id });
@@ -71,6 +81,11 @@ public sealed class ProjectStore : IDisposable
     public TaskItem SetAgentSession(string id, AgentSession session, string? agent = null, string? claim = null) =>
         Call<TaskItem>("set_agent_session", new { id, session = session == AgentSession.None ? "" : session.ToString().ToLowerInvariant(), agent, claim });
     public List<TaskItem> ArchivedTasks(string projectId) => Call<List<TaskItem>>("archived_tasks", new { project_id = projectId });
+    /// The numbers of the project's Analytics panel, counted by the core. `now` in milliseconds
+    /// since 1970 and the local clock's offset from UTC say which day, week, and month it is.
+    public Analytics ProjectAnalytics(string projectId, long now, int utcOffsetMinutes) =>
+        Call<Analytics>("project_analytics", new { project_id = projectId, now, utc_offset_minutes = utcOffsetMinutes });
+
     public List<TaskChange> TaskHistory(string taskId) => Call<List<TaskChange>>("task_history", new { task_id = taskId });
     /// <summary>Home's lists in one read. The core has no time zone: it is told the day and when it began.</summary>
     public HomeData Home(string today, long todayStarted) => Call<HomeData>("home", new { today, today_started = todayStarted });

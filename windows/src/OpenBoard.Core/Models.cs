@@ -140,6 +140,11 @@ public sealed record TaskItem
     public string? CycleId { get; set; }
     public string? ModuleId { get; set; }
     public long? ArchivedAt { get; set; }
+    /// The linked commit's full hash and Git's committer timestamp (ISO 8601 with a time zone), as
+    /// the store answers them. Read-only here: `ProjectStore.UpdateTask` leaves both out of what
+    /// it sends, because the core takes a `commit_id` in an update as an edit of the link.
+    public string? CommitId { get; set; }
+    public string? CommitDate { get; set; }
     /// The agent that holds the work item or held it last, like "claude". Only the claim and
     /// release calls change it and `AgentSession`; saving a task leaves them alone.
     public string Agent { get; set; } = "";

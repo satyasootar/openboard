@@ -108,7 +108,16 @@ public sealed class BoardView
 
     private DoneDisplay DoneMode => Settings.Choice(SettingKey.DoneDisplay, DoneDisplay.Expanded);
 
-    private bool IsLaneCollapsed(Lane lane) => lane.Status == TaskStatus.Done && DoneMode == DoneDisplay.Collapsed;
+    /// A folded lane is a narrow strip. A Done lane folds by the Done lanes setting (Display, Ctrl+Shift+D);
+    /// every other lane by the project's folded lanes, which the List view shares.
+    private bool IsLaneCollapsed(Lane lane) =>
+        lane.Status == TaskStatus.Done ? DoneMode == DoneDisplay.Collapsed : Model.IsLaneFolded(lane);
+
+    private void SetLaneCollapsed(Lane lane, bool collapsed)
+    {
+        if (lane.Status == TaskStatus.Done) Settings.Set(SettingKey.DoneDisplay, collapsed ? DoneDisplay.Collapsed : DoneDisplay.Expanded);
+        else Model.SetLaneFolded(lane, collapsed);
+    }
 
     private List<Lane> Columns
     {
@@ -427,7 +436,7 @@ public sealed class BoardView
         foreach (var task in tasks)
         {
             sb.Append(task.Id).Append(':').Append(task.Title).Append(':').Append(task.Kind).Append(':')
-                .Append(task.Priority).Append(':').Append(task.DueDate).Append(':').Append(task.ModuleId).Append(':')
+                .Append(task.Priority).Append(':').Append(task.StartDate).Append(':').Append(task.DueDate).Append(':').Append(task.ModuleId).Append(':')
                 .Append(task.Agent).Append(':').Append(task.AgentSession).Append(':').Append(Model.IsBlocked(task.Id)).Append(':');
             foreach (var labelId in task.LabelIds) sb.Append(labelId).Append(',');
             sb.Append(';');
@@ -492,7 +501,6 @@ public sealed class BoardView
             };
             items.Children.Add(loadMore);
         }
-        if (adding && !onTop) items.Children.Add(NewTaskField(lane));
         if (tasks.Count == 0 && !adding)
         {
             items.Children.Add(new Border
@@ -505,6 +513,8 @@ public sealed class BoardView
                 Tag = "empty",
             });
         }
+        // New task stays in view under the cards while they scroll.
+        FrameworkElement? pinned = adding && !onTop ? NewTaskField(lane) : null;
         if (!adding)
         {
             var add = new Button
@@ -519,7 +529,7 @@ public sealed class BoardView
                 Tag = "add",
             }.Id($"lane-new-task-{lane.Name}", $"New task in {lane.Name}").Tip(NewTaskTooltip);
             add.Click += (_, _) => ActivateLaneAdd(lane);
-            items.Children.Add(add);
+            pinned = add;
         }
         if (hidden > 0)
         {
@@ -576,7 +586,8 @@ public sealed class BoardView
             Background = Ui.SubtleSecondary,
             BorderBrush = Ui.CardStroke,
             BorderThickness = new Thickness(1),
-            Child = Ui.Rows("auto,*", LaneHeader(lane, tasks.Count), laneScroll),
+            Child = Ui.Rows("auto,*,auto", LaneHeader(lane, tasks.Count), laneScroll,
+                pinned is null ? null : new Border { Child = pinned, Padding = new Thickness(8, 2, 8, 8) }),
             VerticalAlignment = VerticalAlignment.Stretch,
         }.Id($"lane-{lane.Name}", lane.Name);
         column.ContextFlyout = LaneMenu(lane);
@@ -601,7 +612,7 @@ public sealed class BoardView
             BorderThickness = new Thickness(1),
             Child = body,
             VerticalAlignment = VerticalAlignment.Stretch,
-        }.Tip($"Expand {lane.Name} ({count}) — drop tasks here to mark done")
+        }.Tip(lane.Status == TaskStatus.Done ? $"Expand {lane.Name} ({count}). Drop a card here to mark it done." : $"Unfold {lane.Name} ({count}). Drop a card here to move it to the top of this lane.")
          .Id($"lane-collapsed-{lane.Name}", $"{lane.Name} (collapsed, {count})");
         column.ContextFlyout = LaneMenu(lane);
         column.PointerEntered += (_, _) =>
@@ -615,7 +626,7 @@ public sealed class BoardView
         column.Tapped += (_, e) =>
         {
             if (drag is not null) return;
-            Settings.Set(SettingKey.DoneDisplay, DoneDisplay.Expanded);
+            SetLaneCollapsed(lane, false);
             e.Handled = true;
         };
         laneViews[lane.Id] = (lane, new StackPanel(), new ScrollViewer(), column, true);
@@ -719,7 +730,7 @@ public sealed class BoardView
                 collapsedHeader.Tapped += (_, e) =>
                 {
                     if (drag is not null) return;
-                    Settings.Set(SettingKey.DoneDisplay, DoneDisplay.Expanded);
+                    SetLaneCollapsed(lane, false);
                     e.Handled = true;
                 };
                 headerCard = collapsedHeader;
@@ -943,10 +954,12 @@ public sealed class BoardView
             doneHeader.Margin = new Thickness(8, 6, 6, 6);
             return doneHeader;
         }
-        var header = Ui.Columns("auto,auto,auto,*,auto,auto",
+        var fold = Ui.IconButton("\uE76C", $"Fold {lane.Name}", () => SetLaneCollapsed(lane, true), 11);
+        if (!preview) fold.Id($"lane-collapse-{lane.Name}");
+        var header = Ui.Columns("auto,auto,auto,*,auto,auto,auto",
             Parts.StatusIcon(lane.Status).Margin(0, 0, 8, 0),
             Ui.Text(lane.Name, 14, FontWeights.SemiBold).Margin(0, 0, 8, 0),
-            badge, null, add, more);
+            badge, null, fold, add, more);
         header.Margin = new Thickness(12, 8, 6, 6);
         return header;
     }
@@ -994,6 +1007,12 @@ public sealed class BoardView
             menu.Items.Add(Ui.Item("Hide Done Lanes",
                 () => Settings.Set(SettingKey.DoneDisplay, DoneDisplay.Hidden),
                 "\uED1A", "lane-hide-done"));
+            menu.Items.Add(Ui.Separator());
+        }
+        if (lane.Status != TaskStatus.Done)
+        {
+            var folded = Model.IsLaneFolded(lane);
+            menu.Items.Add(Ui.Item(folded ? "Unfold Lane" : "Fold Lane", () => SetLaneCollapsed(lane, !folded), folded ? "\uE76B" : "\uE76C", "lane-toggle-fold"));
             menu.Items.Add(Ui.Separator());
         }
         menu.Items.Add(Ui.Item("Rename…", () => Model.LaneBeingRenamed = lane, "", "lane-rename"));
@@ -1137,7 +1156,6 @@ public sealed class BoardView
         var labels = Model.LabelsOf(task);
         var module = Model.ModuleOf(task);
         var showsPriority = Settings.Bool(SettingKey.ShowPriority) && task.Priority != Priority.None;
-        var showsDue = Settings.Bool(SettingKey.ShowDueDate) && task.DueDate is not null;
         var showsLabels = Settings.Bool(SettingKey.ShowLabels) && labels.Count > 0;
         var showsModule = Settings.Bool(SettingKey.ShowModule) && module is not null;
         var isBlocked = Model.IsBlocked(task.Id);
@@ -1145,13 +1163,24 @@ public sealed class BoardView
 
         var column = new StackPanel { Spacing = density.Spacing() };
         var showsId = Settings.Bool(SettingKey.ShowTaskId);
-        if (showsId || showsPriority)
+        var showsDates = Settings.Bool(SettingKey.ShowDueDate);
+        var hasDates = task.StartDate is not null || task.DueDate is not null;
+        // An item without dates gets no empty chip (it would make every card taller): a small
+        // calendar button shows at the end of the id row while the card is hovered or it has the keyboard.
+        Button? setDates = null;
+        if (showsId)
         {
-            var left = showsId
-                ? (UIElement)Ui.Row(5, Parts.KindIcon(task.Kind, 12), Ui.Text(Model.Identifier(task), 11, FontWeights.Medium, Ui.TextTertiary), AgentMarks.OnCard(Model, task))
-                : new Grid();
-            var right = showsPriority ? Parts.PriorityIcon(task.Priority, 12, isDone) : null;
-            column.Children.Add(Ui.Columns("*,auto", left, right));
+            if (showsDates && !hasDates && !isGhost && !preview)
+            {
+                setDates = TaskChips.Dates(shell, task);
+                setDates.Content = Ui.Icon("\uE787", 11, Ui.TextTertiary);
+                setDates.Padding = new Thickness(3);
+                setDates.MinHeight = 0;
+                setDates.BorderThickness = new Thickness(0);
+                ToolTipService.SetToolTip(setDates, "Set the start and due date");
+            }
+            column.Children.Add(Ui.Columns("*,auto",
+                Ui.Row(5, Parts.KindIcon(task.Kind, 12), Ui.Text(Model.Identifier(task), 11, FontWeights.Medium, Ui.TextTertiary), AgentMarks.OnCard(Model, task)), setDates));
         }
         if (!isGhost && !preview && Model.RenamingTaskId == task.Id)
         {
@@ -1180,26 +1209,16 @@ public sealed class BoardView
             }
             column.Children.Add(title);
         }
-        if (isBlocked || showsDue || showsLabels || showsModule || task.AgentSession.Holds())
-        {
-            var chips = new FlowPanel { Spacing = 4 };
-            if (isBlocked) chips.Children.Add(Parts.BlockedChip());
-            if (showsLabels)
-            {
-                if (labels.Count > 2)
-                {
-                    chips.Children.Add(Parts.Chip(Ui.Dot(Ui.Token(labels[0].Color), 7), $"{labels.Count} labels", tip: string.Join(", ", labels.Select(label => label.Name))));
-                }
-                else
-                {
-                    foreach (var label in labels) chips.Children.Add(Parts.LabelChip(label));
-                }
-            }
-            if (showsModule && module is not null) chips.Children.Add(Parts.Chip(Ui.Icon("", 10.5, Ui.TextSecondary), module.Name, tip: $"Module: {module.Name}", maxTextWidth: 140));
-            if (showsDue && task.DueDate is { } due) chips.Children.Add(Parts.DueChip(due, isDone));
-            if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
-            column.Children.Add(chips);
-        }
+        // The properties as chips that wrap; each changes its value in place (`TaskChips`), as in the List.
+        // The lane is the status, so there is no status chip. More than one label is one "3 labels" chip.
+        var chips = new FlowPanel { Spacing = 4 };
+        if (isBlocked) chips.Children.Add(Parts.BlockedChip());
+        if (showsPriority) chips.Children.Add(TaskChips.Priority(shell, task));
+        if (showsDates && hasDates) chips.Children.Add(TaskChips.Dates(shell, task));
+        if (showsModule && TaskChips.Module(shell, task) is { } moduleChip) chips.Children.Add(moduleChip);
+        if (showsLabels && TaskChips.Labels(shell, task, named: 0) is { } labelsChip) chips.Children.Add(labelsChip);
+        if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
+        if (chips.Children.Count > 0) column.Children.Add(chips);
 
         var style = Settings.Choice(SettingKey.CardStyle, CardStyle.Glass);
         var card = new WorkItemCard
@@ -1239,8 +1258,16 @@ public sealed class BoardView
             if (Model.SelectedTaskId != task.Id) card.BorderBrush = Ui.CardStroke;
         };
         card.Hand();
-        card.Tapped += (_, _) => card.Activate?.Invoke();
-        card.DoubleTapped += (_, _) => Model.OpenInSheet(task);
+        if (setDates is not null) TaskChips.RevealOnHover(card, new[] { setDates });
+        // A tap on a chip is the chip's own: it changes a value and leaves the selection alone.
+        card.Tapped += (_, e) =>
+        {
+            if (TaskChips.ButtonAt(e.OriginalSource, card) is null) card.Activate?.Invoke();
+        };
+        card.DoubleTapped += (_, e) =>
+        {
+            if (TaskChips.ButtonAt(e.OriginalSource, card) is null) Model.OpenInSheet(task);
+        };
         card.ContextFlyout = Parts.TaskMenu(shell, task);
         card.PointerPressed += (_, e) => Press(card, task, swimlane, e);
         if (!cardViews.TryGetValue(task.Id, out var list))

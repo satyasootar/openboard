@@ -7,27 +7,29 @@ using OpenBoard.Core;
 
 namespace OpenBoard.App;
 
-/// The Gantt layout of the Board tab: one row per dated work item, a bar from its start date to its
-/// due date on a day scale, grouped by module. `Gantt.Plan` (Core) decides what goes where; this draws it.
+/// The Gantt view of Work Items: one row per dated work item, a bar from its start date to its
+/// due date, grouped by module, at one of three scales. `Gantt` (Core) decides what goes where,
+/// the week numbers, and the header's text; this draws it.
 public sealed partial class ProjectView
 {
-    private enum GanttZoom { Days, Weeks, Months }
-
     private const double GanttRowHeight = 34;
     private const double GanttHeaderHeight = 46;
-    /// The names column: 280 px where there is room, less on a narrow page so the timeline keeps some.
-    private double GanttNamesWidth => Math.Clamp(Math.Floor(scroll.ActualWidth * 0.3), 140, 280);
+    private const double GanttDurationWidth = 58;
+    /// The left table: 340 px where there is room, less on a narrow page so the timeline keeps some.
+    private double GanttNamesWidth => Math.Clamp(Math.Floor(scroll.ActualWidth * 0.34), 170, 340);
 
-    // ponytail: the zoom lasts until the app closes; make it a setting if it should be remembered.
-    private GanttZoom ganttZoom = GanttZoom.Days;
-    /// Where the timeline is scrolled to, kept while the page rebuilds under it. Null goes to today.
-    private double? ganttOffset;
+    /// The day (and the part of it) at the timeline's left edge, kept while the page rebuilds under
+    /// it, at any width and scale. Null goes to today. A day, not a scroll offset: a wide window
+    /// has less to scroll, and an offset it cut short used to come back as other dates (OB-22).
+    private DateTime? ganttLeft;
+    /// The timeline on the page now; a replaced one may still report a scroll and is not listened to.
+    private ScrollViewer? ganttScroll;
     private string? ganttProjectId;
 
     private FrameworkElement GanttLayout()
     {
         var today = Day.Now().Date;
-        if (ganttProjectId != Model.SelectedProject?.Id) ganttOffset = null;
+        if (ganttProjectId != Model.SelectedProject?.Id) ganttLeft = null;
         ganttProjectId = Model.SelectedProject?.Id;
         var chart = Gantt.Plan(Model.Lanes.SelectMany(lane => Model.VisibleTasks(lane)), Model.Modules, today);
 
@@ -40,7 +42,7 @@ public sealed partial class ProjectView
         }
         else
         {
-            page.Children.Add(GanttToolbar());
+            page.Children.Add(GanttToolbar(chart.Groups.Sum(group => group.Bars.Count)));
             page.Children.Add(GanttTimeline(chart, today));
         }
         if (chart.Unscheduled.Count > 0)
@@ -49,40 +51,54 @@ public sealed partial class ProjectView
             var rows = Ui.Column(2, Ui.Text($"Without dates · {chart.Unscheduled.Count}", 13, FontWeights.SemiBold, Ui.TextSecondary).Margin(10, 0, 0, 6));
             foreach (var task in chart.Unscheduled.Take(limit)) rows.Children.Add(WorkItemRow(task));
             if (chart.Unscheduled.Count > limit)
-                rows.Children.Add(Ui.Caption($"+{chart.Unscheduled.Count - limit} more on the board").Margin(10, 6, 0, 0));
+                rows.Children.Add(Ui.Caption($"+{chart.Unscheduled.Count - limit} more in Work Items").Margin(10, 6, 0, 0));
             page.Children.Add(Ui.Card(rows, 12, 8).Id("gantt-unscheduled", "Work items without dates"));
         }
         return page;
     }
 
-    private FrameworkElement GanttToolbar()
+    /// The rows on the timeline as a number, the scale, and Today, at the right as in the other views' controls.
+    private FrameworkElement GanttToolbar(int rows)
     {
-        var zoom = new DropDownButton { Content = Ui.Text(ganttZoom.ToString()) }.Tip("Zoom").Id("gantt-zoom");
-        zoom.Flyout = Ui.Menu(Enum.GetValues<GanttZoom>().Select(value => (MenuFlyoutItemBase)Ui.Radio(value.ToString(), "gantt-zoom", value == ganttZoom, () =>
-        {
-            ganttZoom = value;
-            ganttOffset = null;
-            Render();
-        })).ToArray());
+        var scale = Settings.Choice(SettingKey.GanttScale, GanttScale.Week);
+        var count = Ui.Text(rows == 1 ? "1 work item" : $"{rows} work items", 12, null, Ui.TextSecondary).Id("gantt-count");
+        count.VerticalAlignment = VerticalAlignment.Center;
+        var scales = Segments("gantt-scale", "Scale", Enum.GetValues<GanttScale>().Select(value => new Segment(
+            $"gantt-scale-{AppSettings.RawValue(value)}", value.ToString(), value.Tip(),
+            Ui.Text(value.ToString(), 13, value == scale ? FontWeights.SemiBold : null, value == scale ? Ui.TextPrimary : Ui.TextSecondary),
+            value == scale, () => Settings.Set(SettingKey.GanttScale, value))));
         var goToday = Ui.Button("Today", () =>
         {
-            ganttOffset = null;
+            ganttLeft = null;
             Render();
         }).Id("gantt-today");
-        return Ui.Row(8, zoom, goToday);
+        var bar = Ui.Row(10, count, scales, goToday);
+        bar.HorizontalAlignment = HorizontalAlignment.Right;
+        return bar;
     }
 
     private FrameworkElement GanttTimeline(GanttChart chart, DateTime today)
     {
-        var dayWidth = ganttZoom switch { GanttZoom.Days => 30.0, GanttZoom.Weeks => 12.0, _ => 4.0 };
-        // At least as many days as fill the page, so a zoomed-out timeline isn't a strip in the middle.
-        var room = Math.Max(scroll.ActualWidth - 32 - GanttNamesWidth, 0);
-        var days = Math.Max(chart.Days, (int)Math.Ceiling(room / dayWidth));
+        var scale = Settings.Choice(SettingKey.GanttScale, GanttScale.Week);
+        var dayWidth = scale switch { GanttScale.Week => 44.0, GanttScale.Month => 8.0, _ => 3.0 };
+        var namesWidth = GanttNamesWidth;
+        var todayColumn = chart.Offset(today);
+        // Where the left edge goes: the day it was on, or today a little in from the left.
+        var offset = ganttLeft is { } leftDay
+            ? Math.Max(0, (leftDay - chart.From).TotalDays * dayWidth)
+            : Math.Max(0, todayColumn * dayWidth - Math.Max(3 * dayWidth, 60));
+        // At least as many days as fill the page from there, so a zoomed-out timeline isn't a strip
+        // in the middle and the left edge can stay on its day however wide the window gets.
+        var room = Math.Max(scroll.ActualWidth - 32 - namesWidth, 0);
+        var days = Gantt.DaysToDraw(chart.Days, offset, room, dayWidth);
         var width = days * dayWidth;
         var height = GanttHeaderHeight + chart.Groups.Sum(group => group.Bars.Count + 1) * GanttRowHeight;
         // Top aligned: the timeline's scroll bar makes its cell taller than the rows.
-        var names = new Canvas { Width = GanttNamesWidth, Height = height, VerticalAlignment = VerticalAlignment.Top };
+        var names = new Canvas { Width = namesWidth, Height = height, VerticalAlignment = VerticalAlignment.Top };
         var time = new Canvas { Width = width, Height = height, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        // Over the timeline, not scrolled with it: the arrows of the rows whose bar is out of view.
+        var arrows = new Canvas { Height = height, VerticalAlignment = VerticalAlignment.Top };
+        var reveal = new List<(Button Arrow, double Left, double Width)>();
 
         void Place(Canvas canvas, FrameworkElement element, double x, double y)
         {
@@ -92,35 +108,84 @@ public sealed partial class ProjectView
         }
         Rectangle Fill(Microsoft.UI.Xaml.Media.Brush brush, double w, double h) => new() { Fill = brush, Width = w, Height = h };
 
-        // The scale: months above, days below; weekends shaded where a day is wide enough to tell.
-        for (var day = 0; day < days; day++)
+        // Weekends a shade darker, where a day is wide enough to tell.
+        if (scale != GanttScale.Quarter)
         {
-            var date = chart.From.AddDays(day);
-            var x = day * dayWidth;
-            if (ganttZoom != GanttZoom.Months && date.DayOfWeek == DayOfWeek.Saturday)
-                Place(time, Fill(Ui.SubtleSecondary, Math.Min(2 * dayWidth, width - x), height - GanttHeaderHeight), x, GanttHeaderHeight);
-            // Days are wide enough that a month's name scrolls out of sight; it shows again mid-month.
-            if (day == 0 || date.Day == 1 || (ganttZoom == GanttZoom.Days && date.Day == 16))
+            for (var day = (6 - (int)chart.From.DayOfWeek + 7) % 7; day < days; day += 7)
+                Place(time, Fill(Ui.SubtleSecondary, Math.Min(2 * dayWidth, width - day * dayWidth), height - GanttHeaderHeight), day * dayWidth, GanttHeaderHeight);
+        }
+        // Today: one column from top to bottom, under the header's text and the bars.
+        var todayMark = Fill(Ui.Accent, Math.Max(dayWidth, 3), height);
+        todayMark.Opacity = 0.18;
+        Place(time, todayMark, todayColumn * dayWidth, 0);
+
+        // The scale: the long stretches on top (months, with the week number at the end of each week), a cell per column under them.
+        // A stretch's name is drawn whole or not at all: it follows the left edge while its stretch
+        // is scrolled through, and goes when what is left of the stretch is too narrow for it, so no
+        // name is cut mid-word at the edge and two names never sit on each other (OB-14).
+        var header = Gantt.Header(scale, chart.From, days);
+        var labels = new List<(TextBlock Text, double From, double To, double Width, bool Follows)>();
+        foreach (var span in header.Top)
+        {
+            var (x, w) = (span.Offset * dayWidth, span.Days * dayWidth);
+            if (span.Offset > 0) Place(time, Fill(Ui.Divider, 1, height), x, 0);
+            var right = x + w - 7;
+            if (span.Note.Length > 0)
             {
-                Place(time, Ui.Text(date.ToString("MMMM yyyy", CultureInfo.CurrentCulture), 12, FontWeights.SemiBold, Ui.TextSecondary), x + 6, 5);
-                if (day > 0 && date.Day == 1) Place(time, Fill(Ui.Divider, 1, height), x, 0);
+                var note = Ui.Text(span.Note, 11, null, Ui.TextTertiary);
+                note.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                var noteWidth = note.DesiredSize.Width;
+                if (noteWidth <= w - 14)
+                {
+                    Place(time, note, right - noteWidth, 6);
+                    labels.Add((note, right - noteWidth, right, noteWidth, false));
+                    right -= noteWidth + 10;
+                }
             }
-            var marksDay = ganttZoom == GanttZoom.Days || (ganttZoom == GanttZoom.Weeks && date.DayOfWeek == DayOfWeek.Monday);
-            if (!marksDay) continue;
+            var title = Ui.Text(span.Text, 12, FontWeights.SemiBold, Ui.TextSecondary);
+            title.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            Place(time, title, x + 7, 5);
+            labels.Add((title, x + 7, right, title.DesiredSize.Width, true));
+        }
+        void PlaceLabels(double scrolledTo)
+        {
+            foreach (var (text, from, to, width, follows) in labels)
+            {
+                var at = follows ? Math.Max(from, scrolledTo + 7) : from;
+                var whole = at >= scrolledTo && at + width <= to;
+                text.Opacity = whole ? 1 : 0;
+                if (whole && follows) Canvas.SetLeft(text, at);
+            }
+        }
+        PlaceLabels(offset);
+        foreach (var cell in header.Cells)
+        {
+            var (x, w) = (cell.Offset * dayWidth, cell.Days * dayWidth);
             Place(time, Fill(Ui.Divider, 1, height - GanttHeaderHeight + 6), x, GanttHeaderHeight - 6);
-            var number = Ui.Text(date.Day.ToString(CultureInfo.CurrentCulture), 11, date == today ? FontWeights.SemiBold : null,
-                date == today ? Ui.Accent : Ui.TextTertiary);
-            if (ganttZoom == GanttZoom.Days)
-            {
-                number.Width = dayWidth;
-                number.TextAlignment = TextAlignment.Center;
-                Place(time, number, x, 25);
-            }
-            else Place(time, number, x + 4, 25);
+            if (w < 28) continue;
+            var isToday = scale == GanttScale.Week && cell.Offset == todayColumn;
+            FrameworkElement note = isToday
+                ? new Border
+                {
+                    Background = Ui.Accent,
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(4, 0, 4, 1),
+                    Child = Ui.Text(cell.Note, 11, FontWeights.SemiBold, Ui.OnAccent),
+                }
+                : Ui.Text(cell.Note, 11, FontWeights.SemiBold, Ui.TextSecondary);
+            var line = Ui.Columns("*,auto", Ui.Text(cell.Text, 11, null, Ui.TextTertiary), note);
+            line.Width = w - 8;
+            Place(time, line, x + 4, 24);
         }
         Place(time, Fill(Ui.Divider, width, 1), 0, GanttHeaderHeight);
-        Place(names, Fill(Ui.Divider, GanttNamesWidth, 1), 0, GanttHeaderHeight);
+        Place(names, Ui.Text("Work items", 12, FontWeights.SemiBold, Ui.TextSecondary), 12, 16);
+        var durationTitle = Ui.Text("Duration", 12, FontWeights.SemiBold, Ui.TextSecondary);
+        durationTitle.Width = GanttDurationWidth;
+        durationTitle.TextAlignment = TextAlignment.Right;
+        Place(names, durationTitle, namesWidth - GanttDurationWidth - 12, 16);
+        Place(names, Fill(Ui.Divider, namesWidth, 1), 0, GanttHeaderHeight);
 
+        ScrollViewer timeScroll = null!;
         var y = GanttHeaderHeight;
         foreach (var group in chart.Groups)
         {
@@ -135,38 +200,62 @@ public sealed partial class ProjectView
                 var done = task.Status == TaskStatus.Done;
                 var title = Ui.Text(task.Title, 13, null, done ? Ui.TextSecondary : Ui.TextPrimary);
                 title.TextTrimming = TextTrimming.CharacterEllipsis;
+                var duration = Ui.Text(Gantt.Duration(task), 12, null, Ui.TextSecondary).Id($"gantt-duration-{id}");
+                duration.Width = GanttDurationWidth;
+                duration.TextAlignment = TextAlignment.Right;
                 var name = OverviewLink(
-                    Ui.Columns("auto,auto,*", Parts.KindIcon(task.Kind, 13).Margin(0, 0, 8, 0),
-                        Ui.Text(id, 12, FontWeights.Medium, Ui.TextSecondary).Margin(0, 0, 8, 0), title),
+                    Ui.Columns("auto,auto,*,auto", Parts.KindIcon(task.Kind, 13).Margin(0, 0, 8, 0),
+                        Ui.Text(id, 12, FontWeights.Medium, Ui.TextSecondary).Margin(0, 0, 8, 0), title, duration),
                     $"gantt-row-{id}", $"{id} {task.Title}", () => Model.Open(task));
-                name.Width = GanttNamesWidth - 8;
+                name.Width = namesWidth - 8;
                 name.Height = GanttRowHeight - 4;
                 name.Padding = new Thickness(8, 0, 8, 0);
                 if (Model.SelectedTaskId == task.Id) name.Background = Ui.SubtleSecondary;
                 name.ContextFlyout = Parts.TaskMenu(shell, task);
                 Place(names, name, 4, y + 2);
 
-                var overdue = !done && task.DueDate is { } due && Day.IsOverdue(due);
+                // The bar takes its lane's status color, with the title inside when it fits and beside it when it doesn't.
+                var color = Ui.Hex(task.Status.Color() ?? Palette.Hex("gray"));
                 var length = (bar.End - bar.Start).Days + 1;
+                var barWidth = Math.Max(length * dayWidth - 4, 8);
+                var inside = Ui.Text(task.Title, 12, FontWeights.Medium, Ui.Solid(Ui.ContrastInk(color)));
+                inside.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                var fits = inside.DesiredSize.Width + 14 <= barWidth;
                 var shape = new Border
                 {
-                    Width = Math.Max(length * dayWidth - 4, 8),
-                    Height = 18,
+                    Width = barWidth,
+                    Height = 22,
                     CornerRadius = new CornerRadius(4),
-                    Background = done ? Ui.Success : overdue ? Ui.Critical : task.Status == TaskStatus.Doing ? Ui.Accent : Ui.TextTertiary,
-                    Opacity = done ? 0.6 : 1,
-                }.Tip($"{id} {task.Title}\n{GanttDates(task)}");
+                    Background = Ui.Solid(color),
+                    Padding = new Thickness(7, 0, 7, 1),
+                    Child = fits ? inside.Align(HorizontalAlignment.Left, VerticalAlignment.Center) : null,
+                }.Id($"gantt-bar-{id}", $"{id} {task.Title}, {GanttDates(task)}");
+                ToolTipService.SetToolTip(shape, $"{id} {task.Title}\n{GanttDates(task)}");
                 shape.Hand().Tapped += (_, _) => Model.Open(task);
                 var left = chart.Offset(bar.Start) * dayWidth + 2;
-                Place(time, shape, left, y + (GanttRowHeight - 18) / 2);
-                Place(time, Ui.Text(task.Title, 12, null, Ui.TextSecondary), left + shape.Width + 8, y + 8);
+                Place(time, shape, left, y + (GanttRowHeight - 22) / 2);
+                if (!fits) Place(time, Ui.Text(task.Title, 12, null, Ui.TextSecondary), left + barWidth + 8, y + 8);
+
+                var arrow = new Button
+                {
+                    Content = Ui.Icon("\uE72A", 10),
+                    Padding = new Thickness(6, 5, 6, 5),
+                    MinWidth = 0,
+                    MinHeight = 0,
+                    Background = Ui.SolidLayer,
+                    BorderBrush = Ui.CardStroke,
+                    Visibility = Visibility.Collapsed,
+                }.Id($"gantt-reveal-{id}", $"Scroll to the bar of {id}");
+                ToolTipService.SetToolTip(arrow, "Scroll to this item's bar");
+                // The bar lands a little in from the left edge.
+                arrow.Click += (_, _) => timeScroll.ChangeView(Math.Max(0, left - 2 * dayWidth - 24), null, null);
+                Place(arrows, arrow, 6, y + 5);
+                reveal.Add((arrow, left, barWidth));
                 y += GanttRowHeight;
             }
         }
-        // Today, over the rows.
-        Place(time, Fill(Ui.Accent, 2, height - GanttHeaderHeight + 4), chart.Offset(today) * dayWidth + dayWidth / 2 - 1, GanttHeaderHeight - 4);
 
-        var timeScroll = new ScrollViewer
+        timeScroll = new ScrollViewer
         {
             Content = time,
             HorizontalScrollMode = ScrollMode.Enabled,
@@ -175,17 +264,50 @@ public sealed partial class ProjectView
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Padding = new Thickness(0, 0, 0, 14),
         }.Id("gantt-timeline", "Timeline");
-        // Today sits three days in from the left unless the timeline was scrolled somewhere.
-        var offset = ganttOffset ?? Math.Max(0, (chart.Offset(today) - 3) * dayWidth);
-        timeScroll.Loaded += (_, _) => timeScroll.ChangeView(offset, null, null, true);
+
+        // An arrow shows on a row while its bar is out of view, at the edge the bar is past, pointing at it.
+        void RefreshArrows()
+        {
+            var viewport = timeScroll.ViewportWidth;
+            if (viewport <= 0) return;
+            foreach (var (arrow, left, barWidth) in reveal)
+            {
+                var side = Gantt.OutOfView(left, barWidth, timeScroll.HorizontalOffset, viewport);
+                arrow.Visibility = side == 0 ? Visibility.Collapsed : Visibility.Visible;
+                if (side == 0) continue;
+                ((FontIcon)arrow.Content).Glyph = side < 0 ? "\uE72B" : "\uE72A";
+                Canvas.SetLeft(arrow, side < 0 ? 6 : Math.Max(6, viewport - 34));
+            }
+        }
+
+        ganttScroll = timeScroll;
+        // The width this timeline was drawn for. A resize changes it before the page is drawn again,
+        // and the scroll position that resize cuts short must not be taken for where the user scrolled to.
+        double drawnFor = 0;
+        timeScroll.Loaded += (_, _) =>
+        {
+            timeScroll.ChangeView(offset, null, null, true);
+            RefreshArrows();
+        };
+        timeScroll.SizeChanged += (_, _) =>
+        {
+            if (drawnFor <= 0) drawnFor = timeScroll.ViewportWidth;
+            RefreshArrows();
+        };
         timeScroll.ViewChanged += (_, args) =>
         {
-            if (!args.IsIntermediate && timeScroll.IsLoaded) ganttOffset = timeScroll.HorizontalOffset;
+            RefreshArrows();
+            PlaceLabels(timeScroll.HorizontalOffset);
+            if (args.IsIntermediate || !timeScroll.IsLoaded || !ReferenceEquals(ganttScroll, timeScroll)) return;
+            if (drawnFor <= 0 || Math.Abs(timeScroll.ViewportWidth - drawnFor) > 1) return;
+            ganttLeft = chart.From.AddDays(timeScroll.HorizontalOffset / dayWidth);
         };
 
         var edge = Fill(Ui.Divider, 1, height);
         edge.VerticalAlignment = VerticalAlignment.Top;
-        var grid = Ui.Columns($"{GanttNamesWidth.ToString(CultureInfo.InvariantCulture)},auto,*", names, edge, timeScroll);
+        var grid = Ui.Columns($"{namesWidth.ToString(CultureInfo.InvariantCulture)},auto,*", names, edge, timeScroll);
+        Grid.SetColumn(arrows, 2);
+        grid.Children.Add(arrows);
         return Ui.Card(grid, 0, 8);
     }
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -29,6 +30,13 @@ public sealed partial class ProjectView
     // The Overview is rebuilt on every change, so its description editor is kept and moved into each new page.
     private readonly MarkdownEditor description;
     private readonly Border descriptionCard;
+    /// A long description is cut here with a fade and Show more; the card doesn't scroll (OB-43).
+    private const double DescriptionFold = 320;
+    private readonly ScrollViewer descriptionClip;
+    private readonly Border descriptionFade = new() { Height = 64, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
+    private readonly Button descriptionMore;
+    /// The projects whose description is shown whole (Show more, or it was edited), until the app closes.
+    private readonly HashSet<string> descriptionOpen = new();
     private readonly DispatcherTimer descriptionPause = new() { Interval = TimeSpan.FromSeconds(2) };
     private string? descriptionProjectId;
     private readonly FrameAnimation listDoneMotion = new();
@@ -57,9 +65,32 @@ public sealed partial class ProjectView
         this.shell = shell;
         board = new BoardView(shell);
         description = new MarkdownEditor(shell, inputId: "overview-description-input", inputName: "Project description") { Placeholder = "Add a description…" };
-        descriptionCard = Ui.Card(Ui.Column(10, Ui.Subtitle("Description"),
-            new ScrollViewer { Content = description.Element, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }), 20, 12)
+        // A readable line length: on a wide window the card is wide, the text in it is not (OB-15).
+        description.Element.MaxWidth = 900;
+        description.Element.HorizontalAlignment = HorizontalAlignment.Left;
+        // A viewer that never scrolls: it measures the whole text and shows the top of it, so the
+        // text's own height says whether there is more.
+        descriptionClip = new ScrollViewer
+        {
+            Content = description.Element,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            IsTabStop = false,
+        };
+        descriptionMore = Ui.Button("Show more", ToggleDescription).Id("overview-description-more", "Show more of the description");
+        descriptionMore.HorizontalAlignment = HorizontalAlignment.Left;
+        var descriptionText = new Grid();
+        descriptionText.Children.Add(descriptionClip);
+        descriptionText.Children.Add(descriptionFade);
+        descriptionCard = Ui.Card(Ui.Column(10, Ui.Subtitle("Description"), descriptionText, descriptionMore), 20, 12)
             .Id("overview-description", "Project description");
+        description.Element.SizeChanged += (_, _) => RefreshDescriptionFold();
+        // Editing shows the whole text, and it stays whole until Show less.
+        description.Element.GotFocus += (_, _) =>
+        {
+            if (description.IsFocused && descriptionProjectId is { } id && descriptionOpen.Add(id)) RefreshDescriptionFold();
+        };
         // Saved like a work item's notes: after a pause in typing and on leaving the field.
         description.Changed += () =>
         {
@@ -104,6 +135,7 @@ public sealed partial class ProjectView
         var keepScroll = page == lastPage;
         if (!keepScroll) openFilter?.Hide();
         if (openFilter is null || !keepScroll) RenderHeader(project);
+        else RefreshFilterState();
         lastPage = page;
         switch (Model.ProjectTab)
         {
@@ -116,6 +148,8 @@ public sealed partial class ProjectView
                 var workLayout = Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban);
                 if (workLayout == WorkLayout.List) Show(ListLayout(), keepScroll);
                 else if (workLayout == WorkLayout.Gantt) Show(GanttLayout(), keepScroll);
+                else if (workLayout == WorkLayout.Calendar) Show(CalendarPage(), keepScroll);
+                else if (workLayout == WorkLayout.Spreadsheet) content.Content = SpreadsheetLayout();
                 else
                 {
                     content.Content = board.Element;
@@ -141,24 +175,38 @@ public sealed partial class ProjectView
     }
 
 
-    private static int HeaderTier(double width) => width <= 0 ? 0 : width < 480 ? 3 : width < 680 ? 2 : width < 880 ? 1 : 0;
+    // 1: the text buttons of Work Items fold to icons. 2: every tab is compact. 3: Work Items takes two rows.
+    private static int HeaderTier(double width) => width <= 0 ? 0 : width < 480 ? 4 : width < 680 ? 3 : width < 880 ? 2 : width < 1000 ? 1 : 0;
+
+    // The parts of the Work Items header that follow the filters. They are kept so a filter set in the
+    // open Filters flyout shows at once, without rebuilding the header under the flyout.
+    private TextBlock? countText;
+    private Border? countChip;
+    private Border? filterRow;
+    private Button? filtersButton;
+    private bool filtersIconOnly;
 
     private void RenderHeader(Project project)
     {
         header.Children.Clear();
         header.ColumnDefinitions.Clear();
         header.RowDefinitions.Clear();
+        countText = null;
+        countChip = null;
+        filterRow = null;
+        filtersButton = null;
         var tab = Model.ProjectTab;
+        var workItems = tab == ProjectTab.WorkItems;
         var tier = header.ActualWidth > 0 ? HeaderTier(header.ActualWidth) : headerTier;
-        var compact = tier >= 1;
-        var iconAdd = tier >= 2;
-        var twoRow = tier >= 3 && tab == ProjectTab.WorkItems;
+        var compact = tier >= 2;
+        var icons = tier >= 1;
+        var twoRow = tier >= 3 && workItems;
 
         header.Padding = new Thickness(twoRow ? 14 : compact ? 16 : 24, 12, twoRow ? 12 : 16, 12);
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        if (twoRow) header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        // The breadcrumb and the buttons, the buttons again when they take their own row, the filter chips.
+        for (var row = 0; row < 3; row++) header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var projectTitle = Ui.Text(project.Name, 20, FontWeights.SemiBold).Id("project-title").Margin(0, 0, 8, 0);
         projectTitle.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -167,248 +215,288 @@ public sealed partial class ProjectView
         var crumbs = new CrumbPanel { Flexible = 1 };
         crumbs.Children.Add(Parts.ProjectIcon(project, 18).Margin(0, 0, 8, 0));
         crumbs.Children.Add(projectTitle);
-        if (!compact)
+        if (!compact || workItems)
         {
-            crumbs.Children.Add(Ui.Icon("", 10, Ui.TextTertiary).Margin(0, 0, 8, 0));
+            crumbs.Children.Add(Ui.Icon("\uE76C", 10, Ui.TextTertiary).Margin(0, 0, 8, 0));
             crumbs.Children.Add(Ui.Text(tab.Title(), 14, null, Ui.TextSecondary).Id("project-tab-title"));
+        }
+        if (workItems)
+        {
+            countText = Ui.Text("", 11.5, FontWeights.SemiBold, Ui.AccentText).Id("work-item-count");
+            countChip = new Border
+            {
+                Child = countText,
+                Background = Ui.Solid(Ui.AccentColor with { A = 0x24 }),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(7, 1, 7, 2),
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            crumbs.Children.Add(countChip);
         }
         crumbs.VerticalAlignment = VerticalAlignment.Center;
         crumbs.Margin = new Thickness(0, 0, 10, 0);
-        if (tab == ProjectTab.WorkItems && Model.ModuleFilter is { } moduleId && Model.Modules.FirstOrDefault(module => module.Id == moduleId) is { } scoped)
-        {
-            var clear = new Button
-            {
-                Content = Ui.Icon("", 10),
-                Padding = new Thickness(4),
-                Background = Ui.Transparent,
-                BorderBrush = Ui.Transparent,
-            }.Tip("Show all work items").Id("scope-clear");
-            clear.Click += (_, _) => Model.ModuleFilter = null;
-            var scopeRow = Ui.Row(6, crumbs, Parts.Chip(Ui.Icon("", 11, Ui.TextSecondary), scoped.Name).Id("scope-chip"), clear);
-            scopeRow.VerticalAlignment = VerticalAlignment.Center;
-            header.Children.Add(scopeRow);
-        }
-        else
-        {
-            header.Children.Add(crumbs);
-        }
+        header.Children.Add(crumbs);
 
         var actions = Ui.Row(compact ? 6 : 8);
         actions.VerticalAlignment = VerticalAlignment.Center;
         switch (tab)
         {
             case ProjectTab.Overview:
-                actions.Children.Add(Ui.Button("Edit Project…", () => Model.ProjectBeingEdited = project, glyph: "").Id("overview-edit-project"));
+                actions.Children.Add(Ui.Button("Edit Project\u2026", () => Model.ProjectBeingEdited = project, glyph: "\uE70F").Id("overview-edit-project"));
                 break;
             case ProjectTab.WorkItems:
-                var addButton = iconAdd
+                var addButton = icons
                     ? new Button
                     {
-                        Content = Ui.Icon("", 14),
+                        Content = Ui.Icon("\uE710", 14),
                         Style = (Style)Application.Current.Resources["AccentButtonStyle"],
                         Padding = new Thickness(10, 6, 10, 6),
                     }
-                    : Ui.Button("Add work item", () => Model.BeginNewTask(), accent: true, glyph: "");
-                if (iconAdd) addButton.Click += (_, _) => Model.BeginNewTask();
+                    : Ui.Button("Add work item", () => Model.BeginNewTask(), accent: true, glyph: "\uE710");
+                if (icons) addButton.Click += (_, _) => Model.BeginNewTask();
                 addButton.Tip("Add work item (Ctrl+N)").Id("add-work-item", "Add work item");
 
+                filtersIconOnly = icons;
+                filtersButton = FiltersButton();
+                filterRow = new Border { Margin = new Thickness(0, 10, 0, 0) }.Id("filter-row", "Filters in use");
+                Grid.SetRow(filterRow, 2);
+                Grid.SetColumnSpan(filterRow, 2);
+                header.Children.Add(filterRow);
+
+                actions.Children.Add(ViewSwitcher());
+                actions.Children.Add(filtersButton);
+                if (SettledDoneButton() is { } settled) actions.Children.Add(settled);
+                actions.Children.Add(DisplayMenu(icons));
+                var analytics = icons
+                    ? Ui.IconButton("\uE9D2", "Analytics", () => Model.AnalyticsProjectId = project.Id, 14)
+                    : Ui.Button("Analytics", () => Model.AnalyticsProjectId = project.Id, glyph: "\uE9D2").Tip("Counts, created vs done, and module progress");
+                actions.Children.Add(analytics.Id("analytics-button", "Analytics"));
+                RefreshFilterState();
                 if (twoRow)
                 {
                     Grid.SetColumn(addButton, 1);
                     header.Children.Add(addButton);
-                    actions.Children.Add(LayoutMenu(compact: true));
-                    actions.Children.Add(FilterControls());
-                    if (SettledDoneButton() is { } settledTwoRow) actions.Children.Add(settledTwoRow);
-                    actions.Children.Add(DisplayMenu(compact: true));
                     actions.Margin = new Thickness(0, 8, 0, 0);
                     Grid.SetRow(actions, 1);
                     Grid.SetColumnSpan(actions, 2);
                     header.Children.Add(actions);
                     return;
                 }
-
-                actions.Children.Add(LayoutMenu(compact));
-                actions.Children.Add(FilterControls());
-                if (SettledDoneButton() is { } settled) actions.Children.Add(settled);
-                actions.Children.Add(DisplayMenu(compact));
                 actions.Children.Add(addButton);
                 break;
             case ProjectTab.Modules:
                 actions.Children.Add(ModulesViewMenu(compact));
-                actions.Children.Add(Ui.Button("New Module", () => Model.IsCreatingModule = true, accent: true, glyph: "").Id("modules-new"));
+                actions.Children.Add(Ui.Button("New Module", () => Model.IsCreatingModule = true, accent: true, glyph: "\uE710").Id("modules-new"));
                 break;
             default:
-                actions.Children.Add(Ui.Button("Edit Labels", () => Model.ProjectBeingEdited = project, accent: true, glyph: "").Id("labels-edit"));
+                actions.Children.Add(Ui.Button("Edit Labels", () => Model.ProjectBeingEdited = project, accent: true, glyph: "\uE70F").Id("labels-edit"));
                 break;
         }
         Grid.SetColumn(actions, 1);
         header.Children.Add(actions);
     }
 
-    private FrameworkElement LayoutMenu(bool compact = false)
+    /// The one place a view's icon comes from, so a drawn icon set only has to change this.
+    private static FrameworkElement ViewIcon(WorkLayout layout, Brush brush) => Ui.Icon(layout.Glyph(), 14, brush);
+
+    /// The views of Work Items as one group of icon buttons. The current one is filled.
+    private FrameworkElement ViewSwitcher()
     {
-        var layout = Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban);
-        var content = compact
-            ? (UIElement)Ui.Icon(layout.Glyph(), 14)
-            : Ui.Row(8, Ui.Icon(layout.Glyph(), 14), Ui.Text(layout.Title()));
-        var button = new DropDownButton { Content = content }.Tip("Layout").Id("layout-menu");
-        button.Flyout = Ui.Menu(
-            Ui.Radio("Kanban", "layout", layout == WorkLayout.Kanban, () => Settings.Set(SettingKey.WorkLayout, WorkLayout.Kanban)),
-            Ui.Radio("List", "layout", layout == WorkLayout.List, () => Settings.Set(SettingKey.WorkLayout, WorkLayout.List)),
-            Ui.Radio("Gantt", "layout", layout == WorkLayout.Gantt, () => Settings.Set(SettingKey.WorkLayout, WorkLayout.Gantt)));
-        return button;
+        var current = Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban);
+        return Segments("view-switcher", "View", WorkLayouts.All.Select(layout => new Segment(
+            $"view-{AppSettings.RawValue(layout)}", $"{layout.Title()} view", $"{layout.Title()} ({layout.Shortcut()})",
+            ViewIcon(layout, layout == current ? Ui.TextPrimary : Ui.TextSecondary), layout == current,
+            () => Settings.Set(SettingKey.WorkLayout, layout))));
     }
 
-    private FrameworkElement FilterControls()
-    {
-        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        bar.Children.Add(MultiFilter("Type", "\uE80A", "kind",
-            Names.Kinds.Select(kind => (kind.Title(), kind)),
-            () => Model.KindFilter, next => Model.KindFilter = next, enabled: true));
-        bar.Children.Add(FilterDivider());
-        bar.Children.Add(MultiFilter("Priority", "\uE904", "priority",
-            Names.Priorities.Select(priority => (priority.Title(), priority)),
-            () => Model.PriorityFilter, next => Model.PriorityFilter = next, enabled: true));
-        bar.Children.Add(FilterDivider());
-        bar.Children.Add(MultiFilter("Labels", "\uE8EC", "labels",
-            Model.Labels.Select(label => (label.Name, label.Id)),
-            () => Model.LabelFilter, next => Model.LabelFilter = next, enabled: Model.Labels.Count > 0, itemGroup: "label"));
-        bar.Children.Add(FilterDivider());
-        bar.Children.Add(ModuleFilterButton());
+    private sealed record Segment(string Id, string Name, string Tip, UIElement Content, bool Current, Action Click);
 
+    /// Buttons drawn as one control, of which the current one is filled: the view switcher, the Gantt's scale.
+    private static Border Segments(string id, string name, IEnumerable<Segment> segments)
+    {
+        var group = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var segment in segments)
+        {
+            var button = new Button
+            {
+                Content = segment.Content,
+                Padding = new Thickness(8, 5, 8, 5),
+                MinWidth = 32,
+                MinHeight = 26,
+                CornerRadius = new CornerRadius(3),
+                BorderThickness = new Thickness(0),
+                Background = segment.Current ? Ui.SubtleSecondary : Ui.Transparent,
+            }.Id(segment.Id, segment.Name);
+            ToolTipService.SetToolTip(button, segment.Tip);
+            // What a screen reader says for the pressed look.
+            if (segment.Current) AutomationProperties.SetItemStatus(button, "Current");
+            var click = segment.Click;
+            button.Click += (_, _) => click();
+            group.Children.Add(button);
+        }
         return new Border
         {
-            Child = bar,
+            Child = group,
             Padding = new Thickness(3, 2, 3, 2),
             CornerRadius = new CornerRadius(4),
             Background = Ui.CardBackground,
             BorderBrush = Ui.CardStroke,
             BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center,
-        }.Id("filter-controls", "Filters");
+        }.Id(id, name);
     }
 
-    private static FrameworkElement FilterDivider() => new Border
+    /// One button for every filter. Its flyout is built as it opens, so it shows the filters as they are then.
+    private Button FiltersButton()
     {
-        Width = 1,
-        Height = 16,
-        Background = Ui.Divider,
-        VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(1, 0, 1, 0),
-    };
-
-    private Button MultiFilter<T>(string title, string glyph, string id, IEnumerable<(string Title, T Value)> options,
-        Func<HashSet<T>> currentSelection, Action<HashSet<T>> apply, bool enabled, string? itemGroup = null)
-    {
-        var group = itemGroup ?? id;
-        var active = currentSelection().Count > 0;
-        var button = FilterButton(title, glyph, id, active, enabled);
-        if (!enabled) return button;
-
+        var button = new Button { Padding = new Thickness(10, 5, 10, 6), MinHeight = 32 }.Id("filters-button", "Filters");
         var flyout = FilterFlyout();
-        var list = Ui.Column(2);
-        Button clear = null!;
-        void SyncClear() => clear.IsEnabled = currentSelection().Count > 0;
-
-        foreach (var (optionTitle, value) in options)
-        {
-            var check = new CheckBox { Content = optionTitle, IsChecked = currentSelection().Contains(value), MinHeight = 30 }
-                .Id($"filter-{group}-{value?.ToString()?.ToLowerInvariant()}");
-            check.Click += (_, _) =>
-            {
-                var selection = new HashSet<T>(currentSelection());
-                if (check.IsChecked == true) selection.Add(value);
-                else selection.Remove(value);
-                apply(selection);
-                SyncClear();
-            };
-            list.Children.Add(check);
-        }
-
-        clear = Ui.Button("Clear filter", () =>
-        {
-            apply(new HashSet<T>());
-            flyout.Hide();
-        }, glyph: "\uE894").Id($"filter-{id}-clear");
-        clear.IsEnabled = active;
-
-        var viewport = Ui.Scroll(list);
-        viewport.MaxHeight = 320;
-        var panel = Ui.Column(10, Ui.BodyStrong(title), viewport, new Border { Height = 1, Background = Ui.Divider }, clear);
-        panel.Width = 220;
-        flyout.Content = panel.Id($"filter-{id}-panel", $"{title} filter");
+        flyout.Opening += (_, _) => flyout.Content = FiltersPanel(flyout);
         button.Flyout = flyout;
         return button;
     }
 
-    private Button ModuleFilterButton()
+    private FrameworkElement FiltersPanel(Flyout flyout)
     {
-        var enabled = Model.Modules.Count > 0;
-        var active = Model.ModuleFilter is not null;
-        var button = FilterButton("Module", "\uE7B8", "module", active, enabled);
-        if (!enabled) return button;
-
-        var flyout = FilterFlyout();
         var list = Ui.Column(2);
         Button clear = null!;
-        void SyncClear() => clear.IsEnabled = Model.ModuleFilter is not null;
 
-        void AddOption(string label, string? moduleId, string optionId)
+        void Section(string title) => list.Children.Add(Ui.Caption(title, Ui.TextTertiary).Margin(0, list.Children.Count == 0 ? 0 : 10, 0, 2));
+
+        void Checks<T>(string group, IEnumerable<(string Title, T Value)> options, Func<HashSet<T>> selected, Action<HashSet<T>> apply)
         {
-            var radio = new RadioButton
+            foreach (var (title, value) in options)
             {
-                Content = label,
-                GroupName = "filter-module-group",
-                IsChecked = Equals(Model.ModuleFilter, moduleId),
-                MinHeight = 30,
-            }.Id(optionId);
-            radio.Click += (_, _) =>
-            {
-                Model.ModuleFilter = moduleId;
-                SyncClear();
-            };
-            list.Children.Add(radio);
+                var check = new CheckBox { Content = title, IsChecked = selected().Contains(value), MinHeight = 30 }
+                    .Id($"filter-{group}-{value?.ToString()?.ToLowerInvariant()}");
+                check.Click += (_, _) =>
+                {
+                    var selection = new HashSet<T>(selected());
+                    if (check.IsChecked == true) selection.Add(value);
+                    else selection.Remove(value);
+                    apply(selection);
+                    clear.IsEnabled = Model.HasActiveFilters;
+                };
+                list.Children.Add(check);
+            }
         }
 
-        AddOption("Any module", null, "filter-module-any");
-        foreach (var module in Model.Modules) AddOption(module.Name, module.Id, $"filter-module-{module.Id}");
-
-        clear = Ui.Button("Clear filter", () =>
+        Section("Type");
+        Checks("kind", Names.Kinds.Select(kind => (kind.Title(), kind)), () => Model.KindFilter, next => Model.KindFilter = next);
+        Section("Priority");
+        Checks("priority", Names.Priorities.Select(priority => (priority.Title(), priority)), () => Model.PriorityFilter, next => Model.PriorityFilter = next);
+        Section("Status");
+        Checks("status", Names.Statuses.Select(status => (status.Title(), status)), () => Model.StatusFilter, next => Model.StatusFilter = next);
+        if (Model.Labels.Count > 0)
         {
-            Model.ModuleFilter = null;
+            Section("Labels");
+            Checks("label", Model.Labels.Select(label => (label.Name, label.Id)), () => Model.LabelFilter, next => Model.LabelFilter = next);
+        }
+        if (Model.Modules.Count > 0)
+        {
+            Section("Module");
+            void Option(string title, string? moduleId, string id)
+            {
+                var radio = new RadioButton
+                {
+                    Content = title,
+                    GroupName = "filter-module-group",
+                    IsChecked = Equals(Model.ModuleFilter, moduleId),
+                    MinHeight = 30,
+                }.Id(id);
+                radio.Click += (_, _) =>
+                {
+                    Model.ModuleFilter = moduleId;
+                    clear.IsEnabled = Model.HasActiveFilters;
+                };
+                list.Children.Add(radio);
+            }
+            Option("Any module", null, "filter-module-any");
+            foreach (var module in Model.Modules) Option(module.Name, module.Id, $"filter-module-{module.Id}");
+        }
+
+        clear = Ui.Button("Clear all", () =>
+        {
+            Model.ClearFilters();
             flyout.Hide();
-        }, glyph: "\uE894").Id("filter-module-clear");
-        clear.IsEnabled = active;
+        }, glyph: "\uE894").Id("filters-clear");
+        clear.IsEnabled = Model.HasActiveFilters;
 
         var viewport = Ui.Scroll(list);
-        viewport.MaxHeight = 320;
-        var panel = Ui.Column(10, Ui.BodyStrong("Module"), viewport, new Border { Height = 1, Background = Ui.Divider }, clear);
-        panel.Width = 220;
-        flyout.Content = panel.Id("filter-module-panel", "Module filter");
-        button.Flyout = flyout;
-        return button;
+        viewport.MaxHeight = 420;
+        var panel = Ui.Column(10, Ui.BodyStrong("Filters"), viewport, new Border { Height = 1, Background = Ui.Divider }, clear);
+        panel.Width = 240;
+        return panel.Id("filters-panel", "Filters");
     }
 
-    private static Button FilterButton(string title, string glyph, string id, bool active, bool enabled)
+    /// The count chip, the Filters button's color, and the chip row, from the filters as they are now.
+    private void RefreshFilterState()
     {
-        var icon = Ui.Icon(glyph, 13, active ? Ui.Accent : (enabled ? Ui.TextPrimary : Ui.TextTertiary));
-        return new Button
+        if (countText is null || countChip is null || filtersButton is null || filterRow is null) return;
+        var filters = Model.ActiveFilters();
+        var active = filters.Count > 0;
+        var open = Model.OpenTaskCount;
+        countText.Text = open.ToString(CultureInfo.InvariantCulture);
+        var all = Model.Tasks.Count(Model.MatchesFilters);
+        ToolTipService.SetToolTip(countChip, $"{open} open, {all - open} done" + (active ? ", with the filters on" : ""));
+
+        var brush = active ? Ui.AccentText : Ui.TextPrimary;
+        var icon = Ui.Icon("\uE71C", 14, brush);
+        filtersButton.Content = filtersIconOnly ? icon : Ui.Row(8, icon, Ui.Text("Filters", 14, null, brush));
+        if (active) filtersButton.Background = Ui.Solid(Ui.AccentColor with { A = 0x24 });
+        else filtersButton.ClearValue(Control.BackgroundProperty);
+        ToolTipService.SetToolTip(filtersButton, active ? $"Filters ({filters.Count} on)" : "Filters");
+        AutomationProperties.SetItemStatus(filtersButton, active ? $"{filters.Count} on" : "");
+
+        filterRow.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        if (!active)
         {
-            Content = icon,
-            Padding = new Thickness(8, 5, 8, 5),
-            MinWidth = 30,
-            MinHeight = 26,
-            CornerRadius = new CornerRadius(3),
-            BorderThickness = new Thickness(0),
-            Background = active ? Ui.Solid(Ui.AccentColor with { A = 0x24 }) : Ui.Transparent,
-            IsEnabled = enabled,
-        }.Tip($"Filter by {title.ToLowerInvariant()}").Id($"filter-{id}", $"{title} filter");
+            filterRow.Child = null;
+            return;
+        }
+        var chips = new FlowPanel { Spacing = 6 };
+        foreach (var filter in filters)
+        {
+            var remove = new Button
+            {
+                Content = Ui.Icon("\uE711", 8, Ui.TextSecondary),
+                Padding = new Thickness(5),
+                MinWidth = 0,
+                MinHeight = 0,
+                Background = Ui.Transparent,
+                BorderThickness = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center,
+            }.Id($"filter-chip-remove-{filter.Id}", $"Remove the filter {filter.Kind}: {filter.Title}");
+            ToolTipService.SetToolTip(remove, "Remove this filter");
+            remove.Click += (_, _) => filter.Remove();
+            var title = Ui.Text(filter.Title, 12);
+            title.MaxWidth = 180;
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            chips.Children.Add(new Border
+            {
+                Child = Ui.Row(4, Ui.Text($"{filter.Kind}:", 12, null, Ui.TextSecondary), title, remove),
+                Background = Ui.CardBackground,
+                BorderBrush = Ui.CardStroke,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(8, 1, 2, 1),
+                VerticalAlignment = VerticalAlignment.Center,
+            }.Id($"filter-chip-{filter.Id}", $"{filter.Kind}: {filter.Title}"));
+        }
+        var clearAll = new HyperlinkButton { Content = Ui.Text("Clear all", 12), Padding = new Thickness(6, 2, 6, 3), VerticalAlignment = VerticalAlignment.Center }
+            .Id("filters-clear-all", "Clear all filters");
+        clearAll.Click += (_, _) => Model.ClearFilters();
+        chips.Children.Add(clearAll);
+        filterRow.Child = chips;
     }
 
     private Flyout FilterFlyout()
     {
         var flyout = new Flyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft, ShowMode = FlyoutShowMode.Standard };
         if (Ui.UsesTintedOverlays) flyout.FlyoutPresenterStyle = Ui.OverlayStyle<FlyoutPresenter>();
+        // A flyout's content isn't under the window's root, so its buttons ask for the hand here.
+        flyout.Opened += (_, _) => { if (flyout.Content is UIElement content) Cursors.Watch(content); };
         flyout.Opening += (_, _) => openFilter = flyout;
         flyout.Closed += (_, _) =>
         {
@@ -661,10 +749,47 @@ public sealed partial class ProjectView
             description.Text = project.Notes;
         }
         description.RefreshTheme();
+        RefreshDescriptionFold();
         (descriptionCard.Parent as Panel)?.Children.Remove(descriptionCard);
         content.Children.Add(descriptionCard);
         content.Children.Add(layout);
         return content;
+    }
+
+    /// Cuts a long description at the fold, or shows it whole, and names the button for what it does.
+    private void RefreshDescriptionFold()
+    {
+        var open = descriptionProjectId is { } id && descriptionOpen.Contains(id);
+        // A text a line or so over the fold is shown whole: no button to reveal one line.
+        var tall = description.Element.ActualHeight > DescriptionFold + 24;
+        var cut = tall && !open;
+        descriptionClip.MaxHeight = cut ? DescriptionFold : double.PositiveInfinity;
+        descriptionFade.Visibility = cut ? Visibility.Visible : Visibility.Collapsed;
+        descriptionMore.Visibility = tall ? Visibility.Visible : Visibility.Collapsed;
+        if (descriptionMore.Content is TextBlock label) label.Text = open ? "Show less" : "Show more";
+        AutomationProperties.SetName(descriptionMore, open ? "Show less of the description" : "Show more of the description");
+        if (!cut) return;
+        // ponytail: the fade ends in the card's color as it looks on the page (in dark, the card's 8 %
+        // white over the page layer), not a mask over the text; a Composition mask if a strong
+        // theme backdrop ever shows the band.
+        var surface = Ui.IsDark ? Windows.UI.Color.FromArgb(255, 0x30, 0x30, 0x33) : Windows.UI.Color.FromArgb(255, 255, 255, 255);
+        var fade = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(0, 1) };
+        fade.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(0, surface.R, surface.G, surface.B), Offset = 0 });
+        fade.GradientStops.Add(new GradientStop { Color = surface, Offset = 1 });
+        descriptionFade.Background = fade;
+    }
+
+    private void ToggleDescription()
+    {
+        if (descriptionProjectId is not { } id) return;
+        if (!descriptionOpen.Remove(id)) descriptionOpen.Add(id);
+        else
+        {
+            // Show less: the text from its top again, and the card back in view once the page is shorter.
+            descriptionClip.ChangeView(null, 0, null, true);
+            root.DispatcherQueue.TryEnqueue(() => descriptionCard.StartBringIntoView());
+        }
+        RefreshDescriptionFold();
     }
 
     private Project? EditedDescription() =>
@@ -691,7 +816,7 @@ public sealed partial class ProjectView
             Ui.Text($"{progress.Done} of {progress.Total} complete", 17, FontWeights.SemiBold, wrap: true),
             Parts.ProgressBar(progress.Fraction, Ui.Accent, 6),
             quickStats,
-            Ui.Button("Open board", () => Model.ProjectTab = ProjectTab.WorkItems).Id("overview-open-board"));
+            Ui.Button("Open Work Items", () => Model.ProjectTab = ProjectTab.WorkItems).Id("overview-open-board"));
         return Ui.Card(body, 20, 12).Id("overview-stats", "Project progress");
     }
 
@@ -718,7 +843,7 @@ public sealed partial class ProjectView
             rows.Children.Add(row);
         }
         if (tasks.Count > limit)
-            rows.Children.Add(Ui.Caption($"+{tasks.Count - limit} more on the board", Ui.TextSecondary).Margin(8, 5, 0, 0));
+            rows.Children.Add(Ui.Caption($"+{tasks.Count - limit} more in Work Items", Ui.TextSecondary).Margin(8, 5, 0, 0));
         return rows;
     }
 
@@ -772,29 +897,68 @@ public sealed partial class ProjectView
     private FrameworkElement WorkItemRow(TaskItem task)
     {
         var selected = Model.SelectedTaskId == task.Id;
+        var done = task.Status == TaskStatus.Done;
+        var id = Model.Identifier(task);
+        // The properties, in one order on every row: status, priority, dates, module, labels. Each
+        // chip changes its value in place (`TaskChips`); the Display menu decides which ones show.
+        // A chip for a value the item doesn't have stays out of sight until the row is hovered or focused.
         var chips = Ui.Row(6);
-        if (Model.ModuleOf(task) is { } module) chips.Children.Add(Parts.ModuleChip(module));
-        foreach (var label in Model.LabelsOf(task)) chips.Children.Add(Parts.LabelChip(label));
+        var quiet = new List<Button>();
+        void Add(Button? chip, bool empty = false)
+        {
+            if (chip is null) return;
+            chips.Children.Add(chip);
+            if (empty) quiet.Add(chip);
+        }
+        Add(TaskChips.Status(shell, task));
+        if (Settings.Bool(SettingKey.ShowPriority)) Add(TaskChips.Priority(shell, task), task.Priority == Priority.None);
+        if (Settings.Bool(SettingKey.ShowDueDate)) Add(TaskChips.Dates(shell, task), task.StartDate is null && task.DueDate is null);
+        if (Settings.Bool(SettingKey.ShowModule)) Add(TaskChips.Module(shell, task), task.ModuleId is null);
+        if (Settings.Bool(SettingKey.ShowLabels)) Add(TaskChips.Labels(shell, task, named: 2), task.LabelIds.Count == 0);
         if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
         if (AgentMarks.OnCard(Model, task) is { } agents) chips.Children.Add(agents);
-        // The title has the one column that stretches and ends in an ellipsis; the chips give way
-        // before it does, so a narrow page (or an open task panel) still shows what each row is.
-        var title = Ui.Text(task.Title, 14, null, task.Status == TaskStatus.Done ? Ui.TextSecondary : Ui.TextPrimary);
+
+        void Select()
+        {
+            if (Model.ProjectTab == ProjectTab.WorkItems) Model.SelectedTaskId = task.Id;
+            else Model.Open(task);
+        }
+        // The id and the title are one button, so Tab stops on the row and Return opens it. The title
+        // has the one column that stretches and ends in an ellipsis; the chips give way before it does.
+        var title = Ui.Text(task.Title, 14, null, done ? Ui.TextSecondary : Ui.TextPrimary);
         title.TextTrimming = TextTrimming.CharacterEllipsis;
-        var grid = Ui.Columns("auto,auto,auto,auto,*,auto,auto",
-            Parts.PriorityIcon(task.Priority, 14, task.Status == TaskStatus.Done).Width(18).Margin(0, 0, 8, 0),
-            Parts.KindIcon(task.Kind, 14).Margin(0, 0, 10, 0),
-            Ui.Text(Model.Identifier(task), 12, FontWeights.Medium, Ui.TextSecondary).Width(64),
-            Parts.StatusIcon(task.Status).Margin(0, 0, 8, 0),
-            title,
-            chips.Margin(8, 0, 0, 0),
-            task.DueDate is { } due ? Parts.DueChip(due, task.Status == TaskStatus.Done).Margin(8, 0, 0, 0) : null);
-        const double besidesTitle = 240, titleRoom = 200;
+        var showsId = Settings.Bool(SettingKey.ShowTaskId);
+        var open = new Button
+        {
+            Content = Ui.Columns("auto,auto,*",
+                showsId ? Parts.KindIcon(task.Kind, 14).Margin(0, 0, 8, 0) : null,
+                showsId ? Ui.Text(id, 12, FontWeights.Medium, Ui.TextSecondary).Margin(0, 0, 12, 0) : null,
+                title),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(0, 6, 0, 6),
+            Background = Ui.Transparent,
+            BorderThickness = new Thickness(0),
+        }.Id($"row-open-{id}", $"{id} {task.Title}");
+        // The row shows the hover, not the button inside it.
+        open.Resources["ButtonBackgroundPointerOver"] = Ui.Transparent;
+        open.Resources["ButtonBackgroundPressed"] = Ui.Transparent;
+        open.Click += (_, _) => Select();
+        open.DoubleTapped += (_, e) =>
+        {
+            e.Handled = true;
+            Model.OpenInSheet(task);
+        };
+        var more = Ui.IconButton("\uE712", "More", () => { }, 14).Id($"row-menu-{id}", $"More for {id}");
+        more.Flyout = Parts.TaskMenu(shell, task);
+
+        var grid = Ui.Columns("*,auto,auto", open, chips.Margin(8, 0, 0, 0), more.Margin(2, 0, 0, 0));
+        const double besidesChips = 44, titleRoom = 260;
         var widths = new double[chips.Children.Count];
         grid.SizeChanged += (_, args) =>
         {
             // Whole chips only: the ones that don't fit beside the title are left out, not cut.
-            var room = args.NewSize.Width - besidesTitle - titleRoom;
+            var room = args.NewSize.Width - besidesChips - titleRoom;
             double used = 0;
             for (var index = 0; index < widths.Length; index++)
             {
@@ -808,19 +972,170 @@ public sealed partial class ProjectView
         var row = new Border
         {
             Child = grid,
-            Padding = new Thickness(10, 7, 10, 7),
-            CornerRadius = new CornerRadius(4),
+            MinHeight = 44,
+            Padding = new Thickness(10, 3, 4, 3),
+            BorderBrush = Ui.Divider,
+            BorderThickness = new Thickness(0, 0, 0, 1),
             Background = selected ? Ui.SubtleSecondary : Ui.Transparent,
-        }.Id($"row-{Model.Identifier(task)}", task.Title);
+        }.Id($"row-{id}", task.Title);
         SidebarView.Hover(row, selected);
-        row.Tapped += (_, _) =>
+        TaskChips.RevealOnHover(row, quiet);
+        // A tap on a chip or the menu is that button's own; anywhere else on the row selects the item.
+        row.Tapped += (_, e) =>
         {
-            if (Model.ProjectTab == ProjectTab.WorkItems) Model.SelectedTaskId = task.Id;
-            else Model.Open(task);
+            if (TaskChips.ButtonAt(e.OriginalSource, row) is null) Select();
         };
-        row.DoubleTapped += (_, _) => Model.OpenInSheet(task);
+        row.DoubleTapped += (_, e) =>
+        {
+            if (TaskChips.ButtonAt(e.OriginalSource, row) is null) Model.OpenInSheet(task);
+        };
         row.ContextFlyout = Parts.TaskMenu(shell, task);
         return row;
+    }
+
+    private const int ListPage = 50;
+    /// How many rows a lane's group shows beyond the first 50, for this run of the app.
+    private readonly Dictionary<string, int> listShown = new();
+    // The List's quick-add field is kept while it is open and moved into each rebuilt page, so a
+    // render under it (another program wrote, a setting changed) keeps what was typed.
+    private TextBox? listDraft;
+    private string? listDraftLaneId;
+    private long listDraftMovedAt;
+
+    // ponytail: a selected item past the first 50 of its lane isn't brought into the rows; raise the limit to its index if that is missed.
+    private int ListShown(Lane lane) => Math.Max(ListPage, listShown.GetValueOrDefault(lane.Id));
+
+    /// A group's header band: the fold toggle (status icon, name, count) and `+` at the far right.
+    private static FrameworkElement ListBand(Lane lane, FrameworkElement toggle, FrameworkElement add) => new Border
+    {
+        Child = Ui.Columns("*,auto", toggle, add),
+        Background = Ui.SubtleSecondary,
+        CornerRadius = new CornerRadius(6),
+        Margin = new Thickness(0, 12, 0, 2),
+        Padding = new Thickness(0, 0, 4, 0),
+    }.Id($"list-lane-{lane.Name}");
+
+    private Button ListFoldButton(Lane lane, int count, bool folded)
+    {
+        var chevron = Ui.Icon("\uE76C", 10, Ui.TextSecondary);
+        chevron.Width = 12;
+        chevron.Height = 12;
+        chevron.RenderTransformOrigin = new Point(0.5, 0.5);
+        chevron.RenderTransform = new RotateTransform { Angle = folded ? 0 : 90 };
+        var toggle = new Button
+        {
+            Content = Ui.Row(8, chevron, Parts.StatusIcon(lane.Status),
+                Ui.Text(lane.Name, 14, FontWeights.SemiBold, folded ? Ui.TextSecondary : Ui.TextPrimary),
+                Ui.Caption(count.ToString(CultureInfo.InvariantCulture))),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Background = Ui.Transparent,
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12, 8, 10, 8),
+        }.Tip(folded ? $"Unfold {lane.Name} ({count})" : $"Fold {lane.Name}")
+         .Id(folded ? $"list-lane-collapsed-{lane.Name}" : $"list-collapse-{lane.Name}",
+             folded ? $"{lane.Name} (folded, {count})" : $"Fold {lane.Name} ({count})");
+        toggle.Click += (_, _) => Model.SetLaneFolded(lane, !folded);
+        return toggle;
+    }
+
+    /// `+` on a band and New work item under a group: the quick-add field in that lane, or the full form with Shift held.
+    private void StartListAdd(Lane lane)
+    {
+        if (lane.Status != TaskStatus.Done) Model.SetLaneFolded(lane, false);
+        else if (Settings.Choice(SettingKey.DoneDisplay, DoneDisplay.Expanded) != DoneDisplay.Expanded) Settings.Set(SettingKey.DoneDisplay, DoneDisplay.Expanded);
+        Model.BeginTaskFromLane(lane, MainWindow.ShiftIsDown());
+    }
+
+    private void ListRows(StackPanel column, Lane lane, IReadOnlyList<TaskItem> tasks)
+    {
+        foreach (var task in tasks.Take(ListShown(lane))) column.Children.Add(WorkItemRow(task));
+        ListFooter(column, lane, tasks.Count);
+    }
+
+    /// Under a group's rows: Load more while the lane has more than it shows, then the quick add.
+    private void ListFooter(StackPanel column, Lane lane, int total)
+    {
+        Button Quiet(string glyph, string text, string id, Action click)
+        {
+            var button = new Button
+            {
+                Content = Ui.Row(8, Ui.Icon(glyph, 12, Ui.TextSecondary), Ui.Text(text, 13, FontWeights.Medium, Ui.TextSecondary)),
+                Background = Ui.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(10, 7, 10, 7),
+                HorizontalAlignment = HorizontalAlignment.Left,
+            }.Id(id, text);
+            button.Click += (_, _) => click();
+            return button;
+        }
+        var shown = ListShown(lane);
+        if (total > shown)
+        {
+            column.Children.Add(Quiet("\uE70D", $"Load more ({total - shown} more)", $"list-more-{lane.Name}", () =>
+            {
+                listShown[lane.Id] = shown + ListPage;
+                Render();
+            }));
+        }
+        if (Model.AddingTaskInLaneId == lane.Id) column.Children.Add(ListQuickAdd(lane));
+        else column.Children.Add(Quiet("\uE710", "New work item", $"list-new-{lane.Name}", () => StartListAdd(lane)).Tip("Type a title and press Return; Shift-click for the full form"));
+    }
+
+    private FrameworkElement ListQuickAdd(Lane lane)
+    {
+        if (listDraft is { } kept && listDraftLaneId == lane.Id)
+        {
+            // The focus it loses on the way to the new page comes back as it loads there.
+            listDraftMovedAt = Environment.TickCount64;
+            (kept.Parent as Panel)?.Children.Remove(kept);
+            return kept;
+        }
+        var box = new TextBox
+        {
+            PlaceholderText = "Title, then Return. Shift+Return opens the full form.",
+            Margin = new Thickness(10, 4, 10, 4),
+        }.Id($"list-new-field-{lane.Name}", $"New work item in {lane.Name}");
+        listDraft = box;
+        listDraftLaneId = lane.Id;
+        void Close()
+        {
+            if (ReferenceEquals(listDraft, box)) (listDraft, listDraftLaneId) = (null, null);
+            Model.AddingTaskInLaneId = null;
+        }
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == VirtualKey.Escape)
+            {
+                e.Handled = true;
+                box.Text = "";
+                Close();
+            }
+            if (e.Key != VirtualKey.Enter) return;
+            e.Handled = true;
+            var title = box.Text.Trim();
+            box.Text = "";
+            if (MainWindow.ShiftIsDown())
+            {
+                // The full form, with what was typed as its title.
+                Close();
+                Model.BeginNewTask(lane);
+                if (Model.TaskDraft is { EditingTaskId: null } draft) draft.Title = title;
+            }
+            else if (title.Length == 0) Close();
+            else Model.AddTask(title, lane);
+        };
+        box.LostFocus += (_, _) =>
+        {
+            if (!ReferenceEquals(listDraft, box) || Environment.TickCount64 - listDraftMovedAt < 400) return;
+            var title = box.Text.Trim();
+            box.Text = "";
+            if (title.Length > 0) Model.AddTask(title, lane);
+            Close();
+        };
+        box.Loaded += (_, _) => box.Focus(FocusState.Programmatic);
+        return box;
     }
 
 
@@ -838,8 +1153,15 @@ public sealed partial class ProjectView
         lastListDoneDisplay = doneDisplay;
         lastListProjectId = projectId;
 
-        var column = Ui.Column(4);
-        column.Padding = new Thickness(16, 12, 16, 24);
+        var column = Ui.Column(0);
+        column.Padding = new Thickness(16, 4, 16, 24);
+        if (Model.AddingTaskInLaneId is null) (listDraft, listDraftLaneId) = (null, null);
+        if (!Model.Tasks.Any(Model.MatchesFilters))
+        {
+            column.Children.Add((Model.HasActiveFilters
+                ? Ui.Unavailable("\uE71C", "No Matching Work Items", "No work item passes the filters. Clear all shows every item again.")
+                : Ui.Unavailable("\uE8FD", "No Work Items Yet", "Add one with New work item under a lane, or with Ctrl+N.")).Margin(0, 24, 0, 8).Id("list-empty"));
+        }
         var hiddenDoneCount = 0;
         var hasHiddenDoneLane = false;
         var animatedPanels = new List<(Border Wrapper, StackPanel Rows, TranslateTransform Shift, RectangleGeometry Clip, double StartH, double EndH, bool RemoveOnEnd, List<(FrameworkElement Row, TranslateTransform Shift)> CascadeRows)>();
@@ -859,7 +1181,7 @@ public sealed partial class ProjectView
                     continue;
                 }
                 var collapsed = doneDisplay == DoneDisplay.Collapsed;
-                var addDone = Ui.IconButton("", $"Add a work item to {lane.Name}", () => Model.BeginNewTask(lane), 12).Id($"list-add-{lane.Name}");
+                var addDone = Ui.IconButton("", $"Add a work item to {lane.Name}", () => StartListAdd(lane), 12).Id($"list-add-{lane.Name}");
                 var badge = new Border
                 {
                     MinWidth = 22,
@@ -896,7 +1218,7 @@ public sealed partial class ProjectView
                  .Id(collapsed ? $"list-lane-collapsed-{lane.Name}" : $"list-collapse-{lane.Name}",
                      collapsed ? $"{lane.Name} (collapsed, {tasks.Count})" : $"Collapse {lane.Name} ({tasks.Count})");
                 toggle.Click += (_, _) => Settings.Set(SettingKey.DoneDisplay, collapsed ? DoneDisplay.Expanded : DoneDisplay.Collapsed);
-                column.Children.Add(Ui.Columns("*,auto", toggle, addDone).Margin(0, 14, 4, 4).Id($"list-lane-{lane.Name}"));
+                column.Children.Add(ListBand(lane, toggle, addDone));
 
                 if (collapsed)
                 {
@@ -926,7 +1248,7 @@ public sealed partial class ProjectView
                     var doneRows = Ui.Column(4);
                     var cascadeRows = new List<(FrameworkElement Row, TranslateTransform Shift)>();
                     var idx = 0;
-                    foreach (var task in tasks)
+                    foreach (var task in tasks.Take(ListShown(lane)))
                     {
                         var rowEl = WorkItemRow(task);
                         if (idx < 7)
@@ -952,21 +1274,19 @@ public sealed partial class ProjectView
                     };
                     column.Children.Add(wrapper);
                     animatedPanels.Add((wrapper, doneRows, shift, clip, 0, endH, false, cascadeRows));
+                    ListFooter(column, lane, tasks.Count);
                 }
                 else
                 {
-                    foreach (var task in tasks) column.Children.Add(WorkItemRow(task));
+                    ListRows(column, lane, tasks);
                 }
                 continue;
             }
-            var add = Ui.IconButton("", $"Add a work item to {lane.Name}", () => Model.BeginNewTask(lane), 12).Id($"list-add-{lane.Name}");
-            column.Children.Add(Ui.Columns("auto,auto,auto,*,auto",
-                Parts.StatusIcon(lane.Status).Margin(0, 0, 8, 0),
-                Ui.Text(lane.Name, 14, FontWeights.SemiBold).Margin(0, 0, 8, 0),
-                Ui.Caption(tasks.Count.ToString(CultureInfo.InvariantCulture)),
-                null,
-                add).Margin(10, 14, 4, 4).Id($"list-lane-{lane.Name}"));
-            foreach (var task in tasks) column.Children.Add(WorkItemRow(task));
+            var add = Ui.IconButton("", $"Add a work item to {lane.Name}", () => StartListAdd(lane), 12).Id($"list-add-{lane.Name}");
+            // Every lane's group folds from its band; which ones are folded is kept per project.
+            var folded = Model.IsLaneFolded(lane);
+            column.Children.Add(ListBand(lane, ListFoldButton(lane, tasks.Count, folded), add));
+            if (!folded) ListRows(column, lane, tasks);
         }
         if (animatedPanels.Count > 0 || chevronRotations.Count > 0)
         {
@@ -1061,7 +1381,7 @@ public sealed partial class ProjectView
             var progress = Parts.Progress(Model.TasksInModule(module));
             var more = Ui.IconButton("", "More", () => { }, 14);
             more.Flyout = Parts.ModuleMenu(shell, module);
-            var view = Ui.Button("View on Board", () => Model.ShowWorkItems(module: module));
+            var view = Ui.Button("View in Work Items", () => Model.ShowWorkItems(module: module));
             view.HorizontalAlignment = HorizontalAlignment.Stretch;
             view.Id($"module-view-{module.Name}");
             // A card is as tall as what it holds: no line kept free for a description that isn't there.
@@ -1114,7 +1434,7 @@ public sealed partial class ProjectView
             var description = Ui.Caption(module.Description.ReplaceLineEndings(" "));
             description.TextTrimming = TextTrimming.CharacterEllipsis;
             description.MaxLines = 1;
-            var view = Ui.Button("View on Board", () => Model.ShowWorkItems(module: module)).Id($"module-view-{module.Name}");
+            var view = Ui.Button("View in Work Items", () => Model.ShowWorkItems(module: module)).Id($"module-view-{module.Name}");
             var more = Ui.IconButton("", "More", () => { }, 14);
             more.Flyout = Parts.ModuleMenu(shell, module);
             var counts = Ui.Caption($"{progress.Done} of {progress.Total} done");
@@ -1168,7 +1488,7 @@ public sealed partial class ProjectView
         {
             var tasks = Model.TasksWithLabel(label);
             var progress = Parts.Progress(tasks);
-            var view = Ui.Button("View on Board", () => Model.ShowWorkItems(label: label));
+            var view = Ui.Button("View in Work Items", () => Model.ShowWorkItems(label: label));
             view.HorizontalAlignment = HorizontalAlignment.Stretch;
             view.Id($"label-view-{label.Name}");
             var card = Ui.Card(Ui.Column(10,

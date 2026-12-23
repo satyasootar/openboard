@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (132 feature rows; a cell's first
+Counts generated mechanically from the tables below (143 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 13 | 17 | 132 |
-| Windows | 85 | 28 | 19 | 132 |
-| Linux | 32 | 50 | 50 | 132 |
+| macOS | 102 | 14 | 27 | 143 |
+| Windows | 96 | 28 | 19 | 143 |
+| Linux | 32 | 51 | 60 | 143 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -90,37 +90,47 @@ Headline gaps:
 | Git repository linking in GUI | ✅ path field + folder chooser | ❌ CLI (`repository` command); FFI could set it via `save_project_settings`, unwrapped in C# | ❌ CLI |
 | Project color as its own picker | ❌ color token assigned by rotation at creation, never editable; theme colors are separate | ◐ theme's first color becomes the project color | ❌ color token assigned by rotation at creation, never editable; theme colors are separate |
 | Project icon picker (emoji + symbols + clear) | ◐ search in emoji tab only; 111 SF Symbols (mostly filled) | ◐ search in emoji tab only; 19 symbols drawn from vector paths, rest mapped to Segoe glyphs (some shared) | ◐ search in emoji tab only; 111 symbols redrawn from Phosphor paths |
-| Tabs Overview/Board/Modules/Labels with shortcuts | ✅ ⌘1–4 | ✅ Ctrl+1–4 | ◐ tabs exist, no shortcuts |
+| Tabs Overview/Work Items/Modules/Labels with shortcuts | ✅ ⌘1–4 (the tab is still named Board) | ✅ Ctrl+1–4 | ◐ tabs exist, no shortcuts (the tab is still named Board) |
 
 ## 3. Board, list & lanes
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
+| Work Items header: count of open items, icon view switcher with a shortcut per view, one Filters button with a chip per filter in use | ◐ tab named Board; a Layout menu and a Filters menu, no count, no view shortcuts, no chips but the module chip | ✅ count chip follows the filters; List, Kanban, Calendar, Spreadsheet, Gantt icons (Ctrl+Shift+1–5, also in Ctrl K and the View menu); chips with ✕ and Clear all; text buttons fold to icons below 1000 px | ◐ tab named Board; layout buttons and a Filters menu, no count, no view shortcuts, no chips but the module pill |
 | Kanban board with backlog-first column toggle | ✅ lanes 240–300pt, shrink to 240 before scrolling | ✅ width clamped 240–380 | ✅ 304px columns |
-| Board cards: type/id/title/property chips | ✅ priority, ≤2 labels or "N labels", module, due, agent | ✅ same (priority as an icon in the ID row) + blocked chip (board only) | ◐ every label as its own chip (no ≤2 / "N labels" cap); labels and module only on the current project's board; no blocked chip |
+| Board cards: type/id/title/property chips | ✅ priority, ≤2 labels or "N labels", module, due, agent | ✅ priority, start and due date as one range (red when overdue), module, labels (one "N labels" chip past one), agent, blocked; the chips change the value in place; an item without dates gets a calendar button on hover | ◐ every label as its own chip (no ≤2 / "N labels" cap); labels and module only on the current project's board; no blocked chip |
 | Priority fades to neutral gray on done items | ❌ stays in priority color (Urgent stays red) | ✅ Urgent badge and signal bars use gray/tertiary on board, list, and Home; green reserved for Done/Improvement | ❌ stays in priority color |
 | Card density Comfortable/Compact | ✅ | ✅ | ✅ |
 | Click card selects; click title again renames inline | ✅ board; in List, double-click the title renames | ◐ board only; in List, double-click opens the edit sheet | ◐ click selects; no inline rename (panel title only) |
 | Drag card between lanes / reorder in lane | ✅ live lifted overlay, glides into slot | ✅ ghost card, 185ms landing glide | ◐ GTK system drag, snapshot icon, hovered column tinted; no insertion indicator or reflow |
 | Swimlanes None/Module/Priority/Label, collapsible | ✅ (collapse state session-only) | ✅ (collapse state in-memory) | ❌ no swimlanes |
 | Swimlane drag reassigns module/priority/label | ✅ | ◐ reassigns; dropping into another cell of the same lane doesn't reorder | ❌ |
-| Inline new-task field per lane | ◐ top/bottom position setting, stays open after each task; header "+" opens the New Work Item sheet when swimlanes are on | ◐ position setting, stays open after each task; no field with swimlanes on (header "+" does nothing there) | ◐ field always at the column bottom; header "+" only switches insert to top; closes after each task; no setting |
+| Inline new-task field per lane | ◐ top/bottom position setting, stays open after each task; header "+" opens the New Work Item sheet when swimlanes are on | ◐ position setting, stays open after each task; New task stays pinned under the cards while they scroll; no field with swimlanes on (header "+" does nothing there) | ◐ field always at the column bottom; header "+" only switches insert to top; closes after each task; no setting |
 | Add lane | ✅ starts In Progress | ✅ starts In Progress | ◐ only from a lane's "…" menu (backlog's included); starts To Do, change via its "Type: …" items |
 | Lane rename / retype (Counts As) / move / delete | ✅ "…" and right-click menus; delete sends tasks to the previous board lane, else next, else Backlog | ✅ same | ◐ "…" menu only (no right-click); delete sends tasks to Backlog |
 | Empty-lane hints | ✅ "Drop tasks here" / "No matching tasks"; "Empty" in swimlane cells | ◐ plain lanes only; swimlane cells are an empty bordered box | ❌ no empty-lane hint (cards + New task row only) |
-| Gantt layout (bars from start to due date by module, Days/Weeks/Months, today line) | ◐ read-only: click selects the item into the panel; no dragging, no dependency arrows; zoom not remembered | ◐ read-only: click opens the item, dates change in the panel or by command; no dragging, no dependency arrows | ◐ read-only, one scale (weeks): no zoom, no title beside a bar (tooltip); no dragging, no dependency arrows |
-| List layout grouped by lane | ◐ no drag; always shows backlog, ignores swimlanes | ◐ no drag; always shows backlog, ignores swimlanes; all labels shown | ◐ no drag; always shows backlog; opening a row clears active filters |
+| Gantt view (bars from start to due date by module, three scales, today mark) | ◐ read-only: click selects the item into the panel; no dragging, no dependency arrows; zoom not remembered | ◐ read-only: click opens the item, dates change in the panel or by command; bars in the status color with the title inside when it fits; no dragging, no dependency arrows | ◐ read-only, one scale (weeks): no zoom, no title beside a bar (tooltip); no dragging, no dependency arrows |
+| Gantt scales Week/Month/Quarter kept per project, ISO week numbers in the header, Duration column, today column, arrows to bars out of view, row count | ❌ Days/Weeks/Months zoom, not remembered; no week numbers, no duration | ✅ | ❌ one scale (weeks); no week numbers, no duration |
+| Calendar view (month or week; items on their due date, bars from start to due date; Today, weekends, first weekday) | ❌ | ✅ drag to another day moves the dates; `+` on a day adds an item due that day; four lines a week, then "+N more"; arrow keys between days; options kept per project | ❌ |
+| Calendar: items without a due date listed under the grid, draggable onto a day | ❌ | ✅ first 60 shown | ❌ |
+| Spreadsheet view (a row per item, a column per property, fixed first column, values changed in the cell, title edited in place) | ❌ | ✅ Status, Priority, Type, Start date, Due date, Module, Labels, Created, Completed, Commit; rows made as they scroll into view; arrow keys between cells, F2 for the title; quick add under the rows | ❌ |
+| Spreadsheet: sort by a column (header click: up, down, board order), hide columns, change widths, kept per project | ❌ | ✅ | ❌ |
+| Analytics panel for a project (from the Work Items header, the Project menu, and the command bar): Total, Backlog, To Do, In Progress, Done, Overdue, each a button that shows those items in Work Items | ❌ | ✅ a dialog; the numbers come from the core (`project_analytics`); archived items are left out | ❌ |
+| Analytics charts: Created vs Done over the last 12 weeks or months with the same numbers as a table to copy; open and done items by priority, type, label, module, or lane; each module's progress ring | ❌ | ✅ drawn by the app; a tooltip per point and bar, a legend on each chart; the two menu choices are kept | ❌ |
+| List view grouped by lane | ◐ no drag; always shows backlog, ignores swimlanes | ◐ no drag; always shows backlog, ignores swimlanes | ◐ no drag; always shows backlog; opening a row clears active filters |
+| List rows: chips that change the value in place (status, priority, start and due date as one range, module, labels), every group folds (kept per project), quick add and Load more under each group | ❌ read-only chips; no folding, no quick add in the list | ✅ empty values show as quiet chips on hover or focus; Done groups fold by the Done lanes setting | ❌ read-only chips; no folding, no quick add in the list |
 | Task context menu (card and row) | ✅ rename, pin, status/priority/type/labels, copy ID, release, archive, delete | ✅ same + Open…, Add Link… | ◐ Move to lane (lands at its end), pin, release, archive, delete; no rename, copy ID, or field pickers |
 | Delete key deletes selected task, Esc deselects | ✅ ⌫ on board and List (honours confirm setting); Esc on board and in panel | ◐ board: Delete (honours confirm setting) and Esc; no Esc in List or panel | ◐ Esc closes the panel; no Delete key |
 | Keyboard move to prev/next lane, mark done | ✅ `[` `]` and ⌘↩ | ✅ Ctrl+`[`/`]` and Ctrl+Enter | ◐ Ctrl+`[`/`]` puts the task at the end of the lane (top on macOS/Windows); Ctrl+Enter |
 | Done lanes time window (7d/30d/all) | ✅ | ✅ | ✅ |
 | Done lanes collapse/hide (Expanded / Collapsed rail / Hidden) | ❌ | ✅ per-project setting, animated rail & List drawer, drag-to-Done drop target, Ctrl+Shift+D | ❌ |
+| Any lane folds to a narrow strip (kept per project) that still takes a dropped card | ❌ | ✅ fold button in the lane header and the lane menu, unfold by clicking the strip; shared with the List view's groups | ❌ |
 
 ## 4. Task detail & creation
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Inspector panel with Details/History tabs | ✅ 330pt right-side panel, Board tab (Kanban or List) | ✅ 356px column, Board tab (Kanban or List) | ✅ 360px column beside the page |
+| Inspector panel with Details/History tabs | ✅ 330pt right-side panel, Board tab (Kanban or List) | ✅ 356px column, Work Items tab (Kanban or List) | ✅ 360px column beside the page |
 | Expand panel to full edit sheet (⌘O) | ✅ | ✅ Ctrl+O | ❌ no expand sheet anywhere |
 | Title/notes autosave with dirty indicator | ✅ 2s pause, Return, blur, or ✓ | ✅ 2s pause, ✓ buttons, Return, blur | ◐ Return or focus-leave only (title, notes, due); no ✓, no timer |
 | Status/Type/Priority/Module editing in panel | ✅ status moves task to top of lane | ✅ status moves task to top of lane | ✅ status moves task to end of lane |
@@ -156,9 +166,10 @@ Headline gaps:
 | Home as a dashboard of every project: numbers (open, in progress, due this week, overdue, done this week), Deadlines by date group, In progress with lane and agent, Recent work items with what changed, Recently done, project tiles with a bar by status, Up next; from the core's one `home` call | ❌ the four blocks above | ✅ `HomeView`; lists show 8 rows and Show all; one column under 1300 px, three from there | ❌ the four blocks above |
 | Overview page | ✅ stat tiles (incl. Overdue), progress, due-soon and completed cards, clickable label/module cards, Edit Project… | ◐ no stat tiles (progress card with open/in-progress captions); labels card has no per-label progress | ◐ display-only: progress + lane counts, nothing clickable |
 | Project description on the Overview (Markdown, edited in place) | ✅ Live Preview card; saved after a 2 s pause and on leaving the field | ✅ same editor as work item notes; saved after a 2 s pause and on leaving the field | ✅ saved on leaving the field |
-| Filters Type/Priority/Labels/Module | ✅ | ✅ | ✅ |
+| Long project description: cut at about 12 lines with a fade and Show more / Show less, no scrolling inside the card; lines at most 900 px long | ❌ | ✅ editing shows it whole; kept per project until the app closes | ❌ |
+| Filters Type/Priority/Labels/Module | ✅ | ✅ one Filters button, accent colored while a filter is on; also by Status, and Overdue from an Analytics number | ✅ |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
-| Active module scope chip with clear | ✅ module chip (no label chip) | ✅ module scope chip | ✅ pill with ✕ clears it (Filters button also tinted) |
+| Active module scope chip with clear | ✅ module chip (no label chip) | ✅ a chip with ✕ in the filter row, like every other filter in use | ✅ pill with ✕ clears it (Filters button also tinted) |
 | Display menu: card fields, backlog, density, done window | ✅ | ✅ (+ swimlanes here, not in Settings) | ✅ (+ card glass/solid; no swimlanes anywhere) |
 | Board display settings per project | ❌ one global UserDefaults set for every project | ✅ layout, backlog, density, swimlanes, done window, card fields, and card style under `boardPrefs` in `settings.json`; a project with none starts from the previous global value | ❌ one global key=value set for every project |
 | Modules tab: cards, progress, editor | ✅ name + description in one sheet; cards fill the page width, or a list view with the sidebar's progress ring | ✅ name + description in one editor; cards fill the page width, or a list view with the sidebar's progress ring | ◐ create asks name only; description via separate prompt; cards fill the page width, or a list view with the progress ring |
@@ -346,5 +357,5 @@ binary on all three platforms, and the GUIs above simply don't expose them.
   via fontconfig; `GSK_RENDERER=cairo` default with measured rationale; `ob-` CSS class
   namespacing so desktop themes can't restyle the app; first-run hicolor icon installation
   and a rootless `install.sh` (binary + desktop entry).
-- **All platforms (by design):** no collaborators/members, no analytics, no notifications,
+- **All platforms (by design):** no collaborators/members, no notifications,
   no widgets — the apps are local-first and single-user.

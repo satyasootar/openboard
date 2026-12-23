@@ -114,6 +114,16 @@ public static class Commands
             view.Add(C($"tab-{AppSettings.RawValue(tab)}", tab.Title(), tab.Glyph(), VirtualKey.Number1 + index, Ctrl, HasProject,
                 () => model.ProjectTab = tab));
         }
+        view.Add(null);
+        for (var index = 0; index < WorkLayouts.All.Length; index++)
+        {
+            var layout = WorkLayouts.All[index];
+            view.Add(C($"view-{AppSettings.RawValue(layout)}", $"Work Items as {layout.Title()}", layout.Glyph(), VirtualKey.Number1 + index, CtrlShift, HasProject, () =>
+            {
+                shell.Settings.Set(SettingKey.WorkLayout, layout);
+                model.ProjectTab = ProjectTab.WorkItems;
+            }));
+        }
         view.AddRange(new[]
         {
             null,
@@ -152,6 +162,7 @@ public static class Commands
             C("new-module", "New Module…", "", VirtualKey.M, CtrlAlt, HasSpace, () => WithSpace(model.NewModule)),
             null,
             C("export-project", "Export Project…", "", VirtualKey.E, CtrlAlt, HasSpace, () => WithSpace(p => _ = DataTransfer.ExportProject(shell, p))),
+            C("analytics", "Analytics\u2026", "\uE9D2", VirtualKey.None, None, HasSpace, () => WithSpace(p => model.AnalyticsProjectId = p.Id)),
             C("archived-items", "Archived Work Items…", "", VirtualKey.None, None, HasSpace, () => WithSpace(p => model.ArchiveProjectId = p.Id)),
             C("manage-projects", "Manage Projects…", "", VirtualKey.P, CtrlAlt, Always, () => model.IsManagingProjects = true),
             null,

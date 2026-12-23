@@ -321,7 +321,7 @@ public static class Parts
         var model = shell.Model;
         var pinned = model.IsPinned(PinKind.Module, module.Id, module.ProjectId);
         return Ui.Menu(
-            Ui.Item("View on Board", () =>
+            Ui.Item("View in Work Items", () =>
             {
                 model.Destination = Destination.Project(module.ProjectId);
                 model.ShowWorkItems(module: module);

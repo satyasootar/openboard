@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use rusqlite::{Connection, TransactionBehavior};
 use serde_json::json;
 
+use crate::analytics::Analytics;
 use crate::attachments::{self, Attachment};
 use crate::db;
 use crate::error::CoreError;
@@ -886,6 +887,27 @@ impl ProjectStore {
     }
 
     /// The project's archived tasks, most recently archived first.
+    /// The numbers of the project's Analytics panel: counts, what was created and finished in the
+    /// last twelve weeks and months, and the open and done items by priority, type, label, module,
+    /// and lane. Archived items are left out. `now` is in milliseconds since 1970 and
+    /// `utc_offset_minutes` the local clock's offset from UTC, so the days and weeks are the user's.
+    pub fn project_analytics(
+        &self,
+        project_id: String,
+        now: i64,
+        utc_offset_minutes: i32,
+    ) -> Result<Analytics, CoreError> {
+        let connection = self.connection();
+        Ok(crate::analytics::analytics(
+            &db::tasks_in_project(&connection, &project_id)?,
+            &db::lanes(&connection, &project_id)?,
+            &db::labels(&connection, &project_id)?,
+            &db::modules(&connection, Some(&project_id))?,
+            now,
+            utc_offset_minutes,
+        ))
+    }
+
     pub fn archived_tasks(&self, project_id: String) -> Result<Vec<TaskItem>, CoreError> {
         db::archived_tasks_in_project(&self.connection(), &project_id)
     }

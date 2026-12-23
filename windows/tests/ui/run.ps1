@@ -203,6 +203,28 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'overview-stats'
         Shot 'overview'
         Wait 'overview-description'
+        # A long description is cut with Show more, not scrolled in its card; a short one has no button.
+        # Before the field is typed in: editing a description shows it whole.
+        Gone 'overview-description-more' 3000
+        $before = Agent projects | ForEach-Object { $_ } | Where-Object key -eq 'WEB'
+        $short = if ($before.notes) { $before.notes } else { 'A short description.' }
+        $long = (1..40 | ForEach-Object { "Paragraph $_ of a long description, long enough to take a line of its own." }) -join "`n`n"
+        Agent project-edit WEB --notes $long | Out-Null
+        Wait 'overview-description-more'
+        $more = Ui get-property 'overview-description-more' --property Name
+        if ($more -notmatch 'Show more') { throw "expected Show more, got: $more" }
+        Shot 'overview-description-long'
+        Invoke-Ui 'overview-description-more'
+        Start-Sleep -Milliseconds 500
+        $more = Ui get-property 'overview-description-more' --property Name
+        if ($more -notmatch 'Show less') { throw "expected Show less, got: $more" }
+        Shot 'overview-description-whole'
+        Invoke-Ui 'overview-description-more'
+        Start-Sleep -Milliseconds 500
+        $more = Ui get-property 'overview-description-more' --property Name
+        if ($more -notmatch 'Show more') { throw "expected Show more again, got: $more" }
+        Agent project-edit WEB --notes $short | Out-Null
+        Gone 'overview-description-more'
         Ui focus 'overview-description-input' | Out-Null
         Ui send-keys 'ctrl+end' --target 'overview-description-input' --via send-input | Out-Null
         Ui send-keys ' OB18 description' --target 'overview-description-input' --verbatim --via send-input | Out-Null
@@ -237,7 +259,26 @@ foreach ($theme in @('light', 'dark')) {
         Keys 'ctrl+2'
         Wait 'board'
         Wait 'card-WEB-4'
+        $tabTitle = Ui get-property 'project-tab-title' --property Name
+        if ($tabTitle -notmatch 'Work Items') { throw "expected the tab to be named Work Items, got: $tabTitle" }
+        Wait 'view-switcher'
+        Wait 'work-item-count'
         Shot 'board'
+        # Any lane folds to a strip and unfolds from it.
+        Invoke-Ui 'lane-collapse-To Do'
+        Wait 'lane-collapsed-To Do'
+        Gone 'card-WEB-4'
+        Shot 'board-lane-folded'
+        Click 'lane-collapsed-To Do'
+        Wait 'card-WEB-4'
+        # A chip on a card changes its value in place.
+        Invoke-Ui 'chip-priority-WEB-4'
+        Invoke-Ui 'High' --type MenuItem
+        Start-Sleep -Milliseconds 500
+        if ((Agent show WEB-4).priority -ne 'high') { throw "the priority chip left WEB-4 at $((Agent show WEB-4).priority)" }
+        Invoke-Ui 'chip-priority-WEB-4'
+        Invoke-Ui 'Urgent' --type MenuItem
+        Wait 'lane-new-task-To Do'
     }
 
     Step 'task panel details and history' {
@@ -389,9 +430,10 @@ foreach ($theme in @('light', 'dark')) {
         if (@(Agent tasks WEB --all).Count -ne $beforeCancel) { throw 'canceling TaskSheet wrote a task' }
 
         # Right Shift-click on header opens TaskSheet with module filter context and creates one task.
-        Invoke-Ui 'filter-module'
+        Invoke-Ui 'filters-button'
         Invoke-Ui 'Launch' --type RadioButton
         Keys 'esc'
+        Wait 'filter-chip-module'
         ShiftClick 'lane-add-To Do' -RightShift
         Wait 'task-sheet'
         $statusVal = Ui get-property 'sheet-status' --property Name
@@ -405,7 +447,8 @@ foreach ($theme in @('light', 'dark')) {
         $detailCreated = @(@(Agent tasks WEB --status 'To Do') | Where-Object { $_.title -eq 'Shift-clicked detail task' })
         if ($detailCreated.Count -ne 1) { throw "expected 1 created task in To Do, found $($detailCreated.Count)" }
         if ($detailCreated[0].module -ne 'Launch') { throw "expected Launch module, got '$($detailCreated[0].module)'" }
-        Invoke-Ui 'scope-clear'
+        Invoke-Ui 'filter-chip-remove-module'
+        Gone 'filter-chip-module'
 
         # Non-empty inline draft is preserved when Shift-clicking another lane's add button.
         Click 'lane-new-task-In Progress'
@@ -458,18 +501,50 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'list layout' {
-        Invoke-Ui 'layout-menu'
-        Invoke-Ui 'List' --type MenuItem
+        Invoke-Ui 'view-list'
         Wait 'list-layout'
+        Wait 'row-WEB-4'
         Shot 'list'
-        Invoke-Ui 'layout-menu'
-        Invoke-Ui 'Kanban' --type MenuItem
+        # A chip changes its value in place, and the store has it.
+        Invoke-Ui 'chip-priority-WEB-5'
+        Invoke-Ui 'High' --type MenuItem
+        Start-Sleep -Milliseconds 500
+        if ((Agent show WEB-5).priority -ne 'high') { throw "the priority chip left WEB-5 at $((Agent show WEB-5).priority)" }
+        Invoke-Ui 'chip-priority-WEB-5'
+        Invoke-Ui 'Medium' --type MenuItem
+        Invoke-Ui 'chip-status-WEB-6'
+        Invoke-Ui 'In Progress' --type MenuItem
+        Start-Sleep -Milliseconds 500
+        if ((Agent show WEB-6).lane -ne 'In Progress') { throw "the status chip left WEB-6 in $((Agent show WEB-6).lane)" }
+        Invoke-Ui 'chip-status-WEB-6'
+        Invoke-Ui 'To Do' --type MenuItem
+        # Every group folds from its band.
+        Invoke-Ui 'list-collapse-To Do'
+        Wait 'list-lane-collapsed-To Do'
+        Gone 'row-WEB-4'
+        Invoke-Ui 'list-lane-collapsed-To Do'
+        Wait 'row-WEB-4'
+        # New work item under a group: Return adds it to that lane.
+        Invoke-Ui 'list-new-To Do'
+        Wait 'list-new-field-To Do'
+        Set-UiValue 'list-new-field-To Do' 'Added from the list'
+        Keys 'enter'
+        $added = @(@(Agent tasks WEB --status 'To Do') | Where-Object { $_.title -eq 'Added from the list' })
+        if ($added.Count -ne 1) { throw "expected 1 work item added from the list, found $($added.Count)" }
+        Keys 'esc'
+        Gone 'list-new-field-To Do'
+        Shot 'list-after-edits'
+        Invoke-Ui 'view-kanban'
+        Wait 'board'
+        # Each view has a shortcut too, in the switcher's order.
+        Keys 'ctrl+shift+1'
+        Wait 'list-layout'
+        Keys 'ctrl+shift+2'
         Wait 'board'
     }
 
     Step 'gantt layout' {
-        Invoke-Ui 'layout-menu'
-        Invoke-Ui 'Gantt' --type MenuItem
+        Invoke-Ui 'view-gantt'
         Wait 'gantt-timeline'
         # Seeded work in progress has a bar; an item gets one when an agent gives it dates.
         Wait 'gantt-row-WEB-7'
@@ -479,10 +554,257 @@ foreach ($theme in @('light', 'dark')) {
         if ($dated.start -ne $start) { throw "start is $($dated.start)" }
         Wait "gantt-row-$($dated.id)" 5000
         Wait 'gantt-unscheduled'
+        Wait 'gantt-count'
+        $duration = Ui get-property "gantt-duration-$($dated.id)" --property Name
+        if ($duration -notmatch '8 days') { throw "expected a duration of 8 days, got: $duration" }
         Shot 'gantt'
-        Invoke-Ui 'layout-menu'
-        Invoke-Ui 'Kanban' --type MenuItem
+        # The three scales draw the same rows; the choice is kept per project.
+        Invoke-Ui 'gantt-scale-month'
+        Wait "gantt-bar-$($dated.id)"
+        Shot 'gantt-month'
+        Invoke-Ui 'gantt-scale-quarter'
+        Wait "gantt-bar-$($dated.id)"
+        Shot 'gantt-quarter'
+        Invoke-Ui 'gantt-scale-week'
+        Invoke-Ui 'gantt-today'
+        Wait "gantt-row-$($dated.id)"
+        Invoke-Ui 'view-kanban'
         Wait 'board'
+    }
+
+    Step 'calendar layout' {
+        Invoke-Ui 'view-calendar'
+        Wait 'calendar-grid'
+        Wait 'calendar-today-mark'
+        $month = (Get-Date).ToString('MMMM yyyy')
+        $title = Ui get-property 'calendar-title' --property Name
+        if ($title -notmatch [regex]::Escape($month)) { throw "expected the calendar to open on $month, got: $title" }
+        # An item is on its due date; one with a start date is a bar from there (two days of this month).
+        $first = Get-Date -Day 1
+        $due = $first.AddDays(14).ToString('yyyy-MM-dd')
+        $from = $first.AddDays(9).ToString('yyyy-MM-dd')
+        $single = Agent add WEB 'Due mid month' --due $due
+        $bar = Agent add WEB 'A bar on the calendar' --start $from --due $due
+        Wait "calendar-item-$($single.id)" 5000
+        Wait "calendar-item-$($bar.id)" 5000
+        Wait "calendar-day-$due"
+        # Items without a due date are listed under the grid.
+        Wait 'calendar-no-date'
+        Shot 'calendar'
+        # A click opens the item in the task panel.
+        Click "calendar-item-$($single.id)"
+        Wait 'task-panel'
+        Ui wait-for 'panel-id' --value $single.id --timeout 10000 | Out-Null
+        Invoke-Ui 'panel-close'
+        # + on a day adds a work item due that day.
+        Invoke-Ui "calendar-add-$due"
+        Wait 'calendar-add-field'
+        Set-UiValue 'calendar-add-field' 'Added from the calendar'
+        Keys 'enter'
+        $added = @(@(Agent tasks WEB) | Where-Object { $_.title -eq 'Added from the calendar' })
+        if ($added.Count -ne 1) { throw "expected 1 work item added from the calendar, found $($added.Count)" }
+        if ($added[0].due -ne $due) { throw "expected it due $due, got $($added[0].due)" }
+        Wait "calendar-item-$($added[0].id)" 5000
+        # The arrows change the month; Today comes back.
+        Invoke-Ui 'calendar-next'
+        Gone 'calendar-today-mark'
+        $next = Ui get-property 'calendar-title' --property Name
+        if ($next -notmatch [regex]::Escape((Get-Date -Day 1).AddMonths(1).ToString('MMMM yyyy'))) { throw "expected next month, got: $next" }
+        Invoke-Ui 'calendar-previous'
+        Invoke-Ui 'calendar-previous'
+        Gone 'calendar-today-mark'
+        Invoke-Ui 'calendar-today'
+        Wait 'calendar-today-mark'
+        # Options: the week layout shows one week, and the choice is kept for the project.
+        Invoke-Ui 'calendar-options'
+        Invoke-Ui 'calendar-layout-week'
+        Wait 'calendar-today-mark'
+        Gone "calendar-day-$((Get-Date).AddDays(14).ToString('yyyy-MM-dd'))"
+        Shot 'calendar-week'
+        Invoke-Ui 'calendar-options'
+        Invoke-Ui 'calendar-layout-month'
+        Wait "calendar-day-$due"
+        # A filter hides items here too.
+        Agent edit $single.id --priority urgent | Out-Null
+        Agent edit $bar.id --priority low | Out-Null
+        Invoke-Ui 'filters-button'
+        Wait 'filters-panel'
+        Invoke-Ui 'filter-priority-urgent'
+        Keys 'esc'
+        Wait "calendar-item-$($single.id)"
+        Gone "calendar-item-$($bar.id)"
+        Invoke-Ui 'filters-clear-all'
+        Wait "calendar-item-$($bar.id)"
+        # Its shortcut, in the switcher's order: List, Kanban, Calendar, Gantt.
+        Invoke-Ui 'view-kanban'
+        Wait 'board'
+        Keys 'ctrl+shift+3'
+        Wait 'calendar-grid'
+        Invoke-Ui 'view-kanban'
+        Wait 'board'
+    }
+
+    Step 'spreadsheet layout' {
+        Invoke-Ui 'view-spreadsheet'
+        Wait 'sheet'
+        Wait 'sheet-open-WEB-4'
+        Wait 'sheet-header-status'
+        Wait 'sheet-header-commit'
+        Shot 'spreadsheet'
+        # A cell is the List's chip: it changes the value in place, and the store has it.
+        Invoke-Ui 'chip-priority-WEB-5'
+        Invoke-Ui 'Urgent' --type MenuItem
+        Start-Sleep -Milliseconds 500
+        if ((Agent show WEB-5).priority -ne 'urgent') { throw "the priority cell left WEB-5 at $((Agent show WEB-5).priority)" }
+        Invoke-Ui 'chip-priority-WEB-5'
+        Invoke-Ui 'Medium' --type MenuItem
+        # A click on a header sorts up, then down, then goes back to board order.
+        foreach ($state in 'sorted ascending', 'sorted descending', 'not sorted') {
+            Invoke-Ui 'sheet-header-priority'
+            Start-Sleep -Milliseconds 500
+            $header = Ui get-property 'sheet-header-priority' --property Name
+            if ($header -notmatch $state) { throw "expected the Priority header $state, got: $header" }
+        }
+        # The Columns button hides a column and shows it again.
+        Invoke-Ui 'sheet-columns'
+        Invoke-Ui 'sheet-column-commit'
+        Gone 'sheet-header-commit'
+        Invoke-Ui 'sheet-columns'
+        Invoke-Ui 'sheet-column-commit'
+        Wait 'sheet-header-commit'
+        # F2 edits the title in place; Return saves it.
+        $title = (Agent show WEB-5).title
+        Ui focus 'sheet-open-WEB-5' | Out-Null
+        Keys 'f2'
+        Wait 'sheet-rename'
+        Set-UiValue 'sheet-rename' 'Renamed in the sheet'
+        Keys 'enter'
+        Gone 'sheet-rename'
+        if ((Agent show WEB-5).title -ne 'Renamed in the sheet') { throw "the title cell left WEB-5 as $((Agent show WEB-5).title)" }
+        Agent edit WEB-5 --title $title | Out-Null
+        # New work item under the rows is the quick add.
+        Invoke-Ui 'sheet-new'
+        Wait 'list-new-field-To Do'
+        Set-UiValue 'list-new-field-To Do' 'Added from the sheet'
+        Keys 'enter'
+        $added = @(@(Agent tasks WEB --status 'To Do') | Where-Object { $_.title -eq 'Added from the sheet' })
+        if ($added.Count -ne 1) { throw "expected 1 work item added from the sheet, found $($added.Count)" }
+        Keys 'esc'
+        Gone 'list-new-field-To Do'
+        Wait "sheet-open-$($added[0].id)" 5000
+        Shot 'spreadsheet-after-edits'
+        # Its shortcut, in the switcher's order: List, Kanban, Calendar, Spreadsheet, Gantt.
+        Invoke-Ui 'view-kanban'
+        Wait 'board'
+        Keys 'ctrl+shift+4'
+        Wait 'sheet'
+        Keys 'ctrl+shift+5'
+        Wait 'gantt-timeline'
+        Invoke-Ui 'view-kanban'
+        Wait 'board'
+    }
+
+    Step 'analytics' {
+        # What a number of the panel reads, from its name: "Total: 18. Show in Work Items".
+        function Read-Number([string] $id) {
+            $name = Ui get-property "analytics-number-$id" --property Name
+            if ("$name" -notmatch ':\s*(\d+)\.') { throw "can't read the number $id from: $name" }
+            [int] $Matches[1]
+        }
+        # The header button opens it; Esc closes it.
+        Invoke-Ui 'analytics-button'
+        Wait 'analytics'
+        Wait 'analytics-number-total'
+        Shot 'analytics' -Screen
+        # The six numbers are the store's: every item that isn't archived, by status.
+        $all = @(Agent tasks WEB --all)
+        $today = (Get-Date).ToString('yyyy-MM-dd')
+        $expected = [ordered]@{
+            total = $all.Count
+            backlog = @($all | Where-Object { $_.status -eq 'backlog' }).Count
+            todo = @($all | Where-Object { $_.status -eq 'todo' }).Count
+            doing = @($all | Where-Object { $_.status -eq 'doing' }).Count
+            done = @($all | Where-Object { $_.status -eq 'done' }).Count
+            overdue = @($all | Where-Object { $_.status -ne 'done' -and $_.due -and $_.due -lt $today }).Count
+        }
+        foreach ($id in $expected.Keys) {
+            $shown = Read-Number $id
+            if ($shown -ne $expected[$id]) { throw "Analytics shows $shown for $id, the store has $($expected[$id])" }
+        }
+        # Created vs Done: a point per week with its numbers, by month from the menu, and the table one click away.
+        Wait 'analytics-chart'
+        Wait 'analytics-legend-lines'
+        $week = Ui get-property 'analytics-span' --property Name
+        if ("$week" -notmatch 'Weekly') { throw "expected the chart by week first, got: $week" }
+        Invoke-Ui 'analytics-span'
+        Invoke-Ui 'analytics-span-month'
+        Start-Sleep -Milliseconds 400
+        $thisMonth = (Get-Date).ToString('yyyy-MM-01')
+        Wait "analytics-point-created-$thisMonth"
+        $point = Ui get-property "analytics-point-created-$thisMonth" --property Name
+        if ("$point" -notmatch "$($expected.total) created") { throw "this month's point doesn't say $($expected.total) created: $point" }
+        Invoke-Ui 'analytics-table-toggle'
+        Wait 'analytics-table'
+        $cell = Ui get-property "analytics-table-created-$thisMonth" --property Name
+        if ("$cell" -ne "$($expected.total)") { throw "the table says $cell created this month, the chart $($expected.total)" }
+        Wait 'analytics-table-copy'
+        Shot 'analytics-table' -Screen
+        Invoke-Ui 'analytics-table-toggle'
+        Gone 'analytics-table'
+        Invoke-Ui 'analytics-span'
+        Invoke-Ui 'analytics-span-week'
+        # The breakdown by each property; by label it says an item can count twice.
+        Wait 'analytics-bars'
+        Wait 'analytics-bar-Urgent'
+        foreach ($by in 'type', 'label', 'module', 'lane') {
+            Invoke-Ui 'analytics-breakdown'
+            Invoke-Ui "analytics-breakdown-$by"
+            Start-Sleep -Milliseconds 300
+            $name = Ui get-property 'analytics-breakdown' --property Name
+            if ("$name" -notmatch $by) { throw "expected the breakdown by $by, got: $name" }
+        }
+        Wait 'analytics-bar-Backlog'
+        Invoke-Ui 'analytics-breakdown'
+        Invoke-Ui 'analytics-breakdown-label'
+        Wait 'analytics-label-note'
+        Shot 'analytics-by-label' -Screen
+        Invoke-Ui 'analytics-breakdown'
+        Invoke-Ui 'analytics-breakdown-priority'
+        # A module's ring and percentage.
+        Wait 'analytics-modules'
+        Wait 'analytics-module-Launch'
+        Keys 'esc'
+        Gone 'analytics'
+        # The menu item and the Ctrl K command open the same panel.
+        Invoke-Ui 'menu-project'
+        Invoke-Ui 'command-analytics'
+        Wait 'analytics'
+        Keys 'esc'
+        Gone 'analytics'
+        Keys 'ctrl+k'
+        Wait 'search-palette'
+        Ui focus 'search-field' | Out-Null
+        Ui send-keys 'analytics' --target 'search-field' --via send-input | Out-Null
+        Start-Sleep -Milliseconds 600
+        Invoke-Ui 'search-a-analytics'
+        Gone 'search-palette'
+        Wait 'analytics'
+        # A number closes the panel and shows its items in Work Items, as a filter the header shows.
+        Invoke-Ui 'analytics-number-doing'
+        Gone 'analytics'
+        Wait 'filter-chip-status-doing'
+        $doing = @(Agent tasks WEB --status doing)
+        Wait "card-$($doing[0].id)"
+        Shot 'analytics-in-progress-items'
+        Invoke-Ui 'filter-chip-remove-status-doing'
+        Gone 'filter-row'
+        Invoke-Ui 'analytics-button'
+        Wait 'analytics'
+        Invoke-Ui 'analytics-number-overdue'
+        Gone 'analytics'
+        Wait 'filter-chip-overdue'
+        Invoke-Ui 'filters-clear-all'
+        Gone 'filter-row'
     }
 
     Step 'modules and labels' {
@@ -613,7 +935,8 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'filter by priority' {
-        Invoke-Ui 'filter-priority'
+        $countBefore = Ui get-property 'work-item-count' --property Name
+        Invoke-Ui 'filters-button'
         Start-Sleep -Milliseconds 400
         Shot 'filter-menu' -Screen
         Invoke-Ui 'filter-priority-urgent'
@@ -623,11 +946,21 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'card-WEB-4'
         Wait 'card-WEB-6'
         Keys 'esc'
+        # One chip per filter in use, and the count follows the filters.
+        Wait 'filter-chip-priority-urgent'
+        Wait 'filter-chip-priority-low'
+        $countFiltered = Ui get-property 'work-item-count' --property Name
+        if ("$countFiltered" -eq "$countBefore") { throw "the count chip stayed at $countBefore with a filter on" }
         Shot 'board-filtered'
-        Invoke-Ui 'filter-priority'
-        Invoke-Ui 'filter-priority-clear'
-        Keys 'esc'
+        Invoke-Ui 'filter-chip-remove-priority-low'
+        Gone 'filter-chip-priority-low'
+        Gone 'card-WEB-6'
+        Wait 'filter-chip-priority-urgent'
+        Invoke-Ui 'filters-clear-all'
+        Gone 'filter-row'
         Wait 'card-WEB-5'
+        $countAfter = Ui get-property 'work-item-count' --property Name
+        if ("$countAfter" -ne "$countBefore") { throw "the count chip shows $countAfter after Clear all, expected $countBefore" }
     }
 
     Step 'new module' {
