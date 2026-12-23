@@ -9,7 +9,7 @@ namespace OpenBoard.Core;
 public enum LineIcon
 {
     Home, Overview, WorkItems, Modules, Labels, Pin, Search, Sidebar, Plus, More, Settings,
-    ChevronDown, ChevronUpDown, ArrowUpRight, List, Kanban, Calendar, Spreadsheet, Gantt, Canvas,
+    ChevronDown, ChevronUpDown, ArrowUpRight, List, Kanban, Calendar, Spreadsheet, Gantt, Canvas, Prototypes,
 }
 
 /// <summary>
@@ -28,6 +28,7 @@ public static class LineIcons
         ProjectTab.Overview => LineIcon.Overview,
         ProjectTab.WorkItems => LineIcon.WorkItems,
         ProjectTab.Canvas => LineIcon.Canvas,
+        ProjectTab.Prototypes => LineIcon.Prototypes,
         ProjectTab.Modules => LineIcon.Modules,
         _ => LineIcon.Labels,
     };
@@ -60,6 +61,8 @@ public static class LineIcons
         LineIcon.Plus => "M8,3.25 V12.75 M3.25,8 H12.75",
         LineIcon.More => "M3.25,8 A0.25,0.25 0 1 0 3.75,8 A0.25,0.25 0 1 0 3.25,8 Z M7.75,8 A0.25,0.25 0 1 0 8.25,8 A0.25,0.25 0 1 0 7.75,8 Z M12.25,8 A0.25,0.25 0 1 0 12.75,8 A0.25,0.25 0 1 0 12.25,8 Z",
         LineIcon.Settings => "M2.75,5 H7.5 M11,5 H13.25 M7.5,5 A1.75,1.75 0 1 0 11,5 A1.75,1.75 0 1 0 7.5,5 Z M2.75,11 H5 M8.5,11 H13.25 M5,11 A1.75,1.75 0 1 0 8.5,11 A1.75,1.75 0 1 0 5,11 Z",
+        // A window with its title bar and a play mark: a page that runs.
+        LineIcon.Prototypes => "M4.75,2.75 H11.25 A2,2 0 0 1 13.25,4.75 V11.25 A2,2 0 0 1 11.25,13.25 H4.75 A2,2 0 0 1 2.75,11.25 V4.75 A2,2 0 0 1 4.75,2.75 Z M2.75,6 H13.25 M7,8.25 L9.5,9.75 L7,11.25 Z",
         LineIcon.ChevronDown => "M4.25,6.25 L8,10 L11.75,6.25",
         LineIcon.ChevronUpDown => "M5,6.25 L8,3.25 L11,6.25 M5,9.75 L8,12.75 L11,9.75",
         LineIcon.ArrowUpRight => "M4.75,11.25 L11.25,4.75 M6,4.75 H11.25 V10",

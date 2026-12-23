@@ -221,6 +221,7 @@ impl ProjectStore {
         }
         // Its images go once the delete is saved (inside a batch, when the batch is).
         self.when_saved(|| attachments::remove_folder(&self.path, &id, None));
+        self.when_saved(|| crate::prototype::remove_project_folder(&self.path, &id));
         Ok(())
     }
 
@@ -1212,7 +1213,12 @@ impl ProjectStore {
     }
 
     pub fn import_json(&self, json: String, mode: ImportMode) -> Result<ImportSummary, CoreError> {
-        transfer::import(&mut self.connection(), &json, mode)
+        let summary = transfer::import(&mut self.connection(), &json, mode)?;
+        // A replace can leave the folders of prototypes that are gone.
+        if mode == ImportMode::Replace {
+            self.when_saved(|| crate::prototype::sweep(self));
+        }
+        Ok(summary)
     }
 
     pub fn import_external(&self, project_id: String, content: String) -> Result<i64, CoreError> {
@@ -1292,7 +1298,7 @@ impl ProjectStore {
         self.actor.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
-    /// The store's file: canvas images live in the folder beside it, like work item images.
+    /// The store's file, for the folders beside it.
     pub(crate) fn path(&self) -> &str {
         &self.path
     }
@@ -1366,6 +1372,8 @@ impl ProjectStore {
             for (project_id, task_id, name) in images {
                 let _ = attachments::remove(&self.path, &project_id, &task_id, &name);
             }
+            // A prototype made inside the undone transaction left its folder.
+            crate::prototype::sweep(self);
         }
     }
 

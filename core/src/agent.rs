@@ -372,9 +372,10 @@ pub const TOOLS: &[Tool] = &[
     },
 ];
 
-/// Every tool MCP clients see: the work item tools above, then the canvas tools (`canvas/tools.rs`).
+/// Every tool MCP clients see: the work item tools above, then the canvas tools (`canvas/tools.rs`) and the
+/// prototype tools (`prototype.rs`).
 fn all_tools() -> impl Iterator<Item = &'static Tool> {
-    TOOLS.iter().chain(crate::canvas::tools::TOOLS)
+    TOOLS.iter().chain(crate::canvas::tools::TOOLS).chain(crate::prototype::TOOLS)
 }
 
 /// `openboard batch`: many tool calls in one process and one transaction, so a connector's 500
@@ -541,6 +542,10 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "export_data" => export_data(store, &args),
         "import_data" => import_data(store, &args),
         canvas if crate::canvas::tools::handles(canvas) => crate::canvas::tools::call(store, canvas, &args.0),
+        // The prototype tools are in `prototype.rs`, with their own argument lists.
+        name if crate::prototype::TOOLS.iter().any(|tool| tool.name == name) => {
+            crate::prototype::call(store, name, &args.0)
+        }
         other => Err(CoreError::invalid(format!("Unknown tool '{other}'."))),
     }
 }
@@ -833,7 +838,7 @@ fn is_empty(value: &Value) -> bool {
     }
 }
 
-fn project_by_key(store: &ProjectStore, key: &str) -> Result<Project, CoreError> {
+pub(crate) fn project_by_key(store: &ProjectStore, key: &str) -> Result<Project, CoreError> {
     let projects = store.projects(true)?;
     projects
         .iter()
@@ -846,6 +851,11 @@ fn project_by_key(store: &ProjectStore, key: &str) -> Result<Project, CoreError>
             let known = if keys.is_empty() { "none yet; create one in the app".to_string() } else { keys.join(", ") };
             CoreError::invalid(format!("No project '{key}'. Projects: {known}."))
         })
+}
+
+/// `WEB-12` → the task, for tools outside this file.
+pub(crate) fn task_by_key(store: &ProjectStore, id: &str) -> Result<TaskItem, CoreError> {
+    find_task(store, id).map(|(_, task)| task)
 }
 
 /// `WEB-12` → the project's context and the task.
@@ -902,7 +912,7 @@ fn project_json(store: &ProjectStore, project: Project) -> Result<Value, CoreErr
 
 /// Runs `write` as one transaction (or inside the batch's), so an edit of several fields saves all
 /// of them or none.
-fn together<T>(store: &ProjectStore, write: impl FnOnce() -> Result<T, CoreError>) -> Result<T, CoreError> {
+pub(crate) fn together<T>(store: &ProjectStore, write: impl FnOnce() -> Result<T, CoreError>) -> Result<T, CoreError> {
     let top = store.connection().is_autocommit();
     if top {
         store.connection().execute_batch("BEGIN IMMEDIATE")?;
@@ -2053,7 +2063,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             let key = name.replace('-', "_");
             match key.as_str() {
                 "all" | "top" | "yes" | "archived" | "force" | "replace" | "follow" | "blocked" | "clear"
-                | "history" | "outline" | "reopen" | "resolved" => {
+                | "history" | "outline" | "reopen" | "resolved" | "versions" | "run_folder" => {
                     options.insert(key, json!(true));
                 }
                 "no_due" => {
@@ -2068,6 +2078,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                 "no_module" => {
                     options.insert("module".into(), json!(""));
                 }
+                "no_task" => {
+                    options.insert("task".into(), json!(""));
+                }
                 _ => {
                     let value = rest
                         .get(index + 1)
@@ -2080,7 +2093,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                         "remove_label" => "remove_labels".to_string(),
                         _ => key,
                     };
-                    if key == "set" || key == "unset" {
+                    // A prototype command takes several files.
+                    let repeats = command.starts_with("prototype") && (key == "file" || key == "remove");
+                    if key == "set" || key == "unset" || repeats {
                         let list = options.entry(key).or_insert_with(|| json!([]));
                         if let Some(items) = list.as_array_mut() {
                             items.push(json!(value));
@@ -2441,7 +2456,10 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                 Err(refusal) => return Ok(Command::Refused(refusal)),
             }
         }
-        other => return Err(CoreError::invalid(format!("Unknown command '{other}'. Run `openboard help`."))),
+        other => match crate::prototype::parse_command(other, &positional, &mut options) {
+            Some(tool) => tool?,
+            None => return Err(CoreError::invalid(format!("Unknown command '{other}'. Run `openboard help`."))),
+        },
     };
     if let Some((unknown, _)) = unknown_argument(tool, &options) {
         let flag = match unknown.as_str() {
@@ -3285,7 +3303,15 @@ mod tests {
                 "add_canvas_comment",
                 "resolve_canvas_comment",
                 "canvas_handoff",
-                "get_canvas_image"
+                "get_canvas_image",
+                "list_prototypes",
+                "get_prototype",
+                "create_prototype",
+                "update_prototype",
+                "resolve_prototype_comment",
+                "archive_prototype",
+                "restore_prototype",
+                "hand_off_prototype"
             ]
         );
 

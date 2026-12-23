@@ -182,10 +182,10 @@ public sealed class CanvasTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public void TheCanvasTabComesAfterWorkItemsAndTakesTheNextFreeShortcut()
     {
-        Assert.Equal(new[] { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Canvas, ProjectTab.Modules, ProjectTab.Labels }, ProjectTabs.All);
+        Assert.Equal(new[] { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Canvas, ProjectTab.Prototypes, ProjectTab.Modules, ProjectTab.Labels }, ProjectTabs.All);
         Assert.Equal("Canvas", ProjectTab.Canvas.Title());
         // The tabs that were there keep their numbers.
-        Assert.Equal(new[] { 1, 2, 5, 3, 4 }, ProjectTabs.All.Select(tab => tab.ShortcutNumber()));
+        Assert.Equal(new[] { 1, 2, 5, 6, 3, 4 }, ProjectTabs.All.Select(tab => tab.ShortcutNumber()));
     }
 
     private static CanvasInfo Make(ProjectStore store, Project project, string name, int nodes = 2) =>

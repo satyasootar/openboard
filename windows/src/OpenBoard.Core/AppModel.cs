@@ -11,14 +11,14 @@ public sealed record Destination(string? ProjectId)
     public bool IsHome => ProjectId is null;
 }
 
-public enum ProjectTab { Overview, WorkItems, Modules, Labels, Canvas }
+public enum ProjectTab { Overview, WorkItems, Modules, Labels, Canvas, Prototypes }
 
 public static class ProjectTabs
 {
-    public static readonly ProjectTab[] All = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Canvas, ProjectTab.Modules, ProjectTab.Labels };
+    public static readonly ProjectTab[] All = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Canvas, ProjectTab.Prototypes, ProjectTab.Modules, ProjectTab.Labels };
 
     /// The tabs by their Ctrl+number shortcut: a new tab takes the next free number, so the others keep theirs.
-    private static readonly ProjectTab[] ShortcutOrder = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Modules, ProjectTab.Labels, ProjectTab.Canvas };
+    private static readonly ProjectTab[] ShortcutOrder = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Modules, ProjectTab.Labels, ProjectTab.Canvas, ProjectTab.Prototypes };
 
     /// The number of the tab's shortcut, from 1.
     public static int ShortcutNumber(this ProjectTab tab) => Array.IndexOf(ShortcutOrder, tab) + 1;
@@ -28,6 +28,7 @@ public static class ProjectTabs
         ProjectTab.Overview => "Overview",
         ProjectTab.WorkItems => "Work Items",
         ProjectTab.Canvas => "Canvas",
+        ProjectTab.Prototypes => "Prototypes",
         ProjectTab.Modules => "Modules",
         _ => "Labels",
     };
@@ -37,6 +38,7 @@ public static class ProjectTabs
         ProjectTab.Canvas => "\uF003",
         ProjectTab.Overview => "",
         ProjectTab.WorkItems => "",
+        ProjectTab.Prototypes => "\uEB41",
         ProjectTab.Modules => "",
         _ => "",
     };
@@ -57,6 +59,8 @@ public sealed record TaskDraft
     public string? DueDate { get; set; }
     public string? ModuleId { get; set; }
     public string? EditingTaskId { get; set; }
+    /// The prototype this new item was started from (More › New work item from this).
+    public string? PrototypeId { get; set; }
 
     public static TaskDraft Editing(TaskItem task) => new()
     {
@@ -100,7 +104,7 @@ public sealed class InstantPager : IPager
     public string? CurrentId(AppModel model) => anchor ?? (model.ProjectDraft is not null ? AppModel.DraftId : model.SpaceId);
 }
 
-public sealed class AppModel : INotifyPropertyChanged
+public sealed partial class AppModel : INotifyPropertyChanged
 {
     public const string DraftId = "new-project";
 
@@ -176,6 +180,7 @@ public sealed class AppModel : INotifyPropertyChanged
         set
         {
             if (!Set(ref destination, value)) return;
+            OpenPrototypeId = null;
             SelectedTaskId = null;
             AddingTaskInLaneId = null;
             ClearFilters();
@@ -196,6 +201,7 @@ public sealed class AppModel : INotifyPropertyChanged
         set
         {
             if (!Set(ref projectTab, value)) return;
+            OpenPrototypeId = null;
             SelectedTaskId = null;
             AddingTaskInLaneId = null;
         }
@@ -516,6 +522,7 @@ public sealed class AppModel : INotifyPropertyChanged
         tasksByLane = Tasks.GroupBy(task => task.LaneId).ToDictionary(group => group.Key, group => group.ToList());
         blockedTaskIds = (Attempt(() => Store.BlockedTaskIds(destination.ProjectId)) ?? new List<string>()).ToHashSet();
         if (selectedTaskId is { } selected && Tasks.All(task => task.Id != selected)) SelectedTaskId = null;
+        ReloadPrototypes();
         Changed(nameof(Tasks));
         Changed(nameof(SelectedTask));
         Changed(nameof(ShowsInspector));
@@ -1356,6 +1363,7 @@ public sealed class AppModel : INotifyPropertyChanged
         };
         Attempt(() => Store.UpdateTask(edited));
         if (draft.LabelIds.Count > 0) Attempt(() => Store.SetTaskLabels(task.Id, draft.LabelIds));
+        LinkPrototype(draft, task);
         ReloadTasks();
         return true;
     }

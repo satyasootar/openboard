@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (155 feature rows; a cell's first
+Counts generated mechanically from the tables below (167 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 39 | 155 |
-| Windows | 105 | 30 | 20 | 155 |
-| Linux | 32 | 51 | 72 | 155 |
+| macOS | 102 | 14 | 51 | 167 |
+| Windows | 117 | 30 | 20 | 167 |
+| Linux | 32 | 51 | 84 | 167 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -90,7 +90,7 @@ Headline gaps:
 | Git repository linking in GUI | ✅ path field + folder chooser | ❌ CLI (`repository` command); FFI could set it via `save_project_settings`, unwrapped in C# | ❌ CLI |
 | Project color as its own picker | ❌ color token assigned by rotation at creation, never editable; theme colors are separate | ◐ theme's first color becomes the project color | ❌ color token assigned by rotation at creation, never editable; theme colors are separate |
 | Project icon picker (emoji + symbols + clear) | ◐ search in emoji tab only; 111 SF Symbols (mostly filled) | ◐ search in emoji tab only; 19 symbols drawn from vector paths, rest mapped to Segoe glyphs (some shared) | ◐ search in emoji tab only; 111 symbols redrawn from Phosphor paths |
-| Tabs Overview/Work Items/Modules/Labels with shortcuts | ✅ ⌘1–4 (the tab is still named Board) | ✅ Ctrl+1–4 | ◐ tabs exist, no shortcuts (the tab is still named Board) |
+| Tabs Overview/Work Items/Modules/Labels with shortcuts | ✅ ⌘1–4 (the tab is still named Board) | ✅ Ctrl+1–6: Canvas (Ctrl+5) and Prototypes (Ctrl+6) come after Work Items, and the older tabs keep their numbers | ◐ tabs exist, no shortcuts (the tab is still named Board) |
 
 ## 3. Board, list & lanes
 
@@ -277,6 +277,25 @@ Headline gaps:
 | Mermaid text (flowchart, erDiagram) taken in as real nodes and arrows, laid out by the core | ❌ GUI · ✅ CLI | ◐ Ctrl+V, or Add › Paste, with Mermaid text on the clipboard adds the diagram to the open canvas in one group, with Undo; no way to start a canvas from Mermaid in the list | ❌ GUI · ✅ CLI |
 | Hand off: a canvas as text to build from (outline, tables as Markdown, flows as Mermaid, open comments, work items) | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI |
 | Comments on a canvas: on a node, an arrow, a spot, or the whole canvas; open until resolved, with a reply; agents read the open ones with what each is on | ❌ GUI · ✅ CLI | ◐ a Comments panel beside the canvas (write one on the selected node, on a right-clicked spot, or on the canvas; Resolve, Reopen, Show, Show resolved), a marker with the count on what has open comments, and the open count on the card, the header's button, and through the sidebar's row; a comment is plain text here, not formatted Markdown, and one on an arrow is written by an agent or the command only | ❌ GUI · ✅ CLI |
+## 14. Prototypes
+
+Clickable HTML pages an agent writes into a project, to agree on how something works before it is
+built. The core keeps them (`core/src/prototype.rs`), so the command and MCP have them everywhere.
+
+| Feature | macOS | Windows | Linux |
+|---|---|---|---|
+| Prototypes tab: a project's prototypes as cards with state, version, open comments, errors of the last run, and who made it | ❌ GUI · ✅ CLI and MCP | ✅ with a picture of the page as it was last opened (a cache, 30 KB each at most) | ❌ GUI · ✅ CLI and MCP |
+| A prototype runs inside the app, shut in: its own address and stored data, no network, no new windows, downloads, or permissions | ❌ | ✅ WebView2, made on the first open, one reused for all, suspended off the page and closed a minute after it is left | ❌ |
+| Prototype toolbar: Reload, Desktop / Tablet / Mobile width, Page and Code (the version's files, read-only, in the syntax colors) | ❌ | ✅ also says when a newer version was saved and what the page was refused | ❌ |
+| ⌘K / Ctrl+K finds prototypes of every project by name or id | ❌ | ✅ | ❌ |
+| Prototype comments: comment mode marks an element of the page for a comment, a list beside the page with resolve and reopen and the agent's reply | ❌ GUI · ✅ CLI and MCP (read, resolve with a reply) | ✅ | ❌ GUI · ✅ CLI and MCP (read, resolve with a reply) |
+| Prototype state (Draft, In review, Approved; only the app approves) and versions (the last 20, any of them shown again) | ❌ GUI · ✅ CLI and MCP (Draft and In review) | ✅ | ❌ GUI · ✅ CLI and MCP (Draft and In review) |
+| JavaScript errors of a prototype's last run: a marker on its page and card, and agents read them | ❌ | ✅ also files that did not load | ❌ |
+| Prototype tweaks: the knobs of its `tweaks.json` (number, color, switch, choice) move the running page; where they are left is saved and agents read it | ❌ GUI · ✅ CLI and MCP (read the values) | ✅ | ❌ GUI · ✅ CLI and MCP (read the values) |
+| Prototype variants: up to three takes (A, B, C) on a version, switched on the page, one picked to go on with | ❌ GUI · ✅ CLI and MCP (save a variant, read the pick) | ✅ | ❌ GUI · ✅ CLI and MCP (save a variant, read the pick) |
+| Prototype hand-off: the approved version's files, picked variant, tweak values, comments, and work item in one call for the agent that builds it | ❌ GUI · ✅ CLI and MCP | ✅ More › Copy hand-off command; the call itself is the command's and MCP's | ❌ GUI · ✅ CLI and MCP |
+| Prototype extras: Save as zip, Show folder, Open in browser, New work item from this, Clear the page's stored data, and Settings › Clear prototype data | ❌ | ✅ | ❌ |
+| Prototype linked to a work item | ❌ GUI · ✅ CLI and MCP | ✅ set on the prototype's page; the work item's Links show it and open it | ❌ GUI · ✅ CLI and MCP |
 
 ## Appendix A — Core capabilities with no (or CLI-only) GUI surface
 

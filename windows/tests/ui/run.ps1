@@ -270,7 +270,7 @@ foreach ($theme in @('light', 'dark')) {
 
     Step 'sidebar: header, New work item, and pages with their counts' {
         foreach ($id in 'sidebar-project-switch', 'sidebar-project-name', 'sidebar-project-menu', 'sidebar-search', 'sidebar-hide',
-                'sidebar-new-item', 'sidebar-home', 'sidebar-tab-overview', 'sidebar-tab-workItems', 'sidebar-tab-modules',
+                'sidebar-new-item', 'sidebar-home', 'sidebar-tab-overview', 'sidebar-tab-workItems', 'sidebar-tab-prototypes', 'sidebar-tab-modules',
                 'sidebar-tab-labels', 'sidebar-section-modules', 'sidebar-section-labels', 'spacebar-settings', 'spacebar-new-project') {
             Wait $id
         }
@@ -1004,7 +1004,7 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'modules and labels' {
-        Keys 'ctrl+3'
+        Invoke-Ui 'sidebar-tab-modules'
         Wait 'modules-page'
         Shot 'modules'
         Invoke-Ui 'modules-view-menu'
@@ -1015,7 +1015,7 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'modules-view-menu'
         Invoke-Ui 'Cards' --type MenuItem
         Wait 'module-card-Launch'
-        Keys 'ctrl+4'
+        Invoke-Ui 'sidebar-tab-labels'
         Wait 'labels-page'
         Shot 'labels'
     }
@@ -1178,6 +1178,255 @@ foreach ($theme in @('light', 'dark')) {
         Keys 'ctrl+2'
     }
 
+    Step 'prototypes: the list, a page running, its widths, and its files' {
+        # An agent saves one with the command; the tab's count and the list show it.
+        $site = Join-Path $folder 'prototype'
+        New-Item -ItemType Directory -Force -Path (Join-Path $site 'css') | Out-Null
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        [IO.File]::WriteAllText((Join-Path $site 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><title>Checkout</title><link rel="stylesheet" href="css/site.css"></head><body><h1 id="title">Cart</h1><button id="next">Next</button><img src="https://example.com/outside.png" alt=""><script src="app.js"></script></body></html>', $utf8)
+        [IO.File]::WriteAllText((Join-Path $site 'css/site.css'), 'body { font: 16px system-ui; margin: 24px; } button { padding: 8px 16px; }', $utf8)
+        [IO.File]::WriteAllText((Join-Path $site 'app.js'), 'const steps = ["Cart", "Address", "Pay"]; let at = 0; document.getElementById("next").onclick = () => { at = (at + 1) % steps.length; document.getElementById("title").textContent = steps[at]; };', $utf8)
+        $made = Agent prototype-add WEB 'Checkout flow' --folder $site --description 'Three steps to pay'
+        if ($made.id -ne 'WEB-P1') { throw "prototype-add answered $($made | ConvertTo-Json -Compress)" }
+        Invoke-Ui 'sidebar-tab-prototypes'
+        Wait 'prototypes-page'
+        Wait 'prototype-card-1'
+        $says = NameOf 'sidebar-tab-prototypes'
+        if ($says -notmatch 'Prototypes, 1$') { throw "Prototypes says: $says" }
+        $says = NameOf 'prototype-card-1'
+        if ($says -notmatch 'WEB-P1 Checkout flow, Draft') { throw "The card says: $says" }
+        # The list alone starts no web view: that waits for a prototype to be opened.
+        $log = Join-Path $folder 'app.log'
+        if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'PROTOTYPE web view made' -Quiet)) { throw 'The list made a web view' }
+        Shot 'prototypes'
+
+        Invoke-Ui 'prototype-card-1'
+        Wait 'prototype-viewer'
+        Wait 'prototype-web' 30000
+        for ($try = 0; $try -lt 150 -and -not (Select-String -Path $log -Pattern 'PROTOTYPE opened' -Quiet); $try++) { Start-Sleep -Milliseconds 200 }
+        if (-not (Select-String -Path $log -Pattern 'PROTOTYPE opened' -Quiet)) { throw 'The page did not load' }
+        # The page asks for a picture on the network: refused, and the page's toolbar says so.
+        Wait 'prototype-notice-text'
+        $says = NameOf 'prototype-notice'
+        if ($says -notmatch 'refused' -or $says -notmatch 'example\.com') { throw "The notice says: $says" }
+        Shot 'prototype-page' -Screen
+        foreach ($width in 'mobile', 'tablet', 'desktop') {
+            Invoke-Ui "prototype-width-$width"
+            Wait "prototype-width-$width"
+            if ($width -eq 'mobile') { Shot 'prototype-mobile' -Screen }
+        }
+        # Code: the files of the version shown, as text.
+        Invoke-Ui 'prototype-mode-code'
+        Wait 'prototype-code'
+        Wait 'prototype-file-css/site.css'
+        Invoke-Ui 'prototype-file-app.js'
+        Wait 'prototype-code-text'
+        $says = NameOf 'prototype-code-text'
+        if ($says -ne 'app.js') { throw "The code shown is: $says" }
+        Shot 'prototype-code'
+        Invoke-Ui 'prototype-mode-page'
+        Gone 'prototype-code'
+
+        # An agent saves a new version while the page is open: the old one stays until asked.
+        [IO.File]::WriteAllText((Join-Path $site 'app.js'), 'document.getElementById("title").textContent = "Version two";', $utf8)
+        $saved = Agent prototype-save WEB-P1 --folder $site --note 'One screen'
+        if ($saved.version -ne 2) { throw "prototype-save answered $($saved | ConvertTo-Json -Compress)" }
+        Wait 'prototype-notice-newer'
+        Invoke-Ui 'prototype-notice-newer'
+        Gone 'prototype-notice-newer'
+        $says = NameOf 'prototype-version'
+        if ($says -notmatch 'Version 2') { throw "The page shows: $says" }
+        Invoke-Ui 'prototype-reload'
+        Invoke-Ui 'prototype-back'
+        Wait 'prototype-card-1'
+        # A second open uses the web view that is there.
+        Invoke-Ui 'prototype-card-1'
+        Wait 'prototype-viewer'
+        Start-Sleep -Milliseconds 1500
+        if (@(Select-String -Path $log -Pattern 'PROTOTYPE web view made').Count -ne 1) { throw 'The web view was made more than once' }
+        Invoke-Ui 'prototype-back'
+        Wait 'prototype-card-1'
+        # How long the opens took, for the ticket's numbers.
+        Select-String -Path $log -Pattern 'PROTOTYPE' | ForEach-Object { Write-Host "INFO $script:theme $($_.Line)" }
+
+        # Ctrl K finds it by name from another page.
+        Invoke-Ui 'sidebar-tab-overview'
+        Keys 'ctrl+k'
+        Wait 'search-palette'
+        Ui focus 'search-field' | Out-Null
+        Ui send-keys 'checkout' --target 'search-field' --via send-input | Out-Null
+        Wait 'search-r-WEB-P1'
+        Invoke-Ui 'search-r-WEB-P1'
+        Wait 'prototype-viewer'
+        Invoke-Ui 'prototype-back'
+        Wait 'prototype-card-1'
+    }
+
+    Step 'prototypes: comments, state, versions, errors, and a work item' {
+        Invoke-Ui 'sidebar-tab-prototypes'
+        Wait 'prototype-card-1'
+        Invoke-Ui 'prototype-card-1'
+        Wait 'prototype-viewer'
+        # The picture the page asked the network for did not load: that is an error of the run, and the agent reads it.
+        Wait 'prototype-errors'
+        $read = Agent prototype WEB-P1
+        if ("$($read.errors.messages)" -notmatch 'Could not load') { throw "The agent reads these errors: $($read.errors | ConvertTo-Json -Compress)" }
+        Invoke-Ui 'prototype-errors'
+        Wait 'prototype-errors-list'
+        Shot 'prototype-errors' -Screen
+        Keys 'esc'
+
+        # A comment about the whole prototype, written in the list beside the page.
+        Invoke-Ui 'prototype-comments'
+        Wait 'prototype-comments-pane'
+        Wait 'prototype-comments-empty'
+        Set-UiValue 'prototype-comment-text' 'The title should say Checkout'
+        Invoke-Ui 'prototype-comment-add'
+        Wait 'prototype-comment-1'
+        $read = Agent prototype WEB-P1
+        if (@($read.comments).Count -ne 1 -or $read.comments[0].text -ne 'The title should say Checkout') { throw "The agent reads: $($read.comments | ConvertTo-Json -Compress)" }
+        # Comment mode: a click in the page presses nothing and names the element for the next comment.
+        Invoke-Ui 'prototype-comment-mode'
+        Shot 'prototype-comments' -Screen
+        Invoke-Ui 'prototype-comment-mode'
+        # The agent answers the comment; the app shows it resolved, with the reply.
+        Agent prototype-resolve WEB-P1 1 --reply 'Renamed in version 3' | Out-Null
+        Wait 'prototype-comments-resolved'
+        Gone 'prototype-comment-resolve-1'
+        Invoke-Ui 'prototype-comments-resolved'
+        Wait 'prototype-comment-reopen-1'
+        $says = NameOf 'prototype-comment-1'
+        if ($says -notmatch 'resolved') { throw "The comment says: $says" }
+        Invoke-Ui 'prototype-comments'
+        Gone 'prototype-comments-pane'
+
+        # Versions: the one before, and back to the newest.
+        Invoke-Ui 'prototype-version'
+        Invoke-Ui 'prototype-version-1'
+        Wait 'prototype-notice-newer'
+        $says = NameOf 'prototype-version'
+        if ($says -ne 'Version 1') { throw "The page shows: $says" }
+        Invoke-Ui 'prototype-notice-newer'
+        Gone 'prototype-notice-newer'
+
+        # State: an agent may ask for a review; only the app approves.
+        try { Agent prototype-edit WEB-P1 --state approved | Out-Null; $refused = $false } catch { $refused = $true }
+        if (-not $refused) { throw 'The command approved a prototype' }
+        Invoke-Ui 'prototype-state'
+        Invoke-Ui 'prototype-state-approved'
+        Start-Sleep -Milliseconds 600
+        $says = NameOf 'prototype-state'
+        if ($says -ne 'State: Approved') { throw "The state says: $says" }
+        if ((Agent prototype WEB-P1).state -ne 'approved') { throw 'The store does not say approved' }
+        Shot 'prototype-approved'
+
+        # Its work item, from More.
+        Invoke-Ui 'prototype-more'
+        Invoke-Ui 'prototype-menu-link'
+        Wait 'prototype-link-task'
+        Shot 'prototype-link' -Screen
+        Ui focus 'prototype-link-task' | Out-Null
+        Keys 'down'
+        Invoke-Ui 'prototype-link-save'
+        Wait 'prototype-task'
+        if (-not (Agent prototype WEB-P1).task) { throw 'The prototype has no work item in the store' }
+        # The work item shows its prototype under Links, and that opens it again.
+        Invoke-Ui 'prototype-task'
+        Wait 'panel-prototype-1'
+        Shot 'panel-prototype'
+        Invoke-Ui 'panel-prototype-1'
+        Wait 'prototype-viewer'
+        Gone 'task-panel'
+        Invoke-Ui 'prototype-back'
+        Wait 'prototype-card-1'
+    }
+
+    Step 'prototypes: tweaks and variants' {
+        # Version 3 offers two knobs, and comes in two takes.
+        [IO.File]::WriteAllText((Join-Path $site 'tweaks.json'), '[{"name":"Spacing","kind":"number","var":"--space","min":8,"max":48,"step":4,"unit":"px","value":24},{"name":"Dense","kind":"switch","var":"--dense"}]', $utf8)
+        [IO.File]::WriteAllText((Join-Path $site 'css/site.css'), 'body { font: 16px system-ui; margin: var(--space, 24px); }', $utf8)
+        $saved = Agent prototype-save WEB-P1 --folder $site --note 'With knobs'
+        if ($saved.version -ne 3) { throw "prototype-save answered $($saved | ConvertTo-Json -Compress)" }
+        [IO.File]::WriteAllText((Join-Path $site 'css/site.css'), 'body { font: 16px Georgia; margin: var(--space, 24px); }', $utf8)
+        Agent prototype-save WEB-P1 --folder $site --variant B --note 'In a serif' | Out-Null
+        # A new version of an approved prototype is in review again.
+        if ((Agent prototype WEB-P1).state -ne 'review') { throw 'A new version left the prototype approved' }
+        Invoke-Ui 'prototype-card-1'
+        Wait 'prototype-viewer'
+        Wait 'prototype-variant-B'
+        Wait 'prototype-tweaks'
+        Invoke-Ui 'prototype-tweaks'
+        Wait 'prototype-tweaks-list'
+        Wait 'prototype-tweak-Spacing'
+        Shot 'prototype-tweaks' -Screen
+        Invoke-Ui 'prototype-tweak-Dense'
+        Keys 'esc'
+        Gone 'prototype-tweaks-list'
+        Start-Sleep -Milliseconds 600
+        # Where the knob was left is what the agent reads.
+        $read = Agent prototype WEB-P1
+        if ($read.tweaks.Dense -ne $true) { throw "The agent reads these tweaks: $($read.tweaks | ConvertTo-Json -Compress)" }
+        # The other take, and going on with it.
+        Invoke-Ui 'prototype-variant-B'
+        Start-Sleep -Milliseconds 800
+        $says = NameOf 'prototype-version'
+        if ($says -ne 'Version 3 B') { throw "The page shows: $says" }
+        Invoke-Ui 'prototype-variant-pick'
+        Start-Sleep -Milliseconds 600
+        if ((Agent prototype WEB-P1).picked_variant -ne 'B') { throw 'The picked variant is not in the store' }
+        Shot 'prototype-variant' -Screen
+        Invoke-Ui 'prototype-back'
+        Wait 'prototype-card-1'
+    }
+
+    Step 'prototypes: the card picture, hand off, a work item from it, and a zip' {
+        Invoke-Ui 'prototype-card-1'
+        Wait 'prototype-viewer'
+        # Opening it takes its picture for the card: one small JPEG in a cache folder.
+        $pictures = Join-Path $folder 'PrototypePictures'
+        for ($try = 0; $try -lt 50 -and -not (Get-ChildItem $pictures -Filter *.jpg -ErrorAction SilentlyContinue); $try++) { Start-Sleep -Milliseconds 200 }
+        $picture = Get-ChildItem $pictures -Filter *.jpg -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $picture) { throw 'Opening the prototype took no picture for its card' }
+        if ($picture.Length -gt 30720) { throw "The card's picture is $($picture.Length) bytes" }
+
+        # Hand off: refused until the user approves, then the brief for building it.
+        try { Agent prototype-handoff WEB-P1 | Out-Null; $refused = $false } catch { $refused = $true }
+        if (-not $refused) { throw 'A prototype in review was handed off' }
+        Invoke-Ui 'prototype-state'
+        Invoke-Ui 'prototype-state-approved'
+        Start-Sleep -Milliseconds 600
+        $brief = Agent prototype-handoff WEB-P1
+        if ($brief.version -ne 3 -or $brief.variant -ne 'B' -or $brief.tweaks.Dense -ne $true -or @($brief.files).Count -lt 3) {
+            throw "The hand-off answered $($brief | ConvertTo-Json -Compress -Depth 4)"
+        }
+        Invoke-Ui 'prototype-more'
+        Shot 'prototype-more' -Screen
+        Invoke-Ui 'prototype-menu-handoff'
+        Wait 'prototype-handoff'
+
+        # Save as zip (the test's file picker answers), with the version's files in it.
+        Invoke-Ui 'prototype-more'
+        Invoke-Ui 'prototype-menu-zip'
+        $zip = [IO.Path]::ChangeExtension($env:APP_PICK_FILE, '.zip')
+        for ($try = 0; $try -lt 50 -and -not (Test-Path $zip); $try++) { Start-Sleep -Milliseconds 200 }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+        try { $names = @($archive.Entries | ForEach-Object FullName) } finally { $archive.Dispose() }
+        if ($names -notcontains 'index.html' -or $names -notcontains 'tweaks.json') { throw "The zip holds: $($names -join ', ')" }
+
+        # New work item from this: the sheet opens about the prototype.
+        Invoke-Ui 'prototype-more'
+        Invoke-Ui 'prototype-menu-task'
+        Wait 'task-sheet'
+        Shot 'prototype-work-item' -Screen
+        Keys 'ctrl+enter'
+        Gone 'task-sheet'
+        if (-not (@(Agent tasks WEB) | Where-Object title -eq 'Checkout flow')) { throw 'No work item was made from the prototype' }
+        Invoke-Ui 'prototype-back'
+        Wait 'prototype-card-1'
+        Shot 'prototypes-with-picture'
+    }
+
     Step 'search palette' {
         Keys 'ctrl+k'
         Wait 'search-palette'
@@ -1325,7 +1574,7 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'module-editor' -Screen
         Keys 'enter'
         Gone 'module-editor'
-        Keys 'ctrl+3'
+        Invoke-Ui 'sidebar-tab-modules'
         Wait 'module-card-Accessibility'
     }
 

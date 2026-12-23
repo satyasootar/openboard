@@ -42,6 +42,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     add_task_lookup_index,
     add_task_makers,
     crate::canvas::create_tables,
+    crate::prototype::create_tables,
 ];
 
 /// Who made a task (`created_by`) and who moved it last (`completed_by`: its finisher while it is

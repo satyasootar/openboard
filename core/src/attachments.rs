@@ -25,7 +25,7 @@ pub struct Attachment {
 }
 
 /// An image's extension and media type from its first bytes; the file's name says nothing.
-fn kind(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+pub(crate) fn kind(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         Some(("png", "image/png"))
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -101,7 +101,7 @@ fn folder(store_path: &str, project_id: &str, task_id: &str, create: bool) -> Re
 /// The first folder on the way to `path` that is a link (a junction, a symbolic link), if any.
 /// macOS keeps `/tmp`, `/var`, and `/etc` as links into `/private`, and its temporary folder is
 /// under `/var`: those three are the system's own and don't count.
-fn linked_folder(path: &Path) -> Option<&Path> {
+pub(crate) fn linked_folder(path: &Path) -> Option<&Path> {
     path.ancestors().skip(1).find(|folder| {
         let system = cfg!(target_os = "macos") && ["/tmp", "/var", "/etc"].iter().any(|own| *folder == Path::new(own));
         !system && is_link(folder)

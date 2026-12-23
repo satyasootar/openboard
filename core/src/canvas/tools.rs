@@ -1298,7 +1298,7 @@ mod tests {
         run(&store, "archive_canvas", json!({ "canvas": "READ-C1" })).unwrap();
         let exported = store.export_json().unwrap();
         let file: Value = serde_json::from_str(&exported).unwrap();
-        assert_eq!((&file["version"], file["canvases"].as_array().unwrap().len()), (&json!(17), 2));
+        assert_eq!((&file["version"], file["canvases"].as_array().unwrap().len()), (&json!(18), 2));
         // The file lists canvases by project id, which is random: find ours by name.
         let flow_at =
             file["canvases"].as_array().unwrap().iter().position(|canvas| canvas["name"] == "Checkout flow").unwrap();

@@ -529,6 +529,18 @@ public sealed class SettingsWindow : Window
         var import = Ui.Button("Import…", () => _ = DataTransfer.Import(shell, this)).Id("setting-import");
         var export = Ui.Button("Export…", () => _ = DataTransfer.Export(shell, this)).Id("setting-export");
         yield return Card(SettingEntry.Transfer, "JSON exports and backups contain board data. Screenshots stay in the local Screenshots folder.", Ui.Row(8, import, export), "");
+        yield return Heading(SettingEntry.PrototypesSection);
+        var cleared = Ui.Caption("").Id("setting-prototype-data-result");
+        Button clear = null!;
+        clear = Ui.Button("Clear", async () =>
+        {
+            clear.IsEnabled = false;
+            cleared.Text = await shell.ClearPrototypeData();
+            clear.IsEnabled = true;
+        }).Id("setting-clear-prototype-data");
+        yield return Card(SettingEntry.PrototypeData,
+            "What prototypes' pages stored while they ran, the web view's cache, and the pictures on the cards. The prototypes themselves, their versions, and their comments stay.",
+            Ui.Row(8, cleared.Align(vertical: VerticalAlignment.Center), clear), "\uE74D");
     }
 
     private IEnumerable<FrameworkElement> IconPage()

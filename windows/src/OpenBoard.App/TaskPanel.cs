@@ -426,6 +426,17 @@ public sealed class TaskPanel
     {
         links.Children.Clear();
         var items = Model.LinksFor(task.Id);
+        // A prototype made for this item: the link is the prototype's, set there, so it has no remove button here.
+        var prototypes = Model.PrototypesFor(task);
+        foreach (var prototype in prototypes)
+        {
+            var open = Ui.Subtle(Ui.Column(2, Ui.Caption("Prototype"), Ui.Text($"{Model.Identifier(prototype)} \u00B7 {prototype.Name}", 12)),
+                () => Model.ShowPrototype(prototype));
+            open.HorizontalAlignment = HorizontalAlignment.Stretch;
+            open.HorizontalContentAlignment = HorizontalAlignment.Left;
+            links.Children.Add(open.Id($"panel-prototype-{prototype.Number}", $"Prototype {Model.Identifier(prototype)} {prototype.Name}"));
+        }
+        if (items.Count == 0 && prototypes.Count > 0) return;
         if (items.Count == 0)
         {
             links.Children.Add(Ui.Text("No links yet", 12, null, Ui.TextTertiary));

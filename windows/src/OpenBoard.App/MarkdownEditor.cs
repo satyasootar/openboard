@@ -699,7 +699,7 @@ public sealed class MarkdownEditor
         _ => Ui.Hex(CodeColors.Hex(color, Ui.IsDark)),
     };
 
-    private static Brush BrushOf(MdColor color) => Ui.Solid(ColorOf(color));
+    internal static Brush BrushOf(MdColor color) => Ui.Solid(ColorOf(color));
 
     /// Styles the box's lines from the Markdown in them, with every marker hidden. A line is styled
     /// again only when it changed (its text, or whether it is in a code block), or all of them are.
