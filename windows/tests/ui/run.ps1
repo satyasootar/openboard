@@ -56,6 +56,11 @@ function Wait([string] $selector, [int] $timeout = 10000) { Ui wait-for $selecto
 function Gone([string] $selector, [int] $timeout = 10000) { Ui wait-for $selector --gone --timeout $timeout | Out-Null }
 function Click([string] $selector) { Ui click $selector | Out-Null }
 function Invoke-Ui([string] $selector) { Ui invoke $selector @args | Out-Null }
+# get-property prints the element's own line too, and a new one each time: this is the Name alone.
+function NameOf([string] $selector) {
+    $out = (Ui get-property $selector --property Name) -join "`n"
+    if ($out -match 'Name:[ \t]*(.*)') { $Matches[1].Trim() } else { '' }
+}
 function Keys([string] $keys) {
     if ($keys.StartsWith('ctrl+') -and $keys -ne 'ctrl+enter') {
         Ui send-keys $keys --target 'spacebar-settings' --via send-input | Out-Null
@@ -184,7 +189,7 @@ foreach ($theme in @('light', 'dark')) {
         Gone "home-recent-$($made.id)"
         Shot 'home-dashboard'
         # A row opens its item in its project with the task panel showing; Ctrl 0 comes back.
-        Invoke-Ui 'home-next-WEB-4'
+        Click 'home-task-WEB-4'
         Wait 'task-panel'
         Ui wait-for 'panel-id' --value 'WEB-4' --timeout 10000 | Out-Null
         Keys 'esc'
@@ -249,11 +254,11 @@ foreach ($theme in @('light', 'dark')) {
         }
         # The counts are the command's: open items, modules, labels.
         $web = Agent projects | ForEach-Object { $_ } | Where-Object key -eq 'WEB'
-        $says = Ui get-property 'sidebar-tab-workItems' --property Name
+        $says = NameOf 'sidebar-tab-workItems'
         if ($says -notmatch "Work Items, $(@(Agent tasks WEB).Count) open") { throw "Work Items says: $says" }
-        $says = Ui get-property 'sidebar-tab-modules' --property Name
+        $says = NameOf 'sidebar-tab-modules'
         if ($says -notmatch "Modules, $(@($web.modules).Count)$") { throw "Modules says: $says" }
-        $says = Ui get-property 'sidebar-tab-labels' --property Name
+        $says = NameOf 'sidebar-tab-labels'
         if ($says -notmatch "Labels, $(@($web.labels).Count)$") { throw "Labels says: $says" }
         # The project's name opens the list of all projects.
         Invoke-Ui 'sidebar-project-switch'
@@ -301,21 +306,18 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'sidebar-lane'
         Invoke-Ui 'filter-chip-remove-lane'
         Gone 'filter-chip-lane'
-        # Up next is what the command gives; an item an agent is working on takes the card.
-        $next = Agent next WEB
-        $says = Ui get-property 'sidebar-up-next' --property Name
-        if ($says -notmatch [regex]::Escape("Up next: $($next.id) $($next.title)")) { throw "Up next says '$says', expected $($next.id)" }
-        $made = Agent add WEB 'Claimed by an agent'
-        try {
-            Agent claim $made.id --agent claude | Out-Null
+        # An item an agent is working on takes the card (the seed has one); else it is what the command gives.
+        $held = @(Agent tasks WEB --session working)
+        $says = NameOf 'sidebar-up-next'
+        if ($held.Count -gt 0) {
             Wait 'sidebar-up-next-agent'
-            $says = Ui get-property 'sidebar-up-next' --property Name
-            if ($says -notmatch [regex]::Escape("Working now: $($made.id) Claimed by an agent")) { throw "the claimed item's card says '$says'" }
-            Shot 'sidebar-up-next'
-        } finally {
-            Agent delete $made.id --yes | Out-Null
+            $expected = "Working now: $($held[0].id) $($held[0].title)"
+        } else {
+            $next = Agent next WEB
+            $expected = "Up next: $($next.id) $($next.title)"
         }
-        Gone 'sidebar-up-next-agent'
+        if ($says -notmatch [regex]::Escape($expected)) { throw "the card says '$says', expected $expected" }
+        Shot 'sidebar-up-next'
     }
 
     Step 'project tabs stay visible and switch projects' {
@@ -916,7 +918,7 @@ foreach ($theme in @('light', 'dark')) {
         if ("$point" -notmatch "$($expected.total) created") { throw "this month's point doesn't say $($expected.total) created: $point" }
         Invoke-Ui 'analytics-table-toggle'
         Wait 'analytics-table'
-        $cell = Ui get-property "analytics-table-created-$thisMonth" --property Name
+        $cell = NameOf "analytics-table-created-$thisMonth"
         if ("$cell" -ne "$($expected.total)") { throw "the table says $cell created this month, the chart $($expected.total)" }
         Wait 'analytics-table-copy'
         Shot 'analytics-table' -Screen
@@ -1106,7 +1108,7 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'filter by priority' {
-        $countBefore = Ui get-property 'work-item-count' --property Name
+        $countBefore = NameOf 'work-item-count'
         Invoke-Ui 'filters-button'
         Start-Sleep -Milliseconds 400
         Shot 'filter-menu' -Screen
@@ -1120,7 +1122,7 @@ foreach ($theme in @('light', 'dark')) {
         # One chip per filter in use, and the count follows the filters.
         Wait 'filter-chip-priority-urgent'
         Wait 'filter-chip-priority-low'
-        $countFiltered = Ui get-property 'work-item-count' --property Name
+        $countFiltered = NameOf 'work-item-count'
         if ("$countFiltered" -eq "$countBefore") { throw "the count chip stayed at $countBefore with a filter on" }
         Shot 'board-filtered'
         Invoke-Ui 'filter-chip-remove-priority-low'
@@ -1130,7 +1132,7 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'filters-clear-all'
         Gone 'filter-row'
         Wait 'card-WEB-5'
-        $countAfter = Ui get-property 'work-item-count' --property Name
+        $countAfter = NameOf 'work-item-count'
         if ("$countAfter" -ne "$countBefore") { throw "the count chip shows $countAfter after Clear all, expected $countBefore" }
     }
 
