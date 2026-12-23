@@ -1101,6 +1101,71 @@ foreach ($theme in @('light', 'dark')) {
         Keys 'ctrl+2'
     }
 
+    Step 'canvas: made and edited in the app, with Undo, then archived and deleted' {
+        Keys 'ctrl+5'
+        Wait 'canvas-empty'
+        Invoke-Ui 'canvas-new'
+        Wait 'canvas-view'
+        Wait 'canvas-hint'
+        $id = @(Agent canvases WEB)[0].id
+        # Add > Box opens its text; what is typed is the box's text in the store.
+        Invoke-Ui 'canvas-add'
+        Invoke-Ui 'canvas-add-box'
+        Wait 'canvas-text-input'
+        Set-UiValue 'canvas-text-input' 'Start'
+        Ui send-keys 'ctrl+enter' --target 'canvas-text-input' --via send-input | Out-Null
+        Gone 'canvas-text-input'
+        Gone 'canvas-hint'
+        $nodes = @((Agent canvas $id).nodes)
+        if ($nodes.Count -ne 1 -or $nodes[0].text -ne 'Start') { throw "After Add > Box the canvas has: $($nodes | ConvertTo-Json -Depth 4)" }
+        Invoke-Ui 'canvas-add'
+        Invoke-Ui 'canvas-add-diamond'
+        Wait 'canvas-text-input'
+        Set-UiValue 'canvas-text-input' 'Paid?'
+        Ui send-keys 'ctrl+enter' --target 'canvas-text-input' --via send-input | Out-Null
+        Gone 'canvas-text-input'
+        # The new node is the selected one: Color sets it, Undo and Redo take it back and forth.
+        function Paid { @((Agent canvas $id).nodes) | Where-Object { $_.text -eq 'Paid?' } }
+        Invoke-Ui 'canvas-color'
+        Invoke-Ui 'canvas-color-teal'
+        $paid = Paid
+        if ($paid.color -ne 'teal' -or $paid.shape -ne 'diamond') { throw "The diamond is: $($paid | ConvertTo-Json -Depth 4)" }
+        Invoke-Ui 'canvas-undo'
+        if ((Paid).color) { throw "Undo left the color: $((Paid).color)" }
+        Invoke-Ui 'canvas-redo'
+        if ((Paid).color -ne 'teal') { throw 'Redo did not set the color again' }
+        Shot 'canvas-edited'
+        # An agent draws an arrow between them; Delete takes the selected node and its arrow, Undo brings both back.
+        $folder = Split-Path $script:store
+        $edges = Join-Path $folder 'canvas-edges.json'
+        "[{`"from`":`"$($nodes[0].id)`",`"to`":`"$($paid.id)`",`"label`":`"then`"}]" | Set-Content $edges -Encoding ascii
+        Agent canvas-edit $id --add-edges "@$edges" | Out-Null
+        Wait 'canvas-edge-label-e1' 5000
+        Invoke-Ui 'canvas-delete'
+        $now = Agent canvas $id
+        if (@($now.nodes).Count -ne 1 -or @($now.edges).Count -ne 0) { throw "After Delete: $(@($now.nodes).Count) nodes, $(@($now.edges).Count) arrows" }
+        Invoke-Ui 'canvas-undo'
+        $now = Agent canvas $id
+        if (@($now.nodes).Count -ne 2 -or @($now.edges).Count -ne 1 -or $now.edges[0].label -ne 'then') { throw "After Undo: $($now | ConvertTo-Json -Depth 5)" }
+
+        # The list: archive from the card's menu, find it under Archived, delete it for good.
+        Invoke-Ui 'canvas-back'
+        Wait "canvas-card-$id"
+        Invoke-Ui "canvas-menu-$id"
+        Invoke-Ui "canvas-archive-$id"
+        Wait 'canvas-empty' 5000
+        Invoke-Ui 'canvas-archived'
+        Wait "canvas-restore-$id"
+        Shot 'canvas-archived'
+        Invoke-Ui "canvas-delete-$id"
+        Invoke-Ui "canvas-delete-yes-$id"
+        Wait 'canvas-archived-empty' 5000
+        if (@(Agent canvases WEB --archived).Count -ne 0) { throw 'The deleted canvas is still in the store' }
+        Invoke-Ui 'canvas-archived'
+        Wait 'canvas-empty'
+        Keys 'ctrl+2'
+    }
+
     Step 'search palette' {
         Keys 'ctrl+k'
         Wait 'search-palette'

@@ -23,14 +23,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (152 feature rows; a cell's first
+Counts generated mechanically from the tables below (153 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 102 | 14 | 36 | 152 |
-| Windows | 104 | 29 | 19 | 152 |
-| Linux | 32 | 51 | 69 | 152 |
+| macOS | 102 | 14 | 37 | 153 |
+| Windows | 105 | 29 | 19 | 153 |
+| Linux | 32 | 51 | 70 | 153 |
 
 The macOS and Linux cells for the Gantt layout, start date, progress ring, Modules list view,
 project description, and wide Home and Overview describe code written on a Windows PC: Linux is
@@ -270,9 +270,10 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Canvases: boards of nodes and arrows in a project (shapes, text, tables, images, groups, work items), listed, read, made, changed, archived, and restored | ❌ GUI · ✅ CLI | ◐ a Canvas tab after Work Items (Ctrl+5) lists the project's canvases as cards with their counts, when they changed, and who made them; the sidebar's row counts them; read-only: agents and the command make and change them, and the app shows a change within a second | ❌ GUI · ✅ CLI |
+| Canvases: boards of nodes and arrows in a project (shapes, text, tables, images, groups, work items), listed, read, made, changed, archived, and restored | ❌ GUI · ✅ CLI | ✅ a Canvas tab after Work Items (Ctrl+5) lists the project's canvases as cards with their counts, when they changed, and who made them; the sidebar's row counts them; New canvas, and Rename, Duplicate, and Archive from a card's menu; Archived lists the archived ones with Restore and Delete; an agent's change shows within a second | ❌ GUI · ✅ CLI |
 | A canvas drawn in the page: shapes, text, tables, images, groups, work items, and arrows with labels; pan (drag, wheel, arrow keys), zoom (Ctrl+wheel, +, -, 1), Fit (Home) | ❌ | ✅ drawn with the app's own elements, no web view; only what is in view has elements, text gives way to one line and then to boxes as it gets small; a double-click on a work item node opens the item | ❌ |
 | Search finds canvases by their name and by the text in them | ❌ | ✅ Ctrl K, a Canvases section; opens the canvas in its project | ❌ |
+| Editing a canvas: add a box, text, table, group, or image; move, resize, connect with an arrow, edit text, color, shape, align, group, duplicate, delete; Undo and Redo; paste a picture or text | ❌ GUI · ✅ CLI (operations by id) | ◐ a toolbar over the canvas and the pointer and keys on it (double-click adds a box or edits text, drag moves, the corner resizes, a drag from a selected node's side draws an arrow, Shift+click and Shift+drag select several, Del, Ctrl+Z, Ctrl+Y, Ctrl+D, Ctrl+G, Ctrl+A, Ctrl+V, arrows nudge); every edit is one operation by id, so an agent's edit of another node is kept; no properties panel (Color, Shape, and Align are menus), a table is edited as lines of text, arrows keep their ends, a copy stays in its original's group, no menu bar items for these keys; written without the app on screen | ❌ GUI · ✅ CLI (operations by id) |
 | Comments on a canvas: on a node, an arrow, a spot, or the whole canvas; open until resolved, with a reply; agents read the open ones with what each is on | ❌ GUI · ✅ CLI | ◐ a Comments panel beside the canvas (write one on the selected node, on a right-clicked spot, or on the canvas; Resolve, Reopen, Show, Show resolved), a marker with the count on what has open comments, and the open count on the card, the header's button, and through the sidebar's row; a comment is plain text here, not formatted Markdown, and one on an arrow is written by an agent or the command only | ❌ GUI · ✅ CLI |
 
 ## Appendix A — Core capabilities with no (or CLI-only) GUI surface

@@ -463,9 +463,13 @@ public sealed class CanvasModel
     /// How many documents were read: a list or a count reads none.
     public int DocumentReads { get; private set; }
 
+    /// The open canvas's selection, edits, and Undo.
+    public CanvasEditor Editor { get; }
+
     public CanvasModel(AppModel model)
     {
         this.model = model;
+        Editor = new CanvasEditor(model);
         model.Reloaded += () =>
         {
             counts = null;
@@ -536,6 +540,32 @@ public sealed class CanvasModel
 
     public bool Resolve(long comment, bool reopen = false) =>
         model.OpenCanvasId is { } id && Write(() => model.Store.Canvas<CanvasComment>("resolve_canvas_comment", new { canvas = id, comment, reopen }));
+
+    /// A new, empty canvas in a project, opened at once. A name is found that the list doesn't have.
+    public CanvasInfo? Create(Project project, string name = "Untitled canvas")
+    {
+        var taken = List(project).Select(canvas => canvas.Name).ToHashSet();
+        var free = Enumerable.Range(1, int.MaxValue).Select(number => number == 1 ? name : $"{name} {number}").First(candidate => !taken.Contains(candidate));
+        CanvasInfo? made = null;
+        if (!Write(() => made = model.Store.Canvas<CanvasInfo>("create_canvas", new { project = project.Id, name = free }))) return null;
+        Show(made! with { ProjectId = project.Id });
+        return made;
+    }
+
+    public bool Rename(string canvas, string name) =>
+        name.Trim().Length > 0 && Write(() => model.Store.Canvas<CanvasInfo>("update_canvas", new { canvas, name = name.Trim() }));
+
+    public bool Duplicate(string canvas) => Write(() => model.Store.Canvas<CanvasInfo>("duplicate_canvas", new { canvas }));
+
+    /// Archived, a canvas leaves the list and keeps everything; `Archived` lists those of a project.
+    public bool Archive(string canvas, bool archived = true) =>
+        Write(() => model.Store.Canvas<CanvasInfo>(archived ? "archive_canvas" : "restore_canvas", new { canvas }));
+
+    public List<CanvasInfo> Archived(Project project) =>
+        Read(() => model.Store.Canvas<List<CanvasInfo>>("list_canvases", new { project = project.Id, archived = true })) ?? new();
+
+    /// Deletes a canvas for good, with its comments and History.
+    public bool Delete(string canvas) => Write(() => model.Store.Canvas<Dictionary<string, string>>("delete_canvas", new { canvas }));
 
     // The app's own write: a refusal is shown, and the lists and counts are read again.
     private bool Write<T>(Func<T> write) where T : class

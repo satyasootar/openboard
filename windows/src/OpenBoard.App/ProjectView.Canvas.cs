@@ -15,8 +15,8 @@ namespace OpenBoard.App;
 
 // The Canvas tab (OB-44): the project's canvases as cards, and one canvas drawn with pan and zoom.
 // `CanvasPlan` and `CanvasView` in Core decide the geometry (what is in view, where an arrow runs,
-// what is under the pointer, where a comment's marker sits); this file only draws. Nodes are
-// read-only so far; comments are written here.
+// what is under the pointer, where a comment's marker sits); this file draws, and writes comments.
+// Editing is in ProjectView.CanvasEdit.cs.
 public sealed partial class ProjectView
 {
     // The open canvas's page is kept between renders, so pan and zoom survive a reload, and a
@@ -27,7 +27,6 @@ public sealed partial class ProjectView
     private Grid canvasSurface = null!;
     private Canvas canvasWorld = null!;
     private Canvas canvasEdgeLayer = null!;
-    private Border canvasSelection = null!;
     private readonly CompositeTransform canvasTransform = new();
     private CanvasView canvasView = new(1, 0, 0);
     private CanvasBoard? canvasBoard;
@@ -39,9 +38,7 @@ public sealed partial class ProjectView
     private CanvasDetail canvasDetail;
     private bool canvasDark;
     private bool canvasFitPending;
-    private string? canvasSelectedId;
     private TextBlock? canvasZoomText;
-    private (Point Start, CanvasView View, bool Moved)? canvasDrag;
     // Comments: markers on the canvas, and a panel beside it whose text box is kept, so a reload
     // while typing changes the list under it and not the box.
     private Canvas canvasMarkerLayer = null!;
@@ -60,7 +57,7 @@ public sealed partial class ProjectView
         if (Model.Canvases.Open is not { } board)
         {
             canvasBoard = null;
-            Show(CanvasList(project), keepScroll);
+            Show(canvasShowArchived ? CanvasArchivedList(project) : CanvasList(project), keepScroll);
             return;
         }
         if (canvasRoot is null) CanvasSetup();
@@ -77,7 +74,8 @@ public sealed partial class ProjectView
         {
             return Ui.Unavailable("\uF003", "No Canvases Yet",
                 "A canvas is a board of boxes, tables, notes, and arrows: an ER diagram, a user flow, a sketch of the architecture. "
-                + "An agent makes one with create_canvas, the command line with openboard canvas-add.").Margin(0, 80, 0, 0).Id("canvas-empty", "No canvases yet");
+                + "Make one here, or let an agent make it with create_canvas (the command line: openboard canvas-add).",
+                Ui.Button("New canvas", () => CanvasNew(project), accent: true).Id("canvas-empty-new", "New canvas")).Margin(0, 80, 0, 0).Id("canvas-empty", "No canvases yet");
         }
         var cards = new List<FrameworkElement>();
         foreach (var canvas in canvases)
@@ -90,7 +88,7 @@ public sealed partial class ProjectView
             var made = Ui.Row(6, AgentMarks.Mark(Model, canvas.CreatedBy, 14, quiet: true), Ui.Caption($"Changed {Day.Relative(canvas.UpdatedAt)}"));
             made.VerticalAlignment = VerticalAlignment.Center;
             var card = Ui.Card(Ui.Column(10,
-                Ui.Columns("auto,*,auto", Icons.Of(LineIcon.Canvas, Ui.TextSecondary).Margin(0, 0, 8, 0), name, Ui.Caption(canvas.Id).Margin(8, 0, 0, 0)),
+                Ui.Columns("auto,*,auto,auto", Icons.Of(LineIcon.Canvas, Ui.TextSecondary).Margin(0, 0, 8, 0), name, Ui.Caption(canvas.Id).Margin(8, 0, 4, 0), CanvasCardMenu(canvas)),
                 Ui.Caption(CanvasPlan.Counts(canvas)),
                 canvas.OpenComments > 0
                     ? Ui.Text($"{canvas.OpenComments} open {(canvas.OpenComments == 1 ? "comment" : "comments")}", 13, FontWeights.SemiBold, Ui.AccentText)
@@ -110,7 +108,7 @@ public sealed partial class ProjectView
     /// The open canvas's name after the tab's, as the last part of the breadcrumb.
     private void CanvasCrumbs(CrumbPanel crumbs)
     {
-        if (Model.OpenCanvasId is null || canvasBoard is not { } board) return;
+        if (Model.OpenCanvasId is null || Model.Canvases.Open is not { } board) return;
         crumbs.Children.Add(Ui.Icon("\uE76C", 10, Ui.TextTertiary).Margin(8, 0, 8, 0));
         var name = Ui.Text(board.Name, 14, FontWeights.SemiBold).Id("canvas-title");
         name.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -122,12 +120,17 @@ public sealed partial class ProjectView
     private void CanvasActions(StackPanel actions, bool compact)
     {
         canvasZoomText = null;
-        if (Model.OpenCanvasId is null) return;
+        if (Model.OpenCanvasId is null)
+        {
+            CanvasListActions(actions, compact);
+            return;
+        }
         var back = compact
             ? Ui.IconButton("\uE72B", "All canvases", () => Model.OpenCanvasId = null, 14)
             : Ui.Button("All canvases", () => Model.OpenCanvasId = null, glyph: "\uE72B");
         actions.Children.Add(back.Id("canvas-back", "All canvases"));
-        var waiting = canvasBoard?.OpenComments ?? 0;
+        // Read here, not from the page: the header is drawn before the page takes a change in.
+        var waiting = Model.Canvases.Open?.OpenComments ?? 0;
         var comments = compact
             ? Ui.IconButton("\uE90A", "Comments", CanvasToggleComments, 14)
             : Ui.Button(waiting > 0 ? $"Comments ({waiting})" : "Comments", CanvasToggleComments, glyph: "\uE90A");
@@ -150,19 +153,10 @@ public sealed partial class ProjectView
     {
         canvasEdgeLayer = new Canvas { IsHitTestVisible = false };
         Canvas.SetZIndex(canvasEdgeLayer, 100);
-        canvasSelection = new Border
-        {
-            BorderThickness = new Thickness(2),
-            CornerRadius = new CornerRadius(6),
-            IsHitTestVisible = false,
-            Visibility = Visibility.Collapsed,
-        };
-        Canvas.SetZIndex(canvasSelection, 300);
         canvasMarkerLayer = new Canvas { IsHitTestVisible = false };
         Canvas.SetZIndex(canvasMarkerLayer, 400);
         canvasWorld = new Canvas { RenderTransform = canvasTransform, IsHitTestVisible = false };
         canvasWorld.Children.Add(canvasEdgeLayer);
-        canvasWorld.Children.Add(canvasSelection);
         canvasWorld.Children.Add(canvasMarkerLayer);
         // A background, or the pointer passes through where no node is.
         canvasSurface = new Grid { Background = Ui.Transparent };
@@ -178,17 +172,18 @@ public sealed partial class ProjectView
         canvasSurface.PointerPressed += CanvasPressed;
         canvasSurface.PointerMoved += CanvasMoved;
         canvasSurface.PointerReleased += CanvasReleased;
-        canvasSurface.PointerCaptureLost += (_, _) => canvasDrag = null;
+        canvasSurface.PointerCaptureLost += (_, _) => CanvasCancelDrag();
         canvasSurface.PointerWheelChanged += CanvasWheel;
         canvasSurface.DoubleTapped += (_, e) =>
         {
-            var at = e.GetPosition(canvasSurface);
-            if (CanvasNodeAt(at) is { Kind: "task", Missing: false } node && Model.Tasks.FirstOrDefault(task => task.Id == node.TaskId) is { } task)
-                Model.Open(task);
+            // In the text box over a node a double-click selects a word.
+            if (canvasEditing is null) CanvasDoubleTapped(e.GetPosition(canvasSurface));
         };
+        CanvasSetupEditing();
         // A right-click picks what the next comment is on: the node under it, or that spot.
         canvasSurface.RightTapped += (_, e) =>
         {
+            if (canvasEditing is not null) return;
             var at = e.GetPosition(canvasSurface);
             if (CanvasNodeAt(at) is { } node)
             {
@@ -217,6 +212,13 @@ public sealed partial class ProjectView
             VerticalContentAlignment = VerticalAlignment.Stretch,
         };
         canvasFocus.KeyDown += CanvasKey;
+        // With the focus on a toolbar button the editing keys still work (a button takes Enter and Space itself).
+        canvasTools.KeyDown += (_, e) =>
+        {
+            if (!CanvasEditKey(e.Key)) return;
+            CanvasAfterEdit();
+            e.Handled = true;
+        };
 
         canvasCommentsTitle = Ui.BodyStrong("Comments");
         canvasCommentTarget = Ui.Caption("");
@@ -262,6 +264,7 @@ public sealed partial class ProjectView
         canvasRoot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         canvasRoot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         canvasRoot.Children.Add(canvasFocus);
+        canvasRoot.Children.Add(canvasTools);
         Grid.SetColumn(canvasCommentsPanel, 1);
         canvasRoot.Children.Add(canvasCommentsPanel);
     }
@@ -276,6 +279,8 @@ public sealed partial class ProjectView
         {
             CanvasForget();
             canvasSelectedId = null;
+            canvasEditing = null;
+            canvasTextBox.Visibility = Visibility.Collapsed;
             canvasCommentSpot = null;
             canvasCommentBox.Text = "";
             canvasFitPending = true;
@@ -285,9 +290,12 @@ public sealed partial class ProjectView
             // Every element holds the colors of the theme it was built in.
             canvasDark = Ui.IsDark;
             CanvasForget();
+            CanvasBuildTools();
         }
         if (canvasFitPending) CanvasFit();
         else if (reread || canvasRealized is null) CanvasApplyView(again: true);
+        canvasHint.Foreground = Ui.TextSecondary;
+        canvasHint.Visibility = board.Nodes.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         CanvasRenderComments();
         // The header was drawn before the canvas was read: its name, zoom, and comments are known now.
         if (other && Model.SelectedProject is { } project) RenderHeader(project);
@@ -329,6 +337,12 @@ public sealed partial class ProjectView
         canvasTransform.TranslateX = -canvasView.X * canvasView.Scale;
         canvasTransform.TranslateY = -canvasView.Y * canvasView.Scale;
         if (canvasZoomText is not null) canvasZoomText.Text = CanvasZoomLabel();
+        if (canvasSelectionScale != canvasView.Scale)
+        {
+            // The selection's frames and grips keep their size on the page at any zoom.
+            canvasSelectionScale = canvasView.Scale;
+            CanvasShowSelection();
+        }
         var width = canvasSurface.ActualWidth;
         var height = canvasSurface.ActualHeight;
         if (width <= 0 || height <= 0) return;
@@ -381,7 +395,7 @@ public sealed partial class ProjectView
         foreach (var edge in board.Edges)
         {
             if (!canvasById.TryGetValue(edge.From, out var from) || !canvasById.TryGetValue(edge.To, out var to)) continue;
-            var route = CanvasPlan.Route(edge, from.Box, to.Box);
+            var route = CanvasPlan.Route(edge, CanvasBoxNow(from), CanvasBoxNow(to));
             if (!CanvasPlan.Around(route).Touches(box)) continue;
             if (!lines.TryGetValue(edge.Color, out var paths))
             {
@@ -666,45 +680,12 @@ public sealed partial class ProjectView
         return CanvasPlan.Hit(canvasBoard.Nodes, at.X, at.Y);
     }
 
-    private void CanvasPressed(object sender, PointerRoutedEventArgs e)
-    {
-        var point = e.GetCurrentPoint(canvasSurface);
-        if (!point.Properties.IsLeftButtonPressed && !point.Properties.IsMiddleButtonPressed) return;
-        canvasFocus.Focus(FocusState.Pointer);
-        if (!canvasSurface.CapturePointer(e.Pointer)) return;
-        canvasDrag = (point.Position, canvasView, false);
-        e.Handled = true;
-    }
-
-    private void CanvasMoved(object sender, PointerRoutedEventArgs e)
-    {
-        if (canvasDrag is not { } drag) return;
-        var at = e.GetCurrentPoint(canvasSurface).Position;
-        var dx = at.X - drag.Start.X;
-        var dy = at.Y - drag.Start.Y;
-        // A press that barely moves is a click, not a pan.
-        if (!drag.Moved && Math.Abs(dx) < 4 && Math.Abs(dy) < 4) return;
-        canvasDrag = drag with { Moved = true };
-        canvasView = drag.View.Moved(dx, dy);
-        CanvasApplyView();
-    }
-
-    private void CanvasReleased(object sender, PointerRoutedEventArgs e)
-    {
-        if (canvasDrag is not { } drag) return;
-        canvasDrag = null;
-        canvasSurface.ReleasePointerCapture(e.Pointer);
-        if (drag.Moved) return;
-        canvasSelectedId = CanvasNodeAt(e.GetCurrentPoint(canvasSurface).Position)?.Id;
-        canvasCommentSpot = null;
-        CanvasShowSelection();
-        CanvasShowCommentTarget();
-    }
-
     /// The wheel pans (Shift, or a tilted wheel, sideways); with Ctrl it zooms on the pointer, which
     /// is also what a pinch on a touchpad sends.
     private void CanvasWheel(object sender, PointerRoutedEventArgs e)
     {
+        // While a node's text is open the wheel is the text box's.
+        if (canvasEditing is not null) return;
         var point = e.GetCurrentPoint(canvasSurface);
         var delta = point.Properties.MouseWheelDelta;
         if (e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control))
@@ -718,6 +699,16 @@ public sealed partial class ProjectView
 
     private void CanvasKey(object sender, KeyRoutedEventArgs e)
     {
+        // Typing in the text box over a node: its keys are its own.
+        if (canvasEditing is not null) return;
+        if (CanvasEditKey(e.Key))
+        {
+            CanvasAfterEdit();
+            e.Handled = true;
+            return;
+        }
+        // Ctrl with a key is a command of the window (Ctrl+1 is a tab), not the canvas's.
+        if (CtrlIsDown()) return;
         const double step = 80;
         switch (e.Key)
         {
@@ -744,27 +735,10 @@ public sealed partial class ProjectView
                     canvasView = canvasView.CenteredOn(next.Box, canvasSurface.ActualWidth, canvasSurface.ActualHeight);
                 CanvasShowSelection();
                 break;
-            case VirtualKey.Escape when canvasSelectedId is not null: canvasSelectedId = null; CanvasShowSelection(); break;
             default: return;
         }
         CanvasApplyView();
         e.Handled = true;
-    }
-
-    private void CanvasShowSelection()
-    {
-        if (canvasSelectedId is not { } id || !canvasById.TryGetValue(id, out var node))
-        {
-            canvasSelectedId = null;
-            canvasSelection.Visibility = Visibility.Collapsed;
-            return;
-        }
-        canvasSelection.BorderBrush = Ui.Accent;
-        canvasSelection.Width = node.Width + 8;
-        canvasSelection.Height = node.Height + 8;
-        Canvas.SetLeft(canvasSelection, node.X - 4);
-        Canvas.SetTop(canvasSelection, node.Y - 4);
-        canvasSelection.Visibility = Visibility.Visible;
     }
 
     // MARK: Comments
